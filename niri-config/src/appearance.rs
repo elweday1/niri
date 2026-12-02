@@ -1,12 +1,19 @@
+use std::cell::RefCell;
+use std::collections::hash_map::DefaultHasher;
+use std::fs;
+use std::hash::{Hash, Hasher};
 use std::ops::{Mul, MulAssign};
+use std::rc::Rc;
 use std::str::FromStr;
+use std::sync::Arc;
 
+use knuffel::ast::SpannedNode;
 use knuffel::errors::DecodeError;
 use miette::{miette, IntoDiagnostic as _};
 use smithay::backend::renderer::Color32F;
 
-use crate::utils::{Flag, MergeWith};
-use crate::FloatOrInt;
+use crate::utils::{expand_home_path, Flag, MergeWith};
+use crate::{FloatOrInt, Includes};
 
 pub const DEFAULT_BACKGROUND_COLOR: Color = Color::from_array_unpremul([0.25, 0.25, 0.25, 1.]);
 pub const DEFAULT_BACKDROP_COLOR: Color = Color::from_array_unpremul([0.15, 0.15, 0.15, 1.]);
@@ -1070,7 +1077,396 @@ impl MergeWith<BlurPart> for Blur {
     }
 }
 
-#[derive(knuffel::Decode, Debug, Default, Clone, Copy, PartialEq)]
+/// Typed uniform value passed via `param "name" ...` to a custom backdrop or surface shader.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ShaderParamValue {
+    Float(f32),
+    Vec2([f32; 2]),
+    Vec3([f32; 3]),
+    Vec4([f32; 4]),
+}
+
+impl ShaderParamValue {
+    pub fn glsl_type(self) -> &'static str {
+        match self {
+            Self::Float(_) => "float",
+            Self::Vec2(_) => "vec2",
+            Self::Vec3(_) => "vec3",
+            Self::Vec4(_) => "vec4",
+        }
+    }
+
+    pub fn type_tag(self) -> u8 {
+        match self {
+            Self::Float(_) => 1,
+            Self::Vec2(_) => 2,
+            Self::Vec3(_) => 3,
+            Self::Vec4(_) => 4,
+        }
+    }
+}
+
+/// Named uniform parameter passed from KDL to a custom shader.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShaderParam {
+    pub name: String,
+    pub value: ShaderParamValue,
+}
+
+/// Resolved custom GLSL fragment shader effect (backdrop or surface).
+#[derive(Debug, Clone, PartialEq)]
+pub struct CustomShaderEffect {
+    /// GLSL fragment shader body defining `backdrop_color(...)` or `surface_color(...)`.
+    pub source: Arc<String>,
+    /// Optional logical-pixel bleed padding around the surface (for backdrop refraction/glow).
+    pub pad: f32,
+    /// Whether this shader continuously animates via `niri_time` (triggers continuous redraws).
+    pub animated: bool,
+    /// Whether a surface shader preserves input alpha (enables hardware opaque-region occlusion culling).
+    pub preserves_alpha: bool,
+    /// User-configured uniform parameters (`param "name" ...`).
+    pub params: Arc<Vec<ShaderParam>>,
+}
+
+impl CustomShaderEffect {
+    /// Stable program cache key derived from GLSL source and uniform parameter signature
+    /// (parameter names + types, NOT parameter values — so tweaking param values never recompiles).
+    pub fn program_cache_key(&self) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        self.source.hash(&mut hasher);
+        self.params.len().hash(&mut hasher);
+        for p in self.params.iter() {
+            p.name.hash(&mut hasher);
+            p.value.type_tag().hash(&mut hasher);
+        }
+        hasher.finish()
+    }
+
+    fn apply_patch(
+        &mut self,
+        pad: Option<f32>,
+        animated: Option<bool>,
+        preserves_alpha: Option<bool>,
+        params: &[ShaderParam],
+    ) {
+        if let Some(p) = pad {
+            self.pad = p;
+        }
+        if let Some(a) = animated {
+            self.animated = a;
+        }
+        if let Some(pa) = preserves_alpha {
+            self.preserves_alpha = pa;
+        }
+        if !params.is_empty() {
+            let merged = Arc::make_mut(&mut self.params);
+            for param in params {
+                if let Some(existing) = merged.iter_mut().find(|x| x.name == param.name) {
+                    existing.value = param.value;
+                } else {
+                    merged.push(param.clone());
+                }
+            }
+        }
+    }
+}
+
+/// Rule-level custom shader directive supporting full assignment, partial parameter overrides, or `off`.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub enum CustomShaderRule {
+    #[default]
+    Unset,
+    Off,
+    Set(CustomShaderEffect),
+    Patch {
+        pad: Option<f32>,
+        animated: Option<bool>,
+        preserves_alpha: Option<bool>,
+        params: Vec<ShaderParam>,
+    },
+}
+
+impl CustomShaderRule {
+    pub fn apply_to(&self, target: &mut Option<CustomShaderEffect>) {
+        match self {
+            Self::Unset => {}
+            Self::Off => {
+                *target = None;
+            }
+            Self::Set(effect) => {
+                *target = Some(effect.clone());
+            }
+            Self::Patch {
+                pad,
+                animated,
+                preserves_alpha,
+                params,
+            } => {
+                if let Some(existing) = target.as_mut() {
+                    existing.apply_patch(*pad, *animated, *preserves_alpha, params);
+                }
+            }
+        }
+    }
+}
+
+fn is_valid_glsl_param_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    if !(first.is_ascii_alphabetic() || first == '_') {
+        return false;
+    }
+    if !chars.all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        return false;
+    }
+    // Reserve `niri_*` and GLSL `gl_*` prefixes for compositor/driver built-ins.
+    !name.starts_with("niri_") && !name.starts_with("gl_")
+}
+
+fn decode_shader_param<S: knuffel::traits::ErrorSpan>(
+    node: &SpannedNode<S>,
+    ctx: &mut knuffel::decode::Context<S>,
+) -> Result<ShaderParam, DecodeError<S>> {
+    if let Some(type_name) = &node.type_name {
+        ctx.emit_error(DecodeError::unexpected(
+            type_name,
+            "type name",
+            "no type name expected for `param`",
+        ));
+    }
+    for (prop_name, val) in &node.properties {
+        ctx.emit_error(DecodeError::unexpected(
+            &val.literal,
+            "property",
+            format!("unexpected property `{}` on `param`", prop_name.escape_default()),
+        ));
+    }
+    for child in node.children() {
+        ctx.emit_error(DecodeError::unexpected(
+            child,
+            "child",
+            "unexpected child inside `param`",
+        ));
+    }
+
+    if node.arguments.len() < 2 {
+        return Err(DecodeError::missing(
+            node,
+            "`param` expects a name followed by 1..4 numbers, a bool, or a color string",
+        ));
+    }
+
+    let name: String = knuffel::traits::DecodeScalar::decode(&node.arguments[0], ctx)?;
+    if !is_valid_glsl_param_name(&name) {
+        return Err(DecodeError::conversion(
+            &node.arguments[0].literal,
+            format!(
+                "invalid shader param name `{name}` (must be a GLSL identifier not starting with `niri_` or `gl_`)"
+            ),
+        ));
+    }
+
+    let vals = &node.arguments[1..];
+    if vals.len() == 1 {
+        match &*vals[0].literal {
+            knuffel::ast::Literal::String(s) => {
+                let color = Color::from_str(s)
+                    .map_err(|e| DecodeError::conversion(&vals[0].literal, e))?;
+                return Ok(ShaderParam {
+                    name,
+                    value: ShaderParamValue::Vec4(color.to_array_unpremul()),
+                });
+            }
+            knuffel::ast::Literal::Bool(b) => {
+                return Ok(ShaderParam {
+                    name,
+                    value: ShaderParamValue::Float(if *b { 1.0 } else { 0.0 }),
+                });
+            }
+            _ => {}
+        }
+    }
+
+    if vals.len() > 4 {
+        return Err(DecodeError::unexpected(
+            &vals[4].literal,
+            "argument",
+            "`param` supports at most 4 numeric components (float, vec2, vec3, vec4)",
+        ));
+    }
+
+    let mut nums = [0.0f32; 4];
+    for (i, arg) in vals.iter().enumerate() {
+        let v: FloatOrInt<-1000000, 1000000> = knuffel::traits::DecodeScalar::decode(arg, ctx)?;
+        nums[i] = v.0 as f32;
+    }
+
+    let value = match vals.len() {
+        1 => ShaderParamValue::Float(nums[0]),
+        2 => ShaderParamValue::Vec2([nums[0], nums[1]]),
+        3 => ShaderParamValue::Vec3([nums[0], nums[1], nums[2]]),
+        4 => ShaderParamValue::Vec4(nums),
+        _ => unreachable!(),
+    };
+
+    Ok(ShaderParam { name, value })
+}
+
+impl<S: knuffel::traits::ErrorSpan> knuffel::Decode<S> for CustomShaderRule {
+    fn decode_node(
+        node: &SpannedNode<S>,
+        ctx: &mut knuffel::decode::Context<S>,
+    ) -> Result<Self, DecodeError<S>> {
+        if let Some(type_name) = &node.type_name {
+            ctx.emit_error(DecodeError::unexpected(
+                type_name,
+                "type name",
+                "no type name expected for shader node",
+            ));
+        }
+
+        let mut source: Option<String> = None;
+        let mut off = false;
+        let mut pad: Option<f32> = None;
+        let mut animated: Option<bool> = None;
+        let mut preserves_alpha: Option<bool> = None;
+        let mut params: Vec<ShaderParam> = Vec::new();
+
+        // Positional arguments: optional inline GLSL string OR `false` / `"off"` to disable.
+        if let Some(arg) = node.arguments.first() {
+            match &*arg.literal {
+                knuffel::ast::Literal::Bool(false) => {
+                    off = true;
+                }
+                knuffel::ast::Literal::String(s) if &**s == "off" => {
+                    off = true;
+                }
+                knuffel::ast::Literal::String(s) => {
+                    source = Some(s.to_string());
+                }
+                _ => {
+                    ctx.emit_error(DecodeError::unexpected(
+                        &arg.literal,
+                        "argument",
+                        "expected GLSL source string, `false`, or `\"off\"`",
+                    ));
+                }
+            }
+        }
+        for extra in node.arguments.iter().skip(1) {
+            ctx.emit_error(DecodeError::unexpected(
+                &extra.literal,
+                "argument",
+                "unexpected extra argument",
+            ));
+        }
+
+        // Properties: `path="..."`, `pad=16.0`, `animated=true`.
+        for (name, val) in &node.properties {
+            match &***name {
+                "path" => {
+                    let path_val = knuffel::traits::DecodeScalar::decode(val, ctx)?;
+                    let path = match expand_home_path(path_val, node, ctx) {
+                        Ok(p) => p,
+                        Err(e) => {
+                            ctx.emit_error(e);
+                            continue;
+                        }
+                    };
+
+                    if let Some(includes) = ctx.get::<Rc<RefCell<Includes>>>() {
+                        includes.borrow_mut().0.push(path.to_path_buf());
+                    }
+
+                    match fs::read_to_string(&path) {
+                        Ok(text) => source = Some(text),
+                        Err(e) => ctx.emit_error(DecodeError::missing(
+                            node,
+                            format!("failed to read custom shader from {path:?}: {e}"),
+                        )),
+                    }
+                }
+                "pad" => {
+                    let v: FloatOrInt<0, 128> = knuffel::traits::DecodeScalar::decode(val, ctx)?;
+                    pad = Some(v.0 as f32);
+                }
+                "animated" => {
+                    let v: bool = knuffel::traits::DecodeScalar::decode(val, ctx)?;
+                    animated = Some(v);
+                }
+                "preserves-alpha" => {
+                    let v: bool = knuffel::traits::DecodeScalar::decode(val, ctx)?;
+                    preserves_alpha = Some(v);
+                }
+                _ => {
+                    ctx.emit_error(DecodeError::unexpected(
+                        &val.literal,
+                        "property",
+                        format!("unexpected property `{}`", name.escape_default()),
+                    ));
+                }
+            }
+        }
+
+        // Children: `off` or `param "name" ...`.
+        for child in node.children() {
+            match &**child.node_name {
+                "off" => {
+                    off = true;
+                }
+                "param" => match decode_shader_param(child, ctx) {
+                    Ok(param) => {
+                        if let Some(existing) = params.iter_mut().find(|x| x.name == param.name) {
+                            existing.value = param.value;
+                        } else {
+                            params.push(param);
+                        }
+                    }
+                    Err(e) => ctx.emit_error(e),
+                },
+                other => {
+                    ctx.emit_error(DecodeError::unexpected(
+                        child,
+                        "node",
+                        format!("unexpected child `{}` (expected `param` or `off`)", other.escape_default()),
+                    ));
+                }
+            }
+        }
+
+        if off {
+            return Ok(Self::Off);
+        }
+
+        if let Some(src) = source {
+            return Ok(Self::Set(CustomShaderEffect {
+                source: Arc::new(src),
+                pad: pad.unwrap_or(0.0),
+                animated: animated.unwrap_or(false),
+                preserves_alpha: preserves_alpha.unwrap_or(true),
+                params: Arc::new(params),
+            }));
+        }
+
+        if pad.is_some() || animated.is_some() || preserves_alpha.is_some() || !params.is_empty() {
+            return Ok(Self::Patch {
+                pad,
+                animated,
+                preserves_alpha,
+                params,
+            });
+        }
+
+        Err(DecodeError::missing(
+            node,
+            "shader expects `path=\"...\"`, an inline GLSL string, `false`/`off`, or `param` overrides",
+        ))
+    }
+}
+
+#[derive(knuffel::Decode, Debug, Default, Clone, PartialEq)]
 pub struct BackgroundEffectRule {
     #[knuffel(child, unwrap(argument))]
     pub xray: Option<bool>,
@@ -1080,10 +1476,12 @@ pub struct BackgroundEffectRule {
     pub noise: Option<FloatOrInt<0, 1000>>,
     #[knuffel(child, unwrap(argument))]
     pub saturation: Option<FloatOrInt<0, 1000>>,
+    #[knuffel(child, default)]
+    pub shader: CustomShaderRule,
 }
 
 /// Resolved background effect rule.
-#[derive(Debug, Default, Clone, Copy, PartialEq)]
+#[derive(Debug, Default, Clone, PartialEq)]
 pub struct BackgroundEffect {
     /// Whether to render with xray effect (see through).
     ///
@@ -1102,6 +1500,9 @@ pub struct BackgroundEffect {
 
     pub noise: Option<f64>,
     pub saturation: Option<f64>,
+
+    /// Optional hot-reloadable custom GLSL backdrop shader effect.
+    pub shader: Option<CustomShaderEffect>,
 }
 
 impl MergeWith<BackgroundEffectRule> for BackgroundEffect {
@@ -1115,6 +1516,8 @@ impl MergeWith<BackgroundEffectRule> for BackgroundEffect {
         if let Some(x) = part.saturation {
             self.saturation = Some(x.0);
         }
+
+        part.shader.apply_to(&mut self.shader);
     }
 }
 
@@ -1363,5 +1766,98 @@ mod tests {
         )
         "
         );
+    }
+
+    #[test]
+    fn parse_custom_effect_shaders() {
+        let config = Config::parse_mem(
+            r##"
+            window-rule {
+                match app-id="foot"
+                background-effect {
+                    blur true
+                    shader "vec4 backdrop_color(vec2 uv, vec2 size) { return vec4(1.0); }" pad=18.0 animated=true {
+                        param "frost" 0.65
+                        param "offset" 1.0 -2.5
+                        param "rgb" 0.2 0.4 0.8
+                        param "tint" "#bbd1e580"
+                        param "enabled" true
+                    }
+                }
+                surface-shader "vec4 surface_color(vec4 c, vec2 uv, vec2 size) { return c; }" {
+                    param "dim" 0.88
+                }
+                popups {
+                    surface-shader "vec4 surface_color(vec4 c, vec2 uv, vec2 size) { return c; }"
+                }
+            }
+            window-rule {
+                match app-id="foot"
+                background-effect {
+                    shader pad=12.0 {
+                        param "frost" 0.82
+                        param "extra" 3
+                    }
+                }
+                surface-shader false
+            }
+            layer-rule {
+                match namespace="^shell-"
+                background-effect {
+                    shader "vec4 backdrop_color(vec2 uv, vec2 size) { return vec4(0.5); }" pad=16
+                }
+            }
+            "##,
+        )
+        .unwrap();
+
+        assert_eq!(config.window_rules.len(), 2);
+        let mut bg = BackgroundEffect::default();
+        bg.merge_with(&config.window_rules[0].background_effect);
+        bg.merge_with(&config.window_rules[1].background_effect);
+
+        let sh = bg.shader.as_ref().expect("backdrop shader set");
+        assert_eq!(sh.pad, 12.0);
+        assert!(sh.animated);
+        assert_eq!(
+            sh.params.iter().find(|p| p.name == "frost").unwrap().value,
+            ShaderParamValue::Float(0.82)
+        );
+        assert_eq!(
+            sh.params.iter().find(|p| p.name == "offset").unwrap().value,
+            ShaderParamValue::Vec2([1.0, -2.5])
+        );
+        assert_eq!(
+            sh.params.iter().find(|p| p.name == "rgb").unwrap().value,
+            ShaderParamValue::Vec3([0.2, 0.4, 0.8])
+        );
+        assert_eq!(
+            sh.params.iter().find(|p| p.name == "extra").unwrap().value,
+            ShaderParamValue::Float(3.0)
+        );
+        assert_eq!(
+            sh.params.iter().find(|p| p.name == "enabled").unwrap().value,
+            ShaderParamValue::Float(1.0)
+        );
+        match sh.params.iter().find(|p| p.name == "tint").unwrap().value {
+            ShaderParamValue::Vec4([r, g, b, a]) => {
+                assert!((r - 0xbb as f32 / 255.0).abs() < 0.01);
+                assert!((g - 0xd1 as f32 / 255.0).abs() < 0.01);
+                assert!((b - 0xe5 as f32 / 255.0).abs() < 0.01);
+                assert!((a - 0x80 as f32 / 255.0).abs() < 0.01);
+            }
+            other => panic!("expected vec4 color, got {other:?}"),
+        }
+
+        let mut surf: Option<CustomShaderEffect> = None;
+        config.window_rules[0].surface_shader.apply_to(&mut surf);
+        assert!(surf.is_some());
+        config.window_rules[1].surface_shader.apply_to(&mut surf);
+        assert!(surf.is_none());
+
+        assert!(matches!(
+            config.layer_rules[0].background_effect.shader,
+            CustomShaderRule::Set(_)
+        ));
     }
 }

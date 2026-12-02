@@ -3,8 +3,8 @@ use std::cmp::{max, min};
 use niri_config::utils::MergeWith as _;
 use niri_config::window_rule::{Match, OnXdgActivate, VrrRule, WindowRule};
 use niri_config::{
-    BackgroundEffect, BlockOutFrom, BorderRule, CornerRadius, FloatingPosition, PresetSize,
-    ResolvedPopupsRules, ShadowRule, TabIndicatorRule,
+    BackgroundEffect, BlockOutFrom, BorderRule, CornerRadius, CustomShaderEffect,
+    FloatingPosition, PresetSize, ResolvedPopupsRules, ShadowRule, TabIndicatorRule,
 };
 use niri_ipc::ColumnDisplay;
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
@@ -129,8 +129,32 @@ pub struct ResolvedWindowRules {
     /// Background effect configuration.
     pub background_effect: BackgroundEffect,
 
+    /// Custom surface post-process shader.
+    pub surface_shader: Option<CustomShaderEffect>,
+
     /// Rules for this window's popups.
     pub popups: ResolvedPopupsRules,
+}
+
+impl ResolvedWindowRules {
+    pub fn has_animated_shader(&self) -> bool {
+        self.background_effect
+            .shader
+            .as_ref()
+            .is_some_and(|s| s.animated)
+            || self.surface_shader.as_ref().is_some_and(|s| s.animated)
+            || self
+                .popups
+                .background_effect
+                .shader
+                .as_ref()
+                .is_some_and(|s| s.animated)
+            || self
+                .popups
+                .surface_shader
+                .as_ref()
+                .is_some_and(|s| s.animated)
+    }
 }
 
 impl<'a> WindowRef<'a> {
@@ -319,6 +343,8 @@ impl ResolvedWindowRules {
                 resolved
                     .background_effect
                     .merge_with(&rule.background_effect);
+
+                rule.surface_shader.apply_to(&mut resolved.surface_shader);
 
                 resolved.popups.merge_with(&rule.popups);
             }

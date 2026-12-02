@@ -2,8 +2,8 @@ use knuffel::errors::DecodeError;
 use niri_ipc::ColumnDisplay;
 
 use crate::appearance::{
-    BackgroundEffect, BackgroundEffectRule, BlockOutFrom, BorderRule, CornerRadius, ShadowRule,
-    TabIndicatorRule,
+    BackgroundEffect, BackgroundEffectRule, BlockOutFrom, BorderRule, CornerRadius,
+    CustomShaderEffect, CustomShaderRule, ShadowRule, TabIndicatorRule,
 };
 use crate::layout::DefaultPresetSize;
 use crate::utils::{MergeWith, RegexEq};
@@ -83,6 +83,8 @@ pub struct WindowRule {
     #[knuffel(child, default)]
     pub background_effect: BackgroundEffectRule,
     #[knuffel(child, default)]
+    pub surface_shader: CustomShaderRule,
+    #[knuffel(child, default)]
     pub popups: PopupsRule,
 }
 
@@ -105,10 +107,12 @@ pub struct PopupsRule {
     pub geometry_corner_radius: Option<CornerRadius>,
     #[knuffel(child, default)]
     pub background_effect: BackgroundEffectRule,
+    #[knuffel(child, default)]
+    pub surface_shader: CustomShaderRule,
 }
 
 /// Resolved popup-specific rules.
-#[derive(Debug, Default, Clone, Copy, PartialEq)]
+#[derive(Debug, Default, Clone, PartialEq)]
 pub struct ResolvedPopupsRules {
     /// Extra opacity to draw popups with.
     pub opacity: Option<f32>,
@@ -118,6 +122,9 @@ pub struct ResolvedPopupsRules {
 
     /// Background effect configuration for popups.
     pub background_effect: BackgroundEffect,
+
+    /// Custom surface post-process shader for popups.
+    pub surface_shader: Option<CustomShaderEffect>,
 }
 
 impl MergeWith<PopupsRule> for ResolvedPopupsRules {
@@ -129,6 +136,7 @@ impl MergeWith<PopupsRule> for ResolvedPopupsRules {
             self.geometry_corner_radius = Some(x);
         }
         self.background_effect.merge_with(&part.background_effect);
+        part.surface_shader.apply_to(&mut self.surface_shader);
     }
 }
 

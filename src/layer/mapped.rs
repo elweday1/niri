@@ -23,13 +23,17 @@ use crate::animation::{Animation, Clock};
 use crate::layout::shadow::Shadow;
 use crate::niri_render_elements;
 use crate::render_helpers::background_effect::{BackdropSnapshot, BackgroundEffectElement};
+use crate::render_helpers::damage::ExtraDamage;
 use crate::render_helpers::primary_gpu_texture::PrimaryGpuTextureRenderElement;
 use crate::render_helpers::renderer::NiriRenderer;
 use crate::render_helpers::shader_element::ShaderRenderElement;
-use crate::render_helpers::shaders::{mat3_uniform, ProgramType, Shaders};
+use crate::render_helpers::shaders::{
+    get_or_compile_surface_effect, mat3_uniform, ProgramType, Shaders,
+};
 use crate::render_helpers::shadow::ShadowRenderElement;
 use crate::render_helpers::solid_color::{SolidColorBuffer, SolidColorRenderElement};
 use crate::render_helpers::surface::push_elements_from_surface_tree;
+use crate::render_helpers::surface_shader::SurfaceShaderRenderElement;
 use crate::render_helpers::texture::{TextureBuffer, TextureRenderElement};
 use crate::render_helpers::xray::XrayPos;
 use crate::render_helpers::{background_effect, render_to_encompassing_texture, RenderCtx};
@@ -179,17 +183,22 @@ pub struct MappedLayer {
 
     /// Active snapshot-based closing popup animations.
     closing_popups: RefCell<Vec<ClosingPopup>>,
+
+    /// Extra damage triggered when a layer's custom surface shader or parameters change.
+    surface_shader_damage: ExtraDamage,
 }
 
 niri_render_elements! {
     LayerSurfaceRenderElement<R> => {
         Wayland = WaylandSurfaceRenderElement<R>,
+        SurfaceShader = SurfaceShaderRenderElement<R>,
         Rescale = RescaleRenderElement<WaylandSurfaceRenderElement<R>>,
         ClosingPopup = RescaleRenderElement<PrimaryGpuTextureRenderElement>,
         Shader = ShaderRenderElement,
         SolidColor = SolidColorRenderElement,
         Shadow = ShadowRenderElement,
         BackgroundEffect = BackgroundEffectElement,
+        ExtraDamage = ExtraDamage,
     }
 }
 
@@ -228,6 +237,7 @@ impl MappedLayer {
             popup_close_anim,
             popup_open_anims: RefCell::new(HashMap::new()),
             closing_popups: RefCell::new(Vec::new()),
+            surface_shader_damage: ExtraDamage::new(),
         }
     }
 
@@ -247,6 +257,7 @@ impl MappedLayer {
 
     pub fn update_shaders(&mut self) {
         self.shadow.update_shaders();
+        self.surface_shader_damage.damage_all();
     }
 
     pub fn update_sizes(&mut self, view_size: Size<f64, Logical>, scale: f64) {
@@ -270,6 +281,7 @@ impl MappedLayer {
 
     pub fn are_animations_ongoing(&self) -> bool {
         self.rules.baba_is_float
+            || self.rules.has_animated_shader()
             || self
                 .popup_open_anims
                 .borrow()
@@ -297,6 +309,9 @@ impl MappedLayer {
             return false;
         }
 
+        if new_rules.surface_shader != self.rules.surface_shader {
+            self.surface_shader_damage.damage_all();
+        }
         self.rules = new_rules;
         true
     }
@@ -356,6 +371,7 @@ impl MappedLayer {
         let xray_pos = xray_pos.offset(bob_offset);
 
         let surface = self.surface.wl_surface();
+        let shader_time = (self.clock.now_unadjusted().as_secs_f64() % 3600.0) as f32;
         let rounded_loc = location.to_physical_precise_round(scale).to_logical(scale);
         let geometry = Rectangle::new(rounded_loc, self.block_out_buffer.size());
         let radius = self.rules.geometry_corner_radius.unwrap_or_default();
@@ -373,7 +389,12 @@ impl MappedLayer {
         } else {
             // Layer surfaces don't have extra geometry like windows.
             let buf_pos = location;
+            let surface_effect = self.rules.surface_shader.clone();
+            let surface_program = surface_effect
+                .as_ref()
+                .and_then(|eff| get_or_compile_surface_effect(ctx.renderer, eff));
 
+            push(self.surface_shader_damage.render(geometry).into());
             push_elements_from_surface_tree(
                 ctx.renderer,
                 surface,
@@ -381,7 +402,27 @@ impl MappedLayer {
                 scale,
                 alpha,
                 Kind::ScanoutCandidate,
-                &mut |elem| push(elem.into()),
+                &mut |elem| {
+                    if let (Some(eff), Some(program)) = (&surface_effect, &surface_program) {
+                        push(
+                            SurfaceShaderRenderElement::new(
+                                elem,
+                                scale,
+                                geometry,
+                                program.clone(),
+                                eff.clone(),
+                                radius.fit_to(geometry.size.w as f32, geometry.size.h as f32),
+                                false,
+                                shader_time,
+                                true,
+                                false,
+                            )
+                            .into(),
+                        );
+                    } else {
+                        push(elem.into());
+                    }
+                },
             );
         }
 
@@ -401,9 +442,10 @@ impl MappedLayer {
             surface_anim_scale,
             self.blur_config,
             radius,
-            self.rules.background_effect,
+            &self.rules.background_effect,
             should_block_out,
             alpha,
+            shader_time,
             xray_pos,
             &mut |elem| push(elem.into()),
         );
@@ -447,6 +489,7 @@ impl MappedLayer {
         let has_custom_close_shader = Shaders::get(ctx.renderer)
             .program(ProgramType::PopupClose)
             .is_some();
+        let shader_time = (self.clock.now_unadjusted().as_secs_f64() % 3600.0) as f32;
 
         let mut active_popup_ids = HashSet::new();
 
@@ -671,9 +714,10 @@ impl MappedLayer {
                             Scale::from(anim_scale),
                             self.blur_config,
                             popup_radius,
-                            popup_effect,
+                            &popup_effect,
                             false,
                             bg_alpha,
+                            shader_time,
                             xray_pos,
                             &mut |elem| push(elem.into()),
                         );
@@ -704,6 +748,14 @@ impl MappedLayer {
                 let pivot_physical = pivot_logical.to_physical_precise_round(scale);
                 let surface_loc = shifted_geo_loc - popup_geo.loc.to_f64();
 
+                let popup_surface_effect = (!animating)
+                    .then(|| popup_rules.surface_shader.clone())
+                    .flatten();
+                let popup_surface_program = popup_surface_effect
+                    .as_ref()
+                    .and_then(|eff| get_or_compile_surface_effect(ctx.renderer, eff));
+                let settled_geo = Rectangle::new(base_geo_loc, base_geo_size);
+
                 push_elements_from_surface_tree(
                     ctx.renderer,
                     surface,
@@ -719,6 +771,25 @@ impl MappedLayer {
                                 anim_scale,
                             );
                             push(LayerSurfaceRenderElement::Rescale(scaled));
+                        } else if let (Some(eff), Some(program)) =
+                            (&popup_surface_effect, &popup_surface_program)
+                        {
+                            push(
+                                SurfaceShaderRenderElement::new(
+                                    elem,
+                                    scale,
+                                    settled_geo,
+                                    program.clone(),
+                                    eff.clone(),
+                                    popup_radius
+                                        .fit_to(base_geo_size.w as f32, base_geo_size.h as f32),
+                                    false,
+                                    shader_time,
+                                    true,
+                                    false,
+                                )
+                                .into(),
+                            );
                         } else {
                             push(elem.into());
                         }
@@ -744,9 +815,10 @@ impl MappedLayer {
                     surface_anim_scale,
                     self.blur_config,
                     popup_radius,
-                    popup_effect,
+                    &popup_effect,
                     false,
                     anim_alpha,
+                    shader_time,
                     xray_pos,
                     &mut |elem| push(elem.into()),
                 );
@@ -837,6 +909,7 @@ impl MappedLayer {
                             self.scale,
                             Scale::from(close_scale),
                             bg_alpha,
+                            shader_time,
                             xray_pos.offset(close_slide),
                             &mut |elem| push(elem.into()),
                         );
@@ -880,6 +953,7 @@ impl MappedLayer {
                             self.scale,
                             Scale::from(close_scale),
                             close_alpha,
+                            shader_time,
                             xray_pos.offset(close_slide),
                             &mut |elem| push(elem.into()),
                         );

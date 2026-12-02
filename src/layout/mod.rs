@@ -66,6 +66,7 @@ use crate::render_helpers::renderer::NiriRenderer;
 use crate::render_helpers::shader_element::ShaderRenderElement;
 use crate::render_helpers::snapshot::RenderSnapshot;
 use crate::render_helpers::solid_color::{SolidColorBuffer, SolidColorRenderElement};
+use crate::render_helpers::surface_shader::SurfaceShaderRenderElement;
 use crate::render_helpers::texture::TextureBuffer;
 use crate::render_helpers::xray::{Xray, XrayPos};
 use crate::render_helpers::{BakedBuffer, RenderCtx};
@@ -115,6 +116,7 @@ pub struct SizeFrac;
 niri_render_elements! {
     LayoutElementRenderElement<R> => {
         Wayland = WaylandSurfaceRenderElement<R>,
+        SurfaceShader = SurfaceShaderRenderElement<R>,
         Rescale = RescaleRenderElement<WaylandSurfaceRenderElement<R>>,
         ClosingPopup = RescaleRenderElement<PrimaryGpuTextureRenderElement>,
         Shader = ShaderRenderElement,
@@ -260,6 +262,10 @@ pub trait LayoutElement {
     fn is_ignoring_opacity_window_rule(&self) -> bool;
 
     fn is_urgent(&self) -> bool;
+
+    fn is_focused(&self) -> bool {
+        false
+    }
 
     fn configure_intent(&self) -> ConfigureIntent;
     fn send_pending_configure(&mut self);

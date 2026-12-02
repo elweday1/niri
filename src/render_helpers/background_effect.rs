@@ -1,20 +1,20 @@
 use std::sync::{Arc, Mutex};
 
-use niri_config::CornerRadius;
+use niri_config::{CornerRadius, CustomShaderEffect};
 use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::utils::{Logical, Point, Rectangle, Scale};
 use smithay::wayland::alpha_modifier::AlphaModifierSurfaceCachedState;
 use smithay::wayland::compositor::{with_states, SurfaceData};
 use wayland_server::protocol::wl_surface::WlSurface;
 
-use crate::handlers::background_effect::get_cached_blur_region;
+use crate::handlers::background_effect::get_cached_blur_region_with_capsules;
 use crate::niri_render_elements;
 use crate::render_helpers::blur::BlurOptions;
 use crate::render_helpers::damage::ExtraDamage;
 use crate::render_helpers::framebuffer_effect::{FramebufferEffect, FramebufferEffectElement};
 use crate::render_helpers::xray::{XrayElement, XrayPos};
 use crate::render_helpers::RenderCtx;
-use crate::utils::region::TransformedRegion;
+use crate::utils::region::{GlassCapsule, TransformedRegion};
 use crate::utils::surface_geo;
 
 #[derive(Debug)]
@@ -31,18 +31,20 @@ pub struct BackgroundEffect {
     options: Options,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Options {
     pub blur: bool,
     pub xray: bool,
     pub noise: Option<f64>,
     pub saturation: Option<f64>,
+    pub custom_shader: Option<CustomShaderEffect>,
 }
 
 impl Options {
     fn is_visible(&self) -> bool {
         self.xray
             || self.blur
+            || self.custom_shader.is_some()
             || self.noise.is_some_and(|x| x > 0.)
             || self.saturation.is_some_and(|x| x != 1.)
     }
@@ -61,8 +63,10 @@ pub struct RenderParams {
     pub clip: Option<(Rectangle<f64, Logical>, CornerRadius)>,
     /// Scale to use for rounding to physical pixels.
     pub scale: f64,
-    /// Opacity multiplier in [0, 1] (used for smooth surface alpha & transitions).
+    /// Opacity multiplier in [0, 1] (used for smooth popup/window open & close transitions).
     pub alpha: f32,
+    /// Monotonic time in seconds for animated custom shaders.
+    pub time: f32,
 }
 
 impl RenderParams {
@@ -114,7 +118,7 @@ impl BackgroundEffect {
     pub fn update_render_elements(
         &mut self,
         corner_radius: CornerRadius,
-        effect: niri_config::BackgroundEffect,
+        effect: &niri_config::BackgroundEffect,
         has_blur_region: bool,
     ) {
         // If the surface explicitly requests a blur region, default blur to true.
@@ -124,16 +128,24 @@ impl BackgroundEffect {
             effect.blur == Some(true)
         };
 
+        let custom_shader = effect
+            .shader
+            .as_ref()
+            .filter(|_| has_blur_region || effect.blur != Some(false))
+            .cloned();
+
         let mut options = Options {
             blur,
             xray: effect.xray == Some(true),
             noise: effect.noise,
             saturation: effect.saturation,
+            custom_shader,
         };
 
         // If we have some background effect but xray wasn't explicitly set, default it to true
-        // since it's cheaper.
-        if options.is_visible() && effect.xray.is_none() {
+        // since it's cheaper — EXCEPT for custom backdrop shaders, which require live framebuffer
+        // capture.
+        if options.is_visible() && effect.xray.is_none() && options.custom_shader.is_none() {
             options.xray = true;
         }
 
@@ -183,7 +195,7 @@ impl BackgroundEffect {
         };
         let saturation = self.options.saturation.unwrap_or(saturation) as f32;
 
-        if self.options.xray {
+        if self.options.xray && self.options.custom_shader.is_none() {
             let Some(xray) = ctx.xray else {
                 return;
             };
@@ -199,10 +211,15 @@ impl BackgroundEffect {
                 &mut |elem| push(elem.into()),
             );
         } else {
-            // Render non-xray effect.
-            let elem = self
-                .nonxray
-                .render(ns, params, blur_options, noise, saturation);
+            // Render non-xray effect (standard blur or custom backdrop shader).
+            let elem = self.nonxray.render(
+                ns,
+                params,
+                blur_options,
+                noise,
+                saturation,
+                self.options.custom_shader.clone(),
+            );
             push(elem.into());
         }
     }
@@ -215,9 +232,11 @@ pub fn render_params_for_tile(
     clip_to_geometry: bool,
     block_out: bool,
     blur_region: Option<Arc<Vec<Rectangle<i32, Logical>>>>,
+    blur_capsules: Option<Arc<Vec<GlassCapsule>>>,
     surface_geo: Rectangle<f64, Logical>,
     surface_anim_scale: Scale<f64>,
     alpha: f32,
+    time: f32,
 ) -> Option<RenderParams> {
     // Effects not requested by the surface itself are drawn to match the geometry.
     let mut clip = true;
@@ -243,6 +262,7 @@ pub fn render_params_for_tile(
 
                 subregion = Some(TransformedRegion {
                     rects,
+                    capsules: blur_capsules,
                     scale: surface_anim_scale,
                     offset: surface_geo.loc,
                 });
@@ -264,6 +284,7 @@ pub fn render_params_for_tile(
         clip,
         scale,
         alpha,
+        time,
     })
 }
 
@@ -284,12 +305,13 @@ pub fn damage_surface(states: &SurfaceData) {
     }
 }
 
-/// Snapshot of a surface's blur region + surface geometry, used so closing popups
-/// can keep rendering live animated backdrop effects while fading out after their
-/// `WlSurface` has unmapped.
+/// Snapshot of a surface's blur region + capsules + surface geometry, used so closing popups
+/// can keep rendering live animated backdrop effects (blur / glass / custom shaders) while
+/// fading out after their `WlSurface` has unmapped.
 #[derive(Debug)]
 pub struct BackdropSnapshot {
     pub blur_region: Option<Arc<Vec<Rectangle<i32, Logical>>>>,
+    pub blur_capsules: Option<Arc<Vec<GlassCapsule>>>,
     pub surface_geo: Rectangle<f64, Logical>,
     pub corner_radius: CornerRadius,
     pub effect: niri_config::BackgroundEffect,
@@ -305,12 +327,12 @@ impl BackdropSnapshot {
         effect: niri_config::BackgroundEffect,
     ) -> Option<Self> {
         with_states(surface, |states| {
-            let blur_region = get_cached_blur_region(states);
+            let (blur_region, blur_capsules) = get_cached_blur_region_with_capsules(states);
             let has_blur_region = blur_region.as_ref().is_some_and(|r| !r.is_empty());
 
             let mut background_effect = BackgroundEffect::new();
             background_effect.update_config(blur_config);
-            background_effect.update_render_elements(corner_radius, effect, has_blur_region);
+            background_effect.update_render_elements(corner_radius, &effect, has_blur_region);
             if !background_effect.is_visible() {
                 return None;
             }
@@ -320,6 +342,7 @@ impl BackdropSnapshot {
 
             Some(Self {
                 blur_region,
+                blur_capsules,
                 surface_geo: sg,
                 corner_radius,
                 effect,
@@ -337,6 +360,7 @@ impl BackdropSnapshot {
         scale: f64,
         surface_anim_scale: Scale<f64>,
         alpha: f32,
+        time: f32,
         xray_pos: XrayPos,
         push: &mut dyn FnMut(BackgroundEffectElement),
     ) {
@@ -349,9 +373,11 @@ impl BackdropSnapshot {
             false,
             false,
             self.blur_region.clone(),
+            self.blur_capsules.clone(),
             self.surface_geo,
             surface_anim_scale,
             alpha,
+            time,
         ) else {
             return;
         };
@@ -374,9 +400,10 @@ pub fn render_for_tile(
     surface_anim_scale: Scale<f64>,
     blur_config: niri_config::Blur,
     radius: CornerRadius,
-    effect: niri_config::BackgroundEffect,
+    effect: &niri_config::BackgroundEffect,
     should_block_out: bool,
     alpha: f32,
+    time: f32,
     xray_pos: XrayPos,
     push: &mut dyn FnMut(BackgroundEffectElement),
 ) {
@@ -400,7 +427,7 @@ pub fn render_for_tile(
         let background_effect = SurfaceBackgroundEffect::get(states);
         let mut background_effect = background_effect.0.lock().unwrap();
 
-        let blur_region = get_cached_blur_region(states);
+        let (blur_region, blur_capsules) = get_cached_blur_region_with_capsules(states);
         let has_blur_region = blur_region.as_ref().is_some_and(|r| !r.is_empty());
 
         background_effect.update_config(blur_config);
@@ -419,9 +446,11 @@ pub fn render_for_tile(
             clip_to_geometry,
             should_block_out,
             blur_region,
+            blur_capsules,
             surface_geo,
             surface_anim_scale,
             effective_alpha,
+            time,
         ) else {
             return;
         };

@@ -879,6 +879,7 @@ impl Tty {
             if let Some(src) = config.animations.popup_open.custom_shader.as_deref() {
                 shaders::set_custom_popup_open_program(gles_renderer, Some(src));
             }
+            shaders::sync_custom_effect_programs(gles_renderer, &config);
             drop(config);
 
             niri.update_shaders();

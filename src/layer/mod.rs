@@ -1,6 +1,9 @@
 use niri_config::layer_rule::{LayerRule, Match};
 use niri_config::utils::MergeWith as _;
-use niri_config::{BackgroundEffect, BlockOutFrom, CornerRadius, ResolvedPopupsRules, ShadowRule};
+use niri_config::{
+    BackgroundEffect, BlockOutFrom, CornerRadius, CustomShaderEffect, ResolvedPopupsRules,
+    ShadowRule,
+};
 use smithay::desktop::LayerSurface;
 use smithay::wayland::shell::wlr_layer::Layer;
 
@@ -34,8 +37,32 @@ pub struct ResolvedLayerRules {
     /// Background effect configuration.
     pub background_effect: BackgroundEffect,
 
+    /// Custom surface post-process shader.
+    pub surface_shader: Option<CustomShaderEffect>,
+
     /// Rules for this layer surface's popups.
     pub popups: ResolvedPopupsRules,
+}
+
+impl ResolvedLayerRules {
+    pub fn has_animated_shader(&self) -> bool {
+        self.background_effect
+            .shader
+            .as_ref()
+            .is_some_and(|s| s.animated)
+            || self.surface_shader.as_ref().is_some_and(|s| s.animated)
+            || self
+                .popups
+                .background_effect
+                .shader
+                .as_ref()
+                .is_some_and(|s| s.animated)
+            || self
+                .popups
+                .surface_shader
+                .as_ref()
+                .is_some_and(|s| s.animated)
+    }
 }
 
 impl ResolvedLayerRules {
@@ -87,6 +114,8 @@ impl ResolvedLayerRules {
             resolved
                 .background_effect
                 .merge_with(&rule.background_effect);
+
+            rule.surface_shader.apply_to(&mut resolved.surface_shader);
 
             resolved.popups.merge_with(&rule.popups);
         }

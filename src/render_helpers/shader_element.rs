@@ -175,6 +175,214 @@ impl ShaderProgram {
             gl.DeleteProgram(self.0.debug.program);
         })
     }
+
+    /// Directly draws this compiled shader over `dest` clipped to `damage` (relative to `dest`),
+    /// binding `textures` with `GL_LINEAR` + `GL_CLAMP_TO_EDGE` and premultiplied alpha blending.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_direct(
+        &self,
+        frame: &mut GlesFrame<'_, '_>,
+        dest: Rectangle<i32, Physical>,
+        damage: &[Rectangle<i32, Physical>],
+        tex_matrix: Mat3,
+        scale: f32,
+        alpha: f32,
+        uniforms: &[Uniform<'_>],
+        textures: &[(&str, &GlesTexture)],
+    ) -> Result<(), GlesError> {
+        if damage.is_empty() || dest.size.w <= 0 || dest.size.h <= 0 {
+            return Ok(());
+        }
+
+        let Some(resources) = Resources::get(frame) else {
+            return Ok(());
+        };
+        let mut resources = resources.borrow_mut();
+
+        let supports_instancing = frame.capabilities().contains(&Capability::Instancing);
+
+        resources.vertices.clear();
+        if supports_instancing {
+            resources.vertices.extend(damage.iter().flat_map(|rect| {
+                let dest_size = dest.size;
+                let rect_constrained_loc = rect
+                    .loc
+                    .constrain(Rectangle::from_extremities((0, 0), dest_size.to_point()));
+                let rect_clamped_size = rect.size.clamp(
+                    (0, 0),
+                    (dest_size.to_point() - rect_constrained_loc).to_size(),
+                );
+                let rect = Rectangle::new(rect_constrained_loc, rect_clamped_size);
+                [
+                    rect.loc.x as f32,
+                    rect.loc.y as f32,
+                    rect.size.w as f32,
+                    rect.size.h as f32,
+                ]
+            }));
+        } else {
+            resources.vertices.extend(damage.iter().flat_map(|rect| {
+                let dest_size = dest.size;
+                let rect_constrained_loc = rect
+                    .loc
+                    .constrain(Rectangle::from_extremities((0, 0), dest_size.to_point()));
+                let rect_clamped_size = rect.size.clamp(
+                    (0, 0),
+                    (dest_size.to_point() - rect_constrained_loc).to_size(),
+                );
+                let rect = Rectangle::new(rect_constrained_loc, rect_clamped_size);
+                (0..6).flat_map(move |_| {
+                    [
+                        rect.loc.x as f32,
+                        rect.loc.y as f32,
+                        rect.size.w as f32,
+                        rect.size.h as f32,
+                    ]
+                })
+            }));
+        }
+
+        if resources.vertices.is_empty() {
+            return Ok(());
+        }
+
+        let matrix = Mat3::from_cols_array(frame.projection())
+            * Mat3::from_translation(Vec2::new(dest.loc.x as f32, dest.loc.y as f32));
+
+        let has_debug = !frame.debug_flags().is_empty();
+        let has_tint = frame.debug_flags().contains(DebugFlags::TINT);
+        let damage_len = damage.len() as i32;
+
+        let span_loc = smithay::gpu_span_location!("draw shader direct");
+        frame.with_profiled_context(span_loc, move |gl| -> Result<(), GlesError> {
+            let program = if has_debug {
+                &self.0.debug
+            } else {
+                &self.0.normal
+            };
+
+            unsafe {
+                gl.Enable(ffi::BLEND);
+                gl.BlendFunc(ffi::ONE, ffi::ONE_MINUS_SRC_ALPHA);
+
+                for (i, (_, texture)) in textures.iter().enumerate() {
+                    gl.ActiveTexture(ffi::TEXTURE0 + i as u32);
+                    gl.BindTexture(ffi::TEXTURE_2D, texture.tex_id());
+                    gl.TexParameteri(ffi::TEXTURE_2D, ffi::TEXTURE_MIN_FILTER, ffi::LINEAR as i32);
+                    gl.TexParameteri(ffi::TEXTURE_2D, ffi::TEXTURE_MAG_FILTER, ffi::LINEAR as i32);
+                    gl.TexParameteri(
+                        ffi::TEXTURE_2D,
+                        ffi::TEXTURE_WRAP_S,
+                        ffi::CLAMP_TO_EDGE as i32,
+                    );
+                    gl.TexParameteri(
+                        ffi::TEXTURE_2D,
+                        ffi::TEXTURE_WRAP_T,
+                        ffi::CLAMP_TO_EDGE as i32,
+                    );
+                }
+
+                gl.UseProgram(program.program);
+
+                for (i, (name, _)) in textures.iter().enumerate() {
+                    if let Some(&loc) = program.texture_uniforms.get(*name) {
+                        gl.Uniform1i(loc, i as i32);
+                    }
+                }
+
+                gl.UniformMatrix3fv(
+                    program.uniform_matrix,
+                    1,
+                    ffi::FALSE,
+                    matrix.as_ref().as_ptr(),
+                );
+                gl.UniformMatrix3fv(
+                    program.uniform_tex_matrix,
+                    1,
+                    ffi::FALSE,
+                    tex_matrix.as_ref().as_ptr(),
+                );
+                gl.Uniform2f(program.uniform_size, dest.size.w as f32, dest.size.h as f32);
+                gl.Uniform1f(program.uniform_scale, scale);
+                gl.Uniform1f(program.uniform_alpha, alpha);
+
+                if has_debug {
+                    gl.Uniform1f(self.0.uniform_tint, if has_tint { 1.0f32 } else { 0.0f32 });
+                }
+
+                for uniform in uniforms {
+                    if let Some(desc) = program.additional_uniforms.get(&*uniform.name) {
+                        uniform.value.set(gl, desc)?;
+                    }
+                }
+
+                gl.EnableVertexAttribArray(program.attrib_vert as u32);
+                gl.BindBuffer(ffi::ARRAY_BUFFER, resources.vbos[0]);
+                gl.VertexAttribPointer(
+                    program.attrib_vert as u32,
+                    2,
+                    ffi::FLOAT,
+                    ffi::FALSE,
+                    0,
+                    std::ptr::null(),
+                );
+
+                gl.EnableVertexAttribArray(program.attrib_vert_position as u32);
+                gl.BindBuffer(ffi::ARRAY_BUFFER, resources.vbos[1]);
+                gl.BufferData(
+                    ffi::ARRAY_BUFFER,
+                    (std::mem::size_of::<ffi::types::GLfloat>() * resources.vertices.len())
+                        as isize,
+                    resources.vertices.as_ptr() as *const _,
+                    ffi::STREAM_DRAW,
+                );
+
+                gl.VertexAttribPointer(
+                    program.attrib_vert_position as u32,
+                    4,
+                    ffi::FLOAT,
+                    ffi::FALSE,
+                    0,
+                    std::ptr::null(),
+                );
+
+                if supports_instancing {
+                    gl.VertexAttribDivisor(program.attrib_vert as u32, 0);
+                    gl.VertexAttribDivisor(program.attrib_vert_position as u32, 1);
+                    gl.DrawArraysInstanced(ffi::TRIANGLE_STRIP, 0, 4, damage_len);
+                } else {
+                    for i in 0..(damage_len - 1) / 10 {
+                        gl.DrawArrays(ffi::TRIANGLES, 0, 6);
+                        let offset =
+                            (i + 1) as usize * 6 * 4 * std::mem::size_of::<ffi::types::GLfloat>();
+                        gl.VertexAttribPointer(
+                            program.attrib_vert_position as u32,
+                            4,
+                            ffi::FLOAT,
+                            ffi::FALSE,
+                            0,
+                            offset as *const _,
+                        );
+                    }
+                    let count = ((damage_len - 1) % 10 + 1) * 6;
+                    gl.DrawArrays(ffi::TRIANGLES, 0, count);
+                }
+
+                gl.BindBuffer(ffi::ARRAY_BUFFER, 0);
+                for i in (0..textures.len()).rev() {
+                    gl.ActiveTexture(ffi::TEXTURE0 + i as u32);
+                    gl.BindTexture(ffi::TEXTURE_2D, 0);
+                }
+                gl.ActiveTexture(ffi::TEXTURE0);
+                gl.DisableVertexAttribArray(program.attrib_vert as u32);
+                gl.DisableVertexAttribArray(program.attrib_vert_position as u32);
+            }
+
+            Ok(())
+        })??;
+
+        Ok(())
+    }
 }
 
 impl ShaderRenderElement {

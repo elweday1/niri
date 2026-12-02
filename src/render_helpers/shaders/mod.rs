@@ -1,10 +1,14 @@
-use std::cell::RefCell;
+use std::borrow::Cow;
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
 
 use glam::Mat3;
+use niri_config::{Config, CustomShaderEffect, CustomShaderRule, ShaderParam, ShaderParamValue};
 use smithay::backend::renderer::gles::{
     GlesError, GlesFrame, GlesRenderer, GlesTexProgram, Uniform, UniformName, UniformType,
     UniformValue,
 };
+use smithay::backend::renderer::FrameContext as _;
 
 use super::renderer::NiriRenderer;
 use super::shader_element::ShaderProgram;
@@ -23,6 +27,10 @@ pub struct Shaders {
     pub custom_open: RefCell<Option<ShaderProgram>>,
     pub custom_popup_close: RefCell<Option<ShaderProgram>>,
     pub custom_popup_open: RefCell<Option<ShaderProgram>>,
+    pub custom_backdrop_effects: RefCell<HashMap<u64, Option<ShaderProgram>>>,
+    pub custom_surface_effects: RefCell<HashMap<u64, Option<GlesTexProgram>>>,
+    /// Persistent reusable GL FBO handle for `FramebufferEffectElement` blits (avoids per-frame Gen/Delete).
+    pub blit_fbo: Cell<u32>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -165,6 +173,9 @@ impl Shaders {
             custom_open: RefCell::new(None),
             custom_popup_close: RefCell::new(None),
             custom_popup_open: RefCell::new(None),
+            custom_backdrop_effects: RefCell::new(HashMap::new()),
+            custom_surface_effects: RefCell::new(HashMap::new()),
+            blit_fbo: Cell::new(0),
         }
     }
 
@@ -415,6 +426,296 @@ pub fn set_custom_popup_open_program(renderer: &mut GlesRenderer, src: Option<&s
     if let Some(prev) = Shaders::get(renderer).replace_custom_popup_open_program(program) {
         if let Err(err) = prev.destroy(renderer) {
             warn!("error destroying previous custom popup open shader: {err:?}");
+        }
+    }
+}
+
+pub fn shader_param_to_uniform(param: &ShaderParam) -> Uniform<'static> {
+    let name: Cow<'static, str> = Cow::Owned(param.name.clone());
+    match param.value {
+        ShaderParamValue::Float(v) => Uniform::new(name, v),
+        ShaderParamValue::Vec2(v) => Uniform::new(name, v),
+        ShaderParamValue::Vec3(v) => Uniform::new(name, v),
+        ShaderParamValue::Vec4(v) => Uniform::new(name, v),
+    }
+}
+
+fn shader_param_uniform_name(param: &ShaderParam) -> UniformName<'static> {
+    let ty = match param.value {
+        ShaderParamValue::Float(_) => UniformType::_1f,
+        ShaderParamValue::Vec2(_) => UniformType::_2f,
+        ShaderParamValue::Vec3(_) => UniformType::_3f,
+        ShaderParamValue::Vec4(_) => UniformType::_4f,
+    };
+    UniformName::new(param.name.clone(), ty)
+}
+
+fn shader_declares_uniform(src: &str, name: &str) -> bool {
+    for raw_line in src.lines() {
+        let line = raw_line.split("//").next().unwrap_or("");
+        let mut tokens = line.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).filter(|t| !t.is_empty());
+        if tokens.next() != Some("uniform") {
+            continue;
+        }
+        // Skip optional precision qualifier (`highp`, `mediump`, `lowp`) and GLSL type name.
+        for tok in tokens {
+            if tok == name {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn build_param_uniform_decls(src: &str, params: &[ShaderParam]) -> String {
+    let mut decls = String::new();
+    for p in params {
+        if !shader_declares_uniform(src, &p.name) {
+            decls.push_str("uniform ");
+            decls.push_str(p.value.glsl_type());
+            decls.push(' ');
+            decls.push_str(&p.name);
+            decls.push_str(";\n");
+        }
+    }
+    decls
+}
+
+fn compile_backdrop_effect_program(
+    renderer: &mut GlesRenderer,
+    effect: &CustomShaderEffect,
+) -> Result<ShaderProgram, GlesError> {
+    let mut program = String::with_capacity(
+        include_str!("backdrop_prelude.frag").len()
+            + effect.source.len()
+            + include_str!("backdrop_epilogue.frag").len()
+            + 256,
+    );
+    program.push_str(include_str!("backdrop_prelude.frag"));
+    program.push_str(&build_param_uniform_decls(&effect.source, &effect.params));
+    program.push_str(&effect.source);
+    program.push_str(include_str!("backdrop_epilogue.frag"));
+
+    let mut uniforms = vec![
+        UniformName::new("niri_input_to_geo", UniformType::Matrix3x3),
+        UniformName::new("niri_v_to_tex", UniformType::Matrix3x3),
+        UniformName::new("niri_geo_to_tex_x", UniformType::_2f),
+        UniformName::new("niri_geo_to_tex_y", UniformType::_2f),
+        UniformName::new("niri_geo_size", UniformType::_2f),
+        UniformName::new("niri_corner_radius", UniformType::_4f),
+        UniformName::new("niri_tex_uv_min", UniformType::_2f),
+        UniformName::new("niri_tex_uv_max", UniformType::_2f),
+        UniformName::new("niri_time", UniformType::_1f),
+        UniformName::new("niri_noise", UniformType::_1f),
+        UniformName::new("niri_saturation", UniformType::_1f),
+    ];
+    for param in effect.params.iter() {
+        uniforms.push(shader_param_uniform_name(param));
+    }
+
+    ShaderProgram::compile(
+        renderer,
+        &program,
+        &uniforms,
+        &["niri_tex_blur", "niri_tex_sharp"],
+    )
+}
+
+fn compile_surface_effect_program(
+    renderer: &mut GlesRenderer,
+    effect: &CustomShaderEffect,
+) -> Result<GlesTexProgram, GlesError> {
+    let mut program = String::with_capacity(
+        include_str!("surface_prelude.frag").len()
+            + effect.source.len()
+            + include_str!("surface_epilogue.frag").len()
+            + include_str!("rounding_alpha.frag").len()
+            + 256,
+    );
+    program.push_str(include_str!("surface_prelude.frag"));
+    program.push_str(&build_param_uniform_decls(&effect.source, &effect.params));
+    program.push_str(&effect.source);
+    program.push_str(include_str!("surface_epilogue.frag"));
+    program.push_str(include_str!("rounding_alpha.frag"));
+
+    let mut uniforms = vec![
+        UniformName::new("niri_scale", UniformType::_1f),
+        UniformName::new("niri_geo_size", UniformType::_2f),
+        UniformName::new("niri_corner_radius", UniformType::_4f),
+        UniformName::new("niri_input_to_geo", UniformType::Matrix3x3),
+        UniformName::new("niri_geo_to_tex_x", UniformType::_2f),
+        UniformName::new("niri_geo_to_tex_y", UniformType::_2f),
+        UniformName::new("niri_clip_to_geometry", UniformType::_1f),
+        UniformName::new("niri_time", UniformType::_1f),
+        UniformName::new("niri_is_focused", UniformType::_1f),
+        UniformName::new("niri_is_urgent", UniformType::_1f),
+    ];
+    for param in effect.params.iter() {
+        uniforms.push(shader_param_uniform_name(param));
+    }
+
+    renderer.compile_custom_texture_shader(&program, &uniforms)
+}
+
+/// Look up (or lazily compile and cache) a custom backdrop shader for `effect`.
+pub fn get_or_compile_backdrop_effect(
+    frame: &mut GlesFrame<'_, '_>,
+    effect: &CustomShaderEffect,
+) -> Option<ShaderProgram> {
+    let key = effect.program_cache_key();
+    {
+        let shaders = Shaders::get_from_frame(frame);
+        if let Some(cached) = shaders.custom_backdrop_effects.borrow().get(&key) {
+            return cached.clone();
+        }
+    }
+
+    let compiled = {
+        let mut guard = frame.renderer();
+        match compile_backdrop_effect_program(guard.as_mut(), effect) {
+            Ok(program) => Some(program),
+            Err(err) => {
+                warn!("error compiling custom backdrop shader: {err:?}");
+                None
+            }
+        }
+    };
+
+    Shaders::get_from_frame(frame)
+        .custom_backdrop_effects
+        .borrow_mut()
+        .insert(key, compiled.clone());
+    compiled
+}
+
+/// Look up (or lazily compile and cache) a custom surface shader for `effect`.
+pub fn get_or_compile_surface_effect(
+    renderer: &mut impl NiriRenderer,
+    effect: &CustomShaderEffect,
+) -> Option<GlesTexProgram> {
+    let renderer = renderer.as_gles_renderer();
+    let key = effect.program_cache_key();
+    if let Some(cached) = Shaders::get(renderer)
+        .custom_surface_effects
+        .borrow()
+        .get(&key)
+    {
+        return cached.clone();
+    }
+
+    let compiled = match compile_surface_effect_program(renderer, effect) {
+        Ok(program) => Some(program),
+        Err(err) => {
+            warn!("error compiling custom surface shader: {err:?}");
+            None
+        }
+    };
+
+    Shaders::get(renderer)
+        .custom_surface_effects
+        .borrow_mut()
+        .insert(key, compiled.clone());
+    compiled
+}
+
+/// Pre-compile all custom backdrop/surface shaders referenced in `config` and destroy stale
+/// GPU programs from previous config reloads so live shader iteration leaks zero GL objects.
+pub fn sync_custom_effect_programs(renderer: &mut GlesRenderer, config: &Config) {
+    let mut backdrop_effects: HashMap<u64, CustomShaderEffect> = HashMap::new();
+    let mut surface_effects: HashMap<u64, CustomShaderEffect> = HashMap::new();
+
+    let collect_rule = |rule: &CustomShaderRule, dst: &mut HashMap<u64, CustomShaderEffect>| {
+        if let CustomShaderRule::Set(eff) = rule {
+            dst.entry(eff.program_cache_key())
+                .or_insert_with(|| eff.clone());
+        }
+    };
+
+    for wr in &config.window_rules {
+        collect_rule(&wr.background_effect.shader, &mut backdrop_effects);
+        collect_rule(&wr.popups.background_effect.shader, &mut backdrop_effects);
+        collect_rule(&wr.surface_shader, &mut surface_effects);
+        collect_rule(&wr.popups.surface_shader, &mut surface_effects);
+    }
+    for lr in &config.layer_rules {
+        collect_rule(&lr.background_effect.shader, &mut backdrop_effects);
+        collect_rule(&lr.popups.background_effect.shader, &mut backdrop_effects);
+        collect_rule(&lr.surface_shader, &mut surface_effects);
+        collect_rule(&lr.popups.surface_shader, &mut surface_effects);
+    }
+
+    // Collect keys that exist in cache but are no longer referenced by any base rule.
+    // Note: patched rule variants (if any) re-compile lazily on first render; pruning on
+    // reload guarantees edited shader files never accumulate stale GPU programs.
+    let active_backdrop_keys: HashSet<u64> = backdrop_effects.keys().copied().collect();
+    let stale_backdrop: Vec<ShaderProgram> = {
+        let shaders = Shaders::get(renderer);
+        let mut cache = shaders.custom_backdrop_effects.borrow_mut();
+        let stale_keys: Vec<u64> = cache
+            .keys()
+            .copied()
+            .filter(|k| !active_backdrop_keys.contains(k))
+            .collect();
+        stale_keys
+            .into_iter()
+            .filter_map(|k| cache.remove(&k).flatten())
+            .collect()
+    };
+    for prev in stale_backdrop {
+        if let Err(err) = prev.destroy(renderer) {
+            warn!("error destroying stale custom backdrop shader: {err:?}");
+        }
+    }
+
+    // Prune stale surface programs (GlesTexProgram is refcounted & cleaned up on drop).
+    let active_surface_keys: HashSet<u64> = surface_effects.keys().copied().collect();
+    {
+        let shaders = Shaders::get(renderer);
+        shaders
+            .custom_surface_effects
+            .borrow_mut()
+            .retain(|k, _| active_surface_keys.contains(k));
+    }
+
+    // Pre-compile any new backdrop programs.
+    for (key, effect) in backdrop_effects {
+        let already = Shaders::get(renderer)
+            .custom_backdrop_effects
+            .borrow()
+            .contains_key(&key);
+        if !already {
+            let compiled = match compile_backdrop_effect_program(renderer, &effect) {
+                Ok(p) => Some(p),
+                Err(err) => {
+                    warn!("error compiling custom backdrop shader: {err:?}");
+                    None
+                }
+            };
+            Shaders::get(renderer)
+                .custom_backdrop_effects
+                .borrow_mut()
+                .insert(key, compiled);
+        }
+    }
+
+    // Pre-compile any new surface programs.
+    for (key, effect) in surface_effects {
+        let already = Shaders::get(renderer)
+            .custom_surface_effects
+            .borrow()
+            .contains_key(&key);
+        if !already {
+            let compiled = match compile_surface_effect_program(renderer, &effect) {
+                Ok(p) => Some(p),
+                Err(err) => {
+                    warn!("error compiling custom surface shader: {err:?}");
+                    None
+                }
+            };
+            Shaders::get(renderer)
+                .custom_surface_effects
+                .borrow_mut()
+                .insert(key, compiled);
         }
     }
 }

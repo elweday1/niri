@@ -1,8 +1,8 @@
 use std::cell::{Cell, RefCell};
 use std::sync::Once;
 
-use glam::{Mat3, Vec2};
-use niri_config::CornerRadius;
+use glam::{Mat3, Vec2, Vec3, Vec3Swizzles};
+use niri_config::{CornerRadius, CustomShaderEffect};
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::element::{Element, Id, RenderElement};
 use smithay::backend::renderer::gles::{
@@ -12,13 +12,15 @@ use smithay::backend::renderer::utils::CommitCounter;
 use smithay::backend::renderer::{Frame as _, FrameContext, Offscreen, Texture as _};
 use smithay::gpu_span_location;
 use smithay::utils::user_data::UserDataMap;
-use smithay::utils::{Buffer, Logical, Physical, Rectangle, Scale, Transform};
+use smithay::utils::{Buffer, Logical, Physical, Point, Rectangle, Scale, Size, Transform};
 
 use crate::backend::tty::{TtyFrame, TtyRenderer, TtyRendererError};
 use crate::render_helpers::background_effect::RenderParams;
 use crate::render_helpers::blur::{Blur, BlurOptions};
 use crate::render_helpers::renderer::AsGlesFrame as _;
-use crate::render_helpers::shaders::{mat3_uniform, Shaders};
+use crate::render_helpers::shaders::{
+    get_or_compile_backdrop_effect, mat3_uniform, shader_param_to_uniform, Shaders,
+};
 use crate::utils::region::TransformedRegion;
 
 #[derive(Debug)]
@@ -38,9 +40,11 @@ pub struct FramebufferEffectElement {
     subregion: Option<TransformedRegion>,
     scale: f32,
     alpha: f32,
+    time: f32,
     blur_options: Option<BlurOptions>,
     noise: f32,
     saturation: f32,
+    custom_shader: Option<CustomShaderEffect>,
 }
 
 #[derive(Debug)]
@@ -48,8 +52,14 @@ struct Inner {
     framebuffer: Option<GlesTexture>,
     blur: Option<Blur>,
     intermediate: Option<GlesTexture>,
+    /// Transformed physical rect captured into `framebuffer` (may include custom shader bleed margin).
+    capture_rect_t: Rectangle<i32, Physical>,
+    /// Transformed physical rect of `clamped_dst` inside `capture_rect_t`.
+    dst_rect_t: Rectangle<i32, Physical>,
     /// Reusable storage for subregion-filtered damage rects.
     subregion_damage: Vec<Rectangle<i32, Physical>>,
+    /// Reusable storage for per-capsule backdrop shader damage rects.
+    capsule_damage: Vec<Rectangle<i32, Physical>>,
 }
 
 impl FramebufferEffect {
@@ -67,6 +77,7 @@ impl FramebufferEffect {
         self.commit.set(c);
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn render(
         &self,
         ns: Option<usize>,
@@ -74,13 +85,15 @@ impl FramebufferEffect {
         blur_options: Option<BlurOptions>,
         noise: f32,
         saturation: f32,
+        custom_shader: Option<CustomShaderEffect>,
     ) -> FramebufferEffectElement {
         let (clip_geo, corner_radius) = params
             .clip
             .unwrap_or((params.geometry, CornerRadius::default()));
 
         let alpha = params.alpha.clamp(0.0, 1.0);
-        if (alpha - self.last_alpha.get()).abs() > 1e-4 {
+        let is_animated = custom_shader.as_ref().is_some_and(|s| s.animated);
+        if is_animated || (alpha - self.last_alpha.get()).abs() > 1e-4 {
             let mut c = self.commit.get();
             c.increment();
             self.commit.set(c);
@@ -101,9 +114,11 @@ impl FramebufferEffect {
             subregion: params.subregion,
             scale: params.scale as f32,
             alpha,
+            time: params.time,
             blur_options,
             noise,
             saturation,
+            custom_shader,
         }
     }
 }
@@ -209,34 +224,49 @@ impl RenderElement<GlesRenderer> for FramebufferEffectElement {
             };
             let clamp_scale = clamped_dst.size.to_f64() / dst.size.to_f64();
 
-            let dst = transform.transform_rect_in(clamped_dst, &output_rect.size);
+            let dst_t = transform.transform_rect_in(clamped_dst, &output_rect.size);
+            let fb_bounds = Rectangle::from_size(transform.transform_size(output_rect.size));
+            let pad = self
+                .custom_shader
+                .as_ref()
+                .map(|custom| (custom.pad.clamp(0.0, 64.0) * self.scale).ceil() as i32)
+                .unwrap_or(0);
+            let capture_t = if pad > 0 {
+                Rectangle::from_extremities(
+                    Point::new((dst_t.loc.x - pad).max(0), (dst_t.loc.y - pad).max(0)),
+                    Point::new(
+                        (dst_t.loc.x + dst_t.size.w + pad).min(fb_bounds.size.w),
+                        (dst_t.loc.y + dst_t.size.h + pad).min(fb_bounds.size.h),
+                    ),
+                )
+            } else {
+                dst_t
+            };
+            if capture_t.size.w <= 0 || capture_t.size.h <= 0 {
+                return Ok(());
+            }
+            inner.capture_rect_t = capture_t;
+            inner.dst_rect_t = dst_t;
 
-            // Compute size from our geometry and scale.
-            //
-            // The "correct" size is always dst.size since that's the pixel region we're actually
-            // blitting. However, using dst.size causes two undesirable things when zooming out for
-            // the overview:
-            // 1. dst.size shrinks every frame, causing a texture realloaction for every fb effect
-            //    element every frame.
-            // 2. The underlying blur visually expands. This is technically correct, since the
-            //    underlying contents shrink, but it's not what you visually expect: you expect the
-            //    blur to also shrink as the windows zoom out, to give the zooming out effect.
-            //
-            // Using size computed from geometry and scale solves both of those problems (even
-            // though there's a bit of a cost in that zoomed-out elements still blur the entire
-            // unzoomed texture size, and even though the blur ends up slightly wrong as there's two
-            // layers of texture resampling, up and back down).
-            //
-            // Here we use src.size rather than geometry directly because src takes into account
-            // cropping.
-            let size = src
+            // Compute size from our geometry and scale (plus any Liquid Glass bleed margin).
+            let base_size: Size<i32, Physical> = src
                 .size
                 .to_logical(1., Transform::Normal)
                 .upscale(clamp_scale)
                 .to_physical_precise_round(self.scale);
-            let size = transform.transform_size(size);
-
-            let size = size.to_logical(1).to_buffer(1, Transform::Normal);
+            let base_size = transform.transform_size(base_size);
+            let size = if pad > 0 {
+                let extra_w = (capture_t.size.w - dst_t.size.w).max(0);
+                let extra_h = (capture_t.size.h - dst_t.size.h).max(0);
+                Size::<i32, Physical>::new(
+                    (base_size.w + extra_w).max(1),
+                    (base_size.h + extra_h).max(1),
+                )
+                .to_logical(1)
+                .to_buffer(1, Transform::Normal)
+            } else {
+                base_size.to_logical(1).to_buffer(1, Transform::Normal)
+            };
 
             // Recreate framebuffer if needed.
             if inner
@@ -273,7 +303,9 @@ impl RenderElement<GlesRenderer> for FramebufferEffectElement {
             // want to blit from.
             drop(guard);
 
-            // Blit the framebuffer contents.
+            // Blit the framebuffer contents using a persistent per-context GL FBO.
+            let cached_fbo = Shaders::get_from_frame(frame).blit_fbo.get();
+            let mut allocated_fbo = cached_fbo;
             frame.with_context(|gl| unsafe {
                 while gl.GetError() != ffi::NO_ERROR {}
 
@@ -283,9 +315,10 @@ impl RenderElement<GlesRenderer> for FramebufferEffectElement {
                 // BlitFramebuffer is affected by the scissor test, we don't want that.
                 gl.Disable(ffi::SCISSOR_TEST);
 
-                let mut fbo = 0;
-                gl.GenFramebuffers(1, &mut fbo as *mut _);
-                gl.BindFramebuffer(ffi::DRAW_FRAMEBUFFER, fbo);
+                if allocated_fbo == 0 {
+                    gl.GenFramebuffers(1, &mut allocated_fbo as *mut _);
+                }
+                gl.BindFramebuffer(ffi::DRAW_FRAMEBUFFER, allocated_fbo);
 
                 gl.FramebufferTexture2D(
                     ffi::DRAW_FRAMEBUFFER,
@@ -296,10 +329,10 @@ impl RenderElement<GlesRenderer> for FramebufferEffectElement {
                 );
 
                 gl.BlitFramebuffer(
-                    dst.loc.x,
-                    dst.loc.y,
-                    dst.loc.x + dst.size.w,
-                    dst.loc.y + dst.size.h,
+                    capture_t.loc.x,
+                    capture_t.loc.y,
+                    capture_t.loc.x + capture_t.size.w,
+                    capture_t.loc.y + capture_t.size.h,
                     0,
                     0,
                     size.w,
@@ -308,11 +341,18 @@ impl RenderElement<GlesRenderer> for FramebufferEffectElement {
                     ffi::LINEAR,
                 );
 
+                // Detach texture so it isn't held by the reusable FBO across frames.
+                gl.FramebufferTexture2D(
+                    ffi::DRAW_FRAMEBUFFER,
+                    ffi::COLOR_ATTACHMENT0,
+                    ffi::TEXTURE_2D,
+                    0,
+                    0,
+                );
+
                 // Restore state set by GlesFrame that we just modified.
                 gl.BindFramebuffer(ffi::DRAW_FRAMEBUFFER, current_fbo as u32);
                 gl.Enable(ffi::SCISSOR_TEST);
-
-                gl.DeleteFramebuffers(1, &mut fbo as *mut _);
 
                 if gl.GetError() != ffi::NO_ERROR {
                     Err(GlesError::BlitError)
@@ -320,6 +360,9 @@ impl RenderElement<GlesRenderer> for FramebufferEffectElement {
                     Ok(())
                 }
             })??;
+            if cached_fbo == 0 && allocated_fbo != 0 {
+                Shaders::get_from_frame(frame).blit_fbo.set(allocated_fbo);
+            }
 
             // If blur is off, use the unblurred texture.
             if self.blur_options.is_none() {
@@ -360,7 +403,7 @@ impl RenderElement<GlesRenderer> for FramebufferEffectElement {
         let mut inner = inner.borrow_mut();
         let inner = &mut *inner;
 
-        let Some(texture) = &inner.intermediate else {
+        let Some(texture) = inner.intermediate.clone() else {
             return Ok(());
         };
 
@@ -372,15 +415,178 @@ impl RenderElement<GlesRenderer> for FramebufferEffectElement {
         };
         let clamp_offset = clamped_dst.loc - dst.loc;
 
+        // Adjust src proportionally to the dst clamping.
+        let src_loc = src.loc.to_logical(1., Transform::Normal, &src.size);
+        let dst_to_src = src.size / dst.size.to_f64();
+        let crop = Rectangle::new(
+            src_loc + clamp_offset.to_f64().upscale(dst_to_src).to_logical(1.),
+            clamped_dst.size.to_f64().upscale(dst_to_src).to_logical(1.),
+        );
+
+        // === Pluggable Custom Backdrop Shader Path ===
+        if let Some(custom) = &self.custom_shader {
+            if let (Some(program), Some(tex_sharp)) = (
+                get_or_compile_backdrop_effect(frame, custom),
+                inner.framebuffer.clone(),
+            ) {
+                let clamped_damage = &mut inner.subregion_damage;
+                clamped_damage.clear();
+                if clamped_dst != dst {
+                    let clip_r = Rectangle::new(clamp_offset, clamped_dst.size);
+                    for d in damage {
+                        if let Some(mut inter) = d.intersection(clip_r) {
+                            inter.loc -= clamp_offset;
+                            clamped_damage.push(inter);
+                        }
+                    }
+                } else {
+                    clamped_damage.extend_from_slice(damage);
+                }
+
+                if clamped_damage.is_empty() {
+                    return Ok(());
+                }
+
+                let capture_t = inner.capture_rect_t;
+                let dst_t = inner.dst_rect_t;
+                if capture_t.size.w <= 0
+                    || capture_t.size.h <= 0
+                    || clamped_dst.size.w <= 0
+                    || clamped_dst.size.h <= 0
+                {
+                    return Ok(());
+                }
+
+                let to_dst_t = Mat3::from_translation(Vec2::new(0.5, 0.5))
+                    * frame.transformation().invert().matrix()
+                    * Mat3::from_translation(Vec2::new(-0.5, -0.5));
+                let uv_min = Vec2::new(
+                    (dst_t.loc.x - capture_t.loc.x) as f32 / capture_t.size.w as f32,
+                    (dst_t.loc.y - capture_t.loc.y) as f32 / capture_t.size.h as f32,
+                );
+                let uv_span = Vec2::new(
+                    dst_t.size.w as f32 / capture_t.size.w as f32,
+                    dst_t.size.h as f32 / capture_t.size.h as f32,
+                );
+                let v_to_tex = Mat3::from_translation(uv_min) * Mat3::from_scale(uv_span) * to_dst_t;
+
+                let crop_size =
+                    Vec2::new(crop.size.w.max(1e-3) as f32, crop.size.h.max(1e-3) as f32);
+                let geo_to_tex_x = (v_to_tex * Vec3::new(1.0 / crop_size.x, 0.0, 0.0)).xy();
+                let geo_to_tex_y = (v_to_tex * Vec3::new(0.0, 1.0 / crop_size.y, 0.0)).xy();
+
+                let tex_sz = tex_sharp.size();
+                let half_texel = Vec2::new(
+                    0.5 / tex_sz.w.max(1) as f32,
+                    0.5 / tex_sz.h.max(1) as f32,
+                );
+                let tex_uv_min = half_texel;
+                let tex_uv_max = Vec2::ONE - half_texel;
+
+                let tex_matrix = Mat3::from_scale(Vec2::new(
+                    1.0 / clamped_dst.size.w as f32,
+                    1.0 / clamped_dst.size.h as f32,
+                ));
+
+                let crop_abs_loc = crop.loc + self.geometry.loc;
+                let dst_scale = clamped_dst.size.to_f64() / crop.size;
+
+                let mut capsules_buf: Vec<(Rectangle<f64, Logical>, CornerRadius)> = Vec::new();
+                if let Some(subregion) = &self.subregion {
+                    capsules_buf.extend(subregion.iter_capsules());
+                }
+                if capsules_buf.is_empty() {
+                    capsules_buf.push((self.clip_geo, self.corner_radius));
+                }
+
+                let cap_damage = &mut inner.capsule_damage;
+                let mut uniforms: Vec<Uniform<'static>> =
+                    Vec::with_capacity(11 + custom.params.len());
+                for (cap_geo, cap_radius) in capsules_buf {
+                    if cap_geo.size.w <= 0.5 || cap_geo.size.h <= 0.5 {
+                        continue;
+                    }
+
+                    let rel_a = cap_geo.loc - crop_abs_loc;
+                    let rel_b = rel_a + cap_geo.size.to_point();
+                    let ia = Point::new(rel_a.x.max(0.0), rel_a.y.max(0.0));
+                    let ib = Point::new(rel_b.x.min(crop.size.w), rel_b.y.min(crop.size.h));
+                    if ib.x <= ia.x || ib.y <= ia.y {
+                        continue;
+                    }
+
+                    let pa: Point<i32, Physical> = ia.to_physical_precise_round(dst_scale);
+                    let pb: Point<i32, Physical> = ib.to_physical_precise_round(dst_scale);
+                    let cap_phys = Rectangle::from_extremities(
+                        Point::new((pa.x - 1).max(0), (pa.y - 1).max(0)),
+                        Point::new(
+                            (pb.x + 1).min(clamped_dst.size.w),
+                            (pb.y + 1).min(clamped_dst.size.h),
+                        ),
+                    );
+
+                    cap_damage.clear();
+                    for d in clamped_damage.iter() {
+                        if let Some(inter) = cap_phys.intersection(*d) {
+                            cap_damage.push(inter);
+                        }
+                    }
+                    if cap_damage.is_empty() {
+                        continue;
+                    }
+
+                    let cap_size = Vec2::new(cap_geo.size.w as f32, cap_geo.size.h as f32);
+                    let cap_offset = crop_abs_loc - cap_geo.loc;
+                    let cap_offset = Vec2::new(cap_offset.x as f32, cap_offset.y as f32);
+                    let input_to_geo = Mat3::from_scale(crop_size / cap_size)
+                        * Mat3::from_translation(cap_offset / crop_size);
+                    let fitted_r = cap_radius.fit_to(cap_size.x, cap_size.y);
+
+                    uniforms.clear();
+                    uniforms.push(mat3_uniform("niri_input_to_geo", input_to_geo));
+                    uniforms.push(mat3_uniform("niri_v_to_tex", v_to_tex));
+                    uniforms.push(Uniform::new("niri_geo_to_tex_x", geo_to_tex_x.to_array()));
+                    uniforms.push(Uniform::new("niri_geo_to_tex_y", geo_to_tex_y.to_array()));
+                    uniforms.push(Uniform::new("niri_geo_size", cap_size.to_array()));
+                    uniforms.push(Uniform::new(
+                        "niri_corner_radius",
+                        <[f32; 4]>::from(fitted_r),
+                    ));
+                    uniforms.push(Uniform::new("niri_tex_uv_min", tex_uv_min.to_array()));
+                    uniforms.push(Uniform::new("niri_tex_uv_max", tex_uv_max.to_array()));
+                    uniforms.push(Uniform::new("niri_time", self.time));
+                    uniforms.push(Uniform::new("niri_noise", self.noise));
+                    uniforms.push(Uniform::new("niri_saturation", self.saturation));
+                    for param in custom.params.iter() {
+                        uniforms.push(shader_param_to_uniform(param));
+                    }
+
+                    program.draw_direct(
+                        frame,
+                        clamped_dst,
+                        cap_damage,
+                        tex_matrix,
+                        self.scale,
+                        self.alpha,
+                        &uniforms,
+                        &[("niri_tex_blur", &texture), ("niri_tex_sharp", &tex_sharp)],
+                    )?;
+                }
+
+                return Ok(());
+            }
+        }
+
+        // === Standard Frosted Blur Path (unchanged) ===
         // Filter damage by subregion, reusing the stored Vec to avoid allocation.
         let filtered = &mut inner.subregion_damage;
         filtered.clear();
 
         if let Some(subregion) = &self.subregion {
             // Convert to subregion coordinates.
-            let mut crop = src.to_logical(1., Transform::Normal, &src.size);
-            crop.loc += self.geometry.loc;
-            subregion.filter_damage(crop, dst, damage, filtered);
+            let mut sub_crop = src.to_logical(1., Transform::Normal, &src.size);
+            sub_crop.loc += self.geometry.loc;
+            subregion.filter_damage(sub_crop, dst, damage, filtered);
         } else {
             filtered.extend(damage.iter());
         };
@@ -404,14 +610,6 @@ impl RenderElement<GlesRenderer> for FramebufferEffectElement {
         }
         let damage = &filtered[..];
 
-        // Adjust src proportionally to the dst clamping.
-        let src_loc = src.loc.to_logical(1., Transform::Normal, &src.size);
-        let dst_to_src = src.size / dst.size.to_f64();
-        let crop = Rectangle::new(
-            src_loc + clamp_offset.to_f64().upscale(dst_to_src).to_logical(1.),
-            clamped_dst.size.to_f64().upscale(dst_to_src).to_logical(1.),
-        );
-
         let program = Shaders::get_from_frame(frame).postprocess_and_clip.clone();
         let uniforms = program
             .is_some()
@@ -419,7 +617,7 @@ impl RenderElement<GlesRenderer> for FramebufferEffectElement {
         let uniforms = uniforms.as_ref().map_or(&[][..], |x| &x[..]);
 
         frame.render_texture_from_to(
-            texture,
+            &texture,
             Rectangle::from_size(texture.size().to_f64()),
             clamped_dst,
             damage,
@@ -475,7 +673,10 @@ impl Inner {
             framebuffer: None,
             blur: Blur::new(renderer),
             intermediate: None,
+            capture_rect_t: Rectangle::default(),
+            dst_rect_t: Rectangle::default(),
             subregion_damage: Vec::new(),
+            capsule_damage: Vec::new(),
         }
     }
 }

@@ -40,12 +40,13 @@ use crate::render_helpers::border::BorderRenderElement;
 use crate::render_helpers::offscreen::OffscreenData;
 use crate::render_helpers::primary_gpu_texture::PrimaryGpuTextureRenderElement;
 use crate::render_helpers::renderer::NiriRenderer;
-use crate::render_helpers::shaders::{ProgramType, Shaders};
+use crate::render_helpers::shaders::{get_or_compile_surface_effect, ProgramType, Shaders};
 use crate::render_helpers::snapshot::RenderSnapshot;
 use crate::render_helpers::solid_color::{SolidColorBuffer, SolidColorRenderElement};
 use crate::render_helpers::surface::{
     push_elements_from_surface_tree, render_snapshot_from_surface_tree,
 };
+use crate::render_helpers::surface_shader::SurfaceShaderRenderElement;
 use crate::render_helpers::texture::{TextureBuffer, TextureRenderElement};
 use crate::render_helpers::xray::XrayPos;
 use crate::render_helpers::{
@@ -756,6 +757,7 @@ impl LayoutElement for Mapped {
         let has_custom_close_shader = Shaders::get(ctx.renderer)
             .program(ProgramType::PopupClose)
             .is_some();
+        let shader_time = (self.clock.now_unadjusted().as_secs_f64() % 3600.0) as f32;
 
         let (slide_x, slide_y, pivot_rel_x, pivot_rel_y) = (0.0, -8.0, 0.5, 0.0);
         let mut active_popup_ids = HashSet::new();
@@ -990,9 +992,10 @@ impl LayoutElement for Mapped {
                             Scale::from(anim_scale),
                             self.blur_config,
                             popup_radius,
-                            popup_effect,
+                            &popup_effect,
                             false,
                             bg_alpha,
+                            shader_time,
                             xray_pos,
                             &mut |elem| push(elem.into()),
                         );
@@ -1023,6 +1026,14 @@ impl LayoutElement for Mapped {
                 let pivot_physical = pivot_logical.to_physical_precise_round(scale);
                 let surface_loc = shifted_geo_loc - popup_geo.loc.to_f64();
 
+                let popup_surface_effect = (!animating)
+                    .then(|| popup_rules.surface_shader.clone())
+                    .flatten();
+                let popup_surface_program = popup_surface_effect
+                    .as_ref()
+                    .and_then(|eff| get_or_compile_surface_effect(ctx.renderer, eff));
+                let settled_geo = Rectangle::new(base_geo_loc, base_geo_size);
+
                 push_elements_from_surface_tree(
                     ctx.renderer,
                     surface,
@@ -1038,6 +1049,25 @@ impl LayoutElement for Mapped {
                                 anim_scale,
                             );
                             push(LayoutElementRenderElement::Rescale(scaled));
+                        } else if let (Some(eff), Some(program)) =
+                            (&popup_surface_effect, &popup_surface_program)
+                        {
+                            push(
+                                SurfaceShaderRenderElement::new(
+                                    elem,
+                                    scale,
+                                    settled_geo,
+                                    program.clone(),
+                                    eff.clone(),
+                                    popup_radius
+                                        .fit_to(base_geo_size.w as f32, base_geo_size.h as f32),
+                                    false,
+                                    shader_time,
+                                    self.is_focused,
+                                    self.is_urgent,
+                                )
+                                .into(),
+                            );
                         } else {
                             push(elem.into());
                         }
@@ -1062,9 +1092,10 @@ impl LayoutElement for Mapped {
                     surface_anim_scale,
                     self.blur_config,
                     popup_radius,
-                    popup_effect,
+                    &popup_effect,
                     false,
                     anim_alpha,
+                    shader_time,
                     xray_pos,
                     &mut |elem| push(elem.into()),
                 );
@@ -1152,6 +1183,7 @@ impl LayoutElement for Mapped {
                             scale.x,
                             Scale::from(close_scale),
                             bg_alpha,
+                            shader_time,
                             xray_pos.offset(close_slide),
                             &mut |elem| push(elem.into()),
                         );
@@ -1195,6 +1227,7 @@ impl LayoutElement for Mapped {
                             scale.x,
                             Scale::from(close_scale),
                             close_alpha,
+                            shader_time,
                             xray_pos.offset(close_slide),
                             &mut |elem| push(elem.into()),
                         );
@@ -1216,6 +1249,7 @@ impl LayoutElement for Mapped {
         push: &mut dyn FnMut(BackgroundEffectElement),
     ) {
         let should_block_out = ctx.target.should_block_out(self.rules.block_out_from);
+        let shader_time = (self.clock.now_unadjusted().as_secs_f64() % 3600.0) as f32;
         background_effect::render_for_tile(
             ctx,
             None,
@@ -1227,9 +1261,10 @@ impl LayoutElement for Mapped {
             surface_anim_scale,
             self.blur_config,
             radius,
-            self.rules.background_effect,
+            &self.rules.background_effect,
             should_block_out,
             1.0,
+            shader_time,
             xray_pos,
             push,
         );
@@ -1444,6 +1479,10 @@ impl LayoutElement for Mapped {
 
     fn is_urgent(&self) -> bool {
         self.is_urgent
+    }
+
+    fn is_focused(&self) -> bool {
+        self.is_focused
     }
 
     fn set_activated(&mut self, active: bool) {

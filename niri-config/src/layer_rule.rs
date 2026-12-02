@@ -1,4 +1,6 @@
-use crate::appearance::{BackgroundEffectRule, BlockOutFrom, CornerRadius, ShadowRule};
+use crate::appearance::{
+    BackgroundEffectRule, BlockOutFrom, CornerRadius, CustomShaderRule, ShadowRule,
+};
 use crate::utils::RegexEq;
 use crate::window_rule::PopupsRule;
 
@@ -25,6 +27,8 @@ pub struct LayerRule {
     pub baba_is_float: Option<bool>,
     #[knuffel(child, default)]
     pub background_effect: BackgroundEffectRule,
+    #[knuffel(child, default)]
+    pub surface_shader: CustomShaderRule,
     #[knuffel(child, default)]
     pub popups: PopupsRule,
 }

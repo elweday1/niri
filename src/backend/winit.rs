@@ -209,6 +209,7 @@ impl Winit {
         if let Some(src) = config.animations.popup_open.custom_shader.as_deref() {
             shaders::set_custom_popup_open_program(renderer, Some(src));
         }
+        shaders::sync_custom_effect_programs(renderer, &config);
         drop(config);
 
         niri.update_shaders();

@@ -10,9 +10,9 @@ use smithay::wayland::compositor::{
 };
 
 use crate::niri::State;
-use crate::utils::region::region_to_non_overlapping_rects;
+use crate::utils::region::{extract_glass_capsules, region_to_non_overlapping_rects, GlassCapsule};
 
-/// Per-surface cache for processed blur region (non-overlapping rects).
+/// Per-surface cache for processed blur region (non-overlapping rects & extracted capsules).
 #[derive(Default)]
 struct CachedBlurRegionUserData(Mutex<CachedBlurRegionInner>);
 
@@ -28,10 +28,19 @@ struct CachedBlurRegionInner {
     ///
     /// `None` means there's no blur region.
     rects: Option<Arc<Vec<Rectangle<i32, Logical>>>>,
+    /// Cached analytic rounded capsules extracted from `rects` for Liquid Glass rendering.
+    capsules: Option<Arc<Vec<GlassCapsule>>>,
 }
 
-/// Gets the cached blur region for a surface, lazily recomputing if dirty.
-pub fn get_cached_blur_region(states: &SurfaceData) -> Option<Arc<Vec<Rectangle<i32, Logical>>>> {
+/// Gets the cached blur region and extracted rounded capsules for a surface,
+/// lazily recomputing if dirty.
+#[allow(clippy::type_complexity)]
+pub fn get_cached_blur_region_with_capsules(
+    states: &SurfaceData,
+) -> (
+    Option<Arc<Vec<Rectangle<i32, Logical>>>>,
+    Option<Arc<Vec<GlassCapsule>>>,
+) {
     let cache = states
         .data_map
         .get_or_insert_threadsafe(CachedBlurRegionUserData::default);
@@ -42,7 +51,13 @@ pub fn get_cached_blur_region(states: &SurfaceData) -> Option<Arc<Vec<Rectangle<
         recompute_blur_region(states, &mut guard);
     }
 
-    guard.rects.clone()
+    (guard.rects.clone(), guard.capsules.clone())
+}
+
+/// Gets the cached blur region for a surface, lazily recomputing if dirty.
+#[allow(dead_code)]
+pub fn get_cached_blur_region(states: &SurfaceData) -> Option<Arc<Vec<Rectangle<i32, Logical>>>> {
+    get_cached_blur_region_with_capsules(states).0
 }
 
 fn recompute_blur_region(states: &SurfaceData, inner: &mut CachedBlurRegionInner) {
@@ -50,7 +65,7 @@ fn recompute_blur_region(states: &SurfaceData, inner: &mut CachedBlurRegionInner
 
     let rects = if let Some(arc) = &mut inner.rects {
         if Arc::strong_count(arc) > 1 {
-            debug!("cloning rects due to non-unique reference");
+            trace!("cloning rects due to non-unique reference");
         }
         arc
     } else {
@@ -62,13 +77,21 @@ fn recompute_blur_region(states: &SurfaceData, inner: &mut CachedBlurRegionInner
         let mut guard = cached.get::<BackgroundEffectSurfaceCachedState>();
         if let Some(region) = &guard.current().blur_region {
             region_to_non_overlapping_rects(region, rects);
+            let capsules = extract_glass_capsules(rects);
+            inner.capsules = if capsules.is_empty() {
+                None
+            } else {
+                Some(Arc::new(capsules))
+            };
         } else {
             inner.rects = None;
+            inner.capsules = None;
         }
         return;
     }
 
     inner.rects = None;
+    inner.capsules = None;
 }
 
 fn mark_blur_region_pending_dirty(wl_surface: &WlSurface) {

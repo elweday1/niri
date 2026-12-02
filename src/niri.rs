@@ -1864,6 +1864,13 @@ impl State {
             layer_rules_changed = true;
         }
 
+        if window_rules_changed || layer_rules_changed {
+            self.backend.with_primary_renderer(|renderer| {
+                shaders::sync_custom_effect_programs(renderer, &config);
+            });
+            shaders_changed = true;
+        }
+
         if config.animations.window_resize.custom_shader
             != old_config.animations.window_resize.custom_shader
         {

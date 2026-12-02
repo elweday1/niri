@@ -26,8 +26,10 @@ use crate::render_helpers::offscreen::{OffscreenBuffer, OffscreenRenderElement};
 use crate::render_helpers::renderer::NiriRenderer;
 use crate::render_helpers::resize::ResizeRenderElement;
 use crate::render_helpers::shadow::ShadowRenderElement;
+use crate::render_helpers::shaders::get_or_compile_surface_effect;
 use crate::render_helpers::snapshot::RenderSnapshot;
 use crate::render_helpers::solid_color::{SolidColorBuffer, SolidColorRenderElement};
+use crate::render_helpers::surface_shader::SurfaceShaderRenderElement;
 use crate::render_helpers::xray::{Xray, XrayPos};
 use crate::render_helpers::{RenderCtx, RenderTarget};
 use crate::utils::transaction::Transaction;
@@ -105,6 +107,12 @@ pub struct Tile<W: LayoutElement> {
     /// Extra damage for clipped surface corner radius changes.
     rounded_corner_damage: RoundedCornerDamage,
 
+    /// Extra damage when a window's custom surface shader or its parameters change.
+    surface_shader_damage: ExtraDamage,
+    last_surface_shader: Option<niri_config::CustomShaderEffect>,
+    last_surface_focused: bool,
+    last_surface_urgent: bool,
+
     /// The view size for the tile's workspace.
     ///
     /// Used as the fullscreen target size.
@@ -130,6 +138,7 @@ niri_render_elements! {
         Border = BorderRenderElement,
         Shadow = ShadowRenderElement,
         ClippedSurface = ClippedSurfaceRenderElement<R>,
+        SurfaceShader = SurfaceShaderRenderElement<R>,
         Offscreen = OffscreenRenderElement,
         ExtraDamage = ExtraDamage,
         BackgroundEffect = BackgroundEffectElement,
@@ -190,6 +199,7 @@ impl<W: LayoutElement> Tile<W> {
         let border_config = options.layout.border.merged_with(&rules.border);
         let focus_ring_config = options.layout.focus_ring.merged_with(&rules.focus_ring);
         let shadow_config = options.layout.shadow.merged_with(&rules.shadow);
+        let last_surface_shader = rules.surface_shader.clone();
         let sizing_mode = window.sizing_mode();
         let fullscreen_backdrop_color = options.layout.fullscreen_backdrop_color;
 
@@ -213,6 +223,10 @@ impl<W: LayoutElement> Tile<W> {
             interactive_move_offset: Point::from((0., 0.)),
             unmap_snapshot: None,
             rounded_corner_damage: Default::default(),
+            surface_shader_damage: ExtraDamage::new(),
+            last_surface_shader,
+            last_surface_focused: false,
+            last_surface_urgent: false,
             view_size,
             scale,
             clock,
@@ -268,6 +282,7 @@ impl<W: LayoutElement> Tile<W> {
         self.border.update_shaders();
         self.focus_ring.update_shaders();
         self.shadow.update_shaders();
+        self.surface_shader_damage.damage_all();
     }
 
     pub fn update_window(&mut self) {
@@ -417,6 +432,19 @@ impl<W: LayoutElement> Tile<W> {
             .geometry_corner_radius()
             .fit_to(window_size.w as f32, window_size.h as f32);
         self.rounded_corner_damage.set_corner_radius(radius);
+
+        let is_focused = self.window.is_focused();
+        let is_urgent = self.window.is_urgent();
+        if self.last_surface_shader != rules.surface_shader
+            || (rules.surface_shader.is_some()
+                && (self.last_surface_focused != is_focused
+                    || self.last_surface_urgent != is_urgent))
+        {
+            self.last_surface_shader = rules.surface_shader.clone();
+            self.last_surface_focused = is_focused;
+            self.last_surface_urgent = is_urgent;
+            self.surface_shader_damage.damage_all();
+        }
     }
 
     pub fn advance_animations(&mut self) {
@@ -453,6 +481,7 @@ impl<W: LayoutElement> Tile<W> {
     pub fn are_animations_ongoing(&self) -> bool {
         self.are_transitions_ongoing()
             || self.window.rules().baba_is_float == Some(true)
+            || self.window.rules().has_animated_shader()
             || self.window.are_popup_animations_ongoing()
     }
 
@@ -1215,8 +1244,37 @@ impl<W: LayoutElement> Tile<W> {
             let radius = radius.fit_to(window_size.w as f32, window_size.h as f32);
 
             let clip_shader = ClippedSurfaceRenderElement::shader(ctx.renderer).cloned();
+            // Skip custom surface shaders on true fullscreen windows to preserve hardware direct scanout.
+            let surface_effect = (!self.window.sizing_mode().is_fullscreen())
+                .then(|| rules.surface_shader.clone())
+                .flatten();
+            let surface_program = surface_effect
+                .as_ref()
+                .and_then(|eff| get_or_compile_surface_effect(ctx.renderer, eff));
+            let shader_time = (self.clock.now_unadjusted().as_secs_f64() % 3600.0) as f32;
+            let is_focused = self.window.is_focused();
+            let is_urgent = self.window.is_urgent();
+
             let clip = |elem| match elem {
                 LayoutElementRenderElement::Wayland(elem) => {
+                    // If a custom surface shader is configured, run it in a single pass
+                    // (including rounded-corner clipping when `clip_to_geometry` is enabled).
+                    if let (Some(eff), Some(program)) = (&surface_effect, &surface_program) {
+                        return SurfaceShaderRenderElement::new(
+                            elem,
+                            scale,
+                            geo,
+                            program.clone(),
+                            eff.clone(),
+                            radius,
+                            clip_to_geometry,
+                            shader_time,
+                            is_focused,
+                            is_urgent,
+                        )
+                        .into();
+                    }
+
                     // If we should clip to geometry, render a clipped window.
                     if clip_to_geometry {
                         if let Some(shader) = clip_shader.clone() {
@@ -1270,7 +1328,8 @@ impl<W: LayoutElement> Tile<W> {
                     error!("background effect clipping is unimplemented");
                     elem.into()
                 }
-                elem @ (LayoutElementRenderElement::Rescale(_)
+                elem @ (LayoutElementRenderElement::SurfaceShader(_)
+                | LayoutElementRenderElement::Rescale(_)
                 | LayoutElementRenderElement::ClosingPopup(_)
                 | LayoutElementRenderElement::Shader(_)) => elem.into(),
             };
@@ -1279,6 +1338,7 @@ impl<W: LayoutElement> Tile<W> {
                 let damage = self.rounded_corner_damage.render(geo);
                 push(damage.into());
             }
+            push(self.surface_shader_damage.render(geo).into());
 
             self.window
                 .render_normal(ctx.r(), window_render_loc, scale, win_alpha, &mut |elem| {

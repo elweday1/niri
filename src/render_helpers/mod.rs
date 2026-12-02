@@ -48,6 +48,7 @@ pub mod shadow;
 pub mod snapshot;
 pub mod solid_color;
 pub mod surface;
+pub mod surface_shader;
 pub mod texture;
 pub mod xray;
 
