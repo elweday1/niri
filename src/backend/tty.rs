@@ -873,6 +873,12 @@ impl Tty {
             if let Some(src) = config.animations.window_open.custom_shader.as_deref() {
                 shaders::set_custom_open_program(gles_renderer, Some(src));
             }
+            if let Some(src) = config.animations.popup_close.custom_shader.as_deref() {
+                shaders::set_custom_popup_close_program(gles_renderer, Some(src));
+            }
+            if let Some(src) = config.animations.popup_open.custom_shader.as_deref() {
+                shaders::set_custom_popup_open_program(gles_renderer, Some(src));
+            }
             drop(config);
 
             niri.update_shaders();

@@ -261,6 +261,7 @@ impl<W: LayoutElement> Tile<W> {
         self.shadow.update_config(shadow_config);
 
         self.window.update_config(self.options.blur);
+        self.window.update_animations(&self.options.animations);
     }
 
     pub fn update_shaders(&mut self) {
@@ -450,7 +451,9 @@ impl<W: LayoutElement> Tile<W> {
     }
 
     pub fn are_animations_ongoing(&self) -> bool {
-        self.are_transitions_ongoing() || self.window.rules().baba_is_float == Some(true)
+        self.are_transitions_ongoing()
+            || self.window.rules().baba_is_float == Some(true)
+            || self.window.are_popup_animations_ongoing()
     }
 
     pub fn are_transitions_ongoing(&self) -> bool {
@@ -1267,6 +1270,9 @@ impl<W: LayoutElement> Tile<W> {
                     error!("background effect clipping is unimplemented");
                     elem.into()
                 }
+                elem @ (LayoutElementRenderElement::Rescale(_)
+                | LayoutElementRenderElement::ClosingPopup(_)
+                | LayoutElementRenderElement::Shader(_)) => elem.into(),
             };
 
             if clip_to_geometry && clip_shader.is_some() {

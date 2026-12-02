@@ -110,6 +110,8 @@ impl OpenAnimation {
                     Uniform::new("niri_progress", progress as f32),
                     Uniform::new("niri_clamped_progress", clamped_progress as f32),
                     Uniform::new("niri_random_seed", self.random_seed),
+                    Uniform::new("niri_popup_pivot", [0.5f32, 0.0]),
+                    Uniform::new("niri_popup_dir", [0.0f32, -1.0]),
                 ]),
                 HashMap::from([(String::from("niri_tex"), texture.clone())]),
                 Kind::Unspecified,

@@ -2067,6 +2067,32 @@ mod tests {
                     },
                     custom_shader: None,
                 },
+                popup_open: PopupOpenAnim {
+                    anim: Animation {
+                        off: false,
+                        kind: Spring(
+                            SpringParams {
+                                damping_ratio: 0.88,
+                                stiffness: 340,
+                                epsilon: 0.0005,
+                            },
+                        ),
+                    },
+                    custom_shader: None,
+                },
+                popup_close: PopupCloseAnim {
+                    anim: Animation {
+                        off: false,
+                        kind: Spring(
+                            SpringParams {
+                                damping_ratio: 1.0,
+                                stiffness: 560,
+                                epsilon: 0.001,
+                            },
+                        ),
+                    },
+                    custom_shader: None,
+                },
                 horizontal_view_movement: HorizontalViewMovementAnim(
                     Animation {
                         off: false,

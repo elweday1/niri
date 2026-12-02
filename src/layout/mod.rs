@@ -61,7 +61,9 @@ use crate::layout::scrolling::ScrollDirection;
 use crate::niri_render_elements;
 use crate::render_helpers::background_effect::BackgroundEffectElement;
 use crate::render_helpers::offscreen::OffscreenData;
+use crate::render_helpers::primary_gpu_texture::PrimaryGpuTextureRenderElement;
 use crate::render_helpers::renderer::NiriRenderer;
+use crate::render_helpers::shader_element::ShaderRenderElement;
 use crate::render_helpers::snapshot::RenderSnapshot;
 use crate::render_helpers::solid_color::{SolidColorBuffer, SolidColorRenderElement};
 use crate::render_helpers::texture::TextureBuffer;
@@ -113,6 +115,9 @@ pub struct SizeFrac;
 niri_render_elements! {
     LayoutElementRenderElement<R> => {
         Wayland = WaylandSurfaceRenderElement<R>,
+        Rescale = RescaleRenderElement<WaylandSurfaceRenderElement<R>>,
+        ClosingPopup = RescaleRenderElement<PrimaryGpuTextureRenderElement>,
+        Shader = ShaderRenderElement,
         SolidColor = SolidColorRenderElement,
         BackgroundEffect = BackgroundEffectElement,
     }
@@ -138,6 +143,16 @@ pub trait LayoutElement {
     /// Updates the config for the element.
     fn update_config(&mut self, blur_config: niri_config::Blur) {
         let _ = blur_config;
+    }
+
+    /// Updates the animations config for the element (e.g. popup open/close).
+    fn update_animations(&mut self, animations: &niri_config::Animations) {
+        let _ = animations;
+    }
+
+    /// Returns whether this element has ongoing popup animations.
+    fn are_popup_animations_ongoing(&self) -> bool {
+        false
     }
 
     /// Visual size of the element.

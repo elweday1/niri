@@ -16,6 +16,8 @@ uniform mat3 niri_geo_to_tex;
 uniform float niri_progress;
 uniform float niri_clamped_progress;
 uniform float niri_random_seed;
+uniform vec2 niri_popup_pivot;
+uniform vec2 niri_popup_dir;
 
 uniform float niri_alpha;
 uniform float niri_scale;

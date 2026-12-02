@@ -1,8 +1,11 @@
 use std::cell::{Cell, Ref, RefCell};
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use niri_config::{Color, Config, CornerRadius, GradientInterpolation, WindowRule};
+use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::element::surface::WaylandSurfaceRenderElement;
+use smithay::backend::renderer::element::utils::RescaleRenderElement;
 use smithay::backend::renderer::element::Kind;
 use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::desktop::space::SpaceElement as _;
@@ -19,26 +22,35 @@ use smithay::wayland::shell::xdg::{
     SurfaceCachedState, ToplevelCachedState, ToplevelConfigure, ToplevelSurface,
     XdgToplevelSurfaceData,
 };
-use wayland_backend::server::Credentials;
+use wayland_backend::server::{Credentials, ObjectId};
 
 use super::{ResolvedWindowRules, WindowRef};
+use crate::animation::{Animation, Clock};
 use crate::handlers::KdeDecorationsModeState;
+use crate::layer::mapped::{
+    build_popup_shader_element, smoothstep, ClosingPopup, PopupAnimEntry, PopupSnapshot,
+};
 use crate::layout::{
     ConfigureIntent, InteractiveResizeData, LayoutElement, LayoutElementRenderElement,
     LayoutElementRenderSnapshot, SizingMode,
 };
 use crate::niri_render_elements;
-use crate::render_helpers::background_effect::BackgroundEffectElement;
+use crate::render_helpers::background_effect::{BackdropSnapshot, BackgroundEffectElement};
 use crate::render_helpers::border::BorderRenderElement;
 use crate::render_helpers::offscreen::OffscreenData;
+use crate::render_helpers::primary_gpu_texture::PrimaryGpuTextureRenderElement;
 use crate::render_helpers::renderer::NiriRenderer;
+use crate::render_helpers::shaders::{ProgramType, Shaders};
 use crate::render_helpers::snapshot::RenderSnapshot;
 use crate::render_helpers::solid_color::{SolidColorBuffer, SolidColorRenderElement};
 use crate::render_helpers::surface::{
     push_elements_from_surface_tree, render_snapshot_from_surface_tree,
 };
+use crate::render_helpers::texture::{TextureBuffer, TextureRenderElement};
 use crate::render_helpers::xray::XrayPos;
-use crate::render_helpers::{background_effect, BakedBuffer, RenderCtx};
+use crate::render_helpers::{
+    background_effect, render_to_encompassing_texture, BakedBuffer, RenderCtx,
+};
 use crate::utils::id::IdCounter;
 use crate::utils::transaction::Transaction;
 use crate::utils::{
@@ -193,6 +205,19 @@ pub struct Mapped {
 
     /// Most recent monotonic time when the window had the focus.
     focus_timestamp: Option<Duration>,
+
+    /// Clock for driving popup open/close animations.
+    clock: Clock,
+
+    /// Config for XDG popup open/close animations.
+    popup_open_anim: niri_config::Animation,
+    popup_close_anim: niri_config::Animation,
+
+    /// Per-popup open animations + cached snapshot for close animations.
+    popup_open_anims: RefCell<HashMap<ObjectId, PopupAnimEntry>>,
+
+    /// Active snapshot-based closing popup animations.
+    closing_popups: RefCell<Vec<ClosingPopup>>,
 }
 
 niri_render_elements! {
@@ -276,9 +301,19 @@ enum RequestSizeOnce {
 }
 
 impl Mapped {
-    pub fn new(window: Window, rules: ResolvedWindowRules, hook: HookId, config: &Config) -> Self {
+    pub fn new(
+        window: Window,
+        rules: ResolvedWindowRules,
+        hook: HookId,
+        clock: Clock,
+        config: &Config,
+    ) -> Self {
         let surface = window.wl_surface().expect("no X11 support");
         let credentials = get_credentials_for_surface(&surface);
+        let mut popup_open_anim = config.animations.popup_open.anim;
+        popup_open_anim.off |= config.animations.off;
+        let mut popup_close_anim = config.animations.popup_close.anim;
+        popup_close_anim.off |= config.animations.off;
         let mut rv = Self {
             window,
             id: MappedId::next(),
@@ -312,6 +347,11 @@ impl Mapped {
             is_pending_maximized: false,
             uncommitted_maximized: Vec::new(),
             focus_timestamp: None,
+            clock,
+            popup_open_anim,
+            popup_close_anim,
+            popup_open_anims: RefCell::new(HashMap::new()),
+            closing_popups: RefCell::new(Vec::new()),
         };
 
         rv.is_maximized = rv.sizing_mode().is_maximized();
@@ -630,6 +670,25 @@ impl LayoutElement for Mapped {
         self.blur_config = blur_config;
     }
 
+    fn update_animations(&mut self, animations: &niri_config::Animations) {
+        self.popup_open_anim = animations.popup_open.anim;
+        self.popup_open_anim.off |= animations.off;
+        self.popup_close_anim = animations.popup_close.anim;
+        self.popup_close_anim.off |= animations.off;
+    }
+
+    fn are_popup_animations_ongoing(&self) -> bool {
+        self.popup_open_anims
+            .borrow()
+            .values()
+            .any(|entry| !entry.anim.is_done())
+            || self
+                .closing_popups
+                .borrow()
+                .iter()
+                .any(|closing| !closing.anim.is_done())
+    }
+
     fn size(&self) -> Size<i32, Logical> {
         self.window.geometry().size
     }
@@ -691,58 +750,457 @@ impl LayoutElement for Mapped {
         }
 
         let surface = self.toplevel().wl_surface();
+        let has_custom_open_shader = Shaders::get(ctx.renderer)
+            .program(ProgramType::PopupOpen)
+            .is_some();
+        let has_custom_close_shader = Shaders::get(ctx.renderer)
+            .program(ProgramType::PopupClose)
+            .is_some();
+
+        let (slide_x, slide_y, pivot_rel_x, pivot_rel_y) = (0.0, -8.0, 0.5, 0.0);
+        let mut active_popup_ids = HashSet::new();
+
         for (popup, offset) in PopupManager::popups_for_surface(surface) {
             let popup_rules = match popup {
-                PopupKind::Xdg(_) => self.rules.popups,
+                PopupKind::Xdg(_) => self.rules.popups.clone(),
                 // IME popups aren't affected by rules for regular popups.
                 PopupKind::InputMethod(_) => niri_config::ResolvedPopupsRules::default(),
             };
-            let alpha = match popup {
+            let base_alpha = match popup {
                 PopupKind::Xdg(_) => alpha * popup_rules.opacity.unwrap_or(1.).clamp(0., 1.),
                 // IME popups aren't affected by the window opacity.
                 PopupKind::InputMethod(_) => 1.,
             };
 
             let surface = popup.wl_surface();
+            let popup_id = surface.id();
+            active_popup_ids.insert(popup_id.clone());
+
+            let (progress, clamped_progress, animating, random_seed, needs_snapshot) =
+                if matches!(popup, PopupKind::Xdg(_)) {
+                    let mut anims = self.popup_open_anims.borrow_mut();
+                    let entry = anims.entry(popup_id.clone()).or_insert_with(|| PopupAnimEntry {
+                        anim: Animation::new(
+                            self.clock.clone(),
+                            0.0,
+                            1.0,
+                            0.0,
+                            self.popup_open_anim,
+                        ),
+                        random_seed: fastrand::f32(),
+                        snapshot: None,
+                    });
+                    let done = entry.anim.is_done();
+                    let p = entry.anim.value();
+                    let cp = entry.anim.clamped_value().clamp(0.0, 1.0);
+                    let geo_sz = popup.geometry().size.to_f64();
+                    let want_snap = !self.popup_close_anim.off
+                        && done
+                        && entry
+                            .snapshot
+                            .as_ref()
+                            .map_or(true, |s| s.geo_size != geo_sz);
+                    (p, cp, !done, entry.random_seed, want_snap)
+                } else {
+                    (1.0, 1.0, false, 0.0, false)
+                };
+
             let popup_geo = popup.geometry();
-            let surface_loc = location + (offset - popup.geometry().loc).to_f64();
-
-            push_elements_from_surface_tree(
-                ctx.renderer,
-                surface,
-                surface_loc.to_physical_precise_round(scale),
-                scale,
-                alpha,
-                Kind::ScanoutCandidate,
-                &mut |elem| push(elem.into()),
-            );
-
-            let geometry = Rectangle::new(location + offset.to_f64(), popup_geo.size.to_f64());
+            let base_geo_loc = location + offset.to_f64();
+            let base_geo_size = popup_geo.size.to_f64();
+            let base_surface_loc = base_geo_loc - popup_geo.loc.to_f64();
             let surface_off = popup_geo.loc.upscale(-1).to_f64();
-            let surface_anim_scale = Scale::from(1.);
-            let mut effect = popup_rules.background_effect;
+            let mut popup_effect = popup_rules.background_effect.clone();
             // Default xray to false for pop-ups since they're always on top of something.
-            if effect.xray.is_none() {
-                effect.xray = Some(false);
+            if popup_effect.xray.is_none() {
+                popup_effect.xray = Some(false);
             }
-            let xray_pos = xray_pos.offset(offset.to_f64());
-            background_effect::render_for_tile(
-                ctx.as_gles(),
-                None,
-                geometry,
-                scale.x,
-                false,
-                surface,
-                surface_off,
-                surface_anim_scale,
-                self.blur_config,
-                popup_rules.geometry_corner_radius.unwrap_or_default(),
-                effect,
-                false,
-                alpha,
-                xray_pos,
-                &mut |elem| push(elem.into()),
-            );
+            let popup_radius = popup_rules.geometry_corner_radius.unwrap_or_default();
+
+            if needs_snapshot && base_geo_size.w > 1.0 && base_geo_size.h > 1.0 {
+                let mut gles_elems = Vec::new();
+                let gles = ctx.as_gles();
+                push_elements_from_surface_tree(
+                    gles.renderer,
+                    surface,
+                    base_surface_loc.to_physical_precise_round(scale),
+                    scale,
+                    1.0,
+                    Kind::Unspecified,
+                    &mut |elem| gles_elems.push(elem),
+                );
+                if !gles_elems.is_empty() {
+                    if let Ok((tex, _sync, tex_geo)) = render_to_encompassing_texture(
+                        gles.renderer,
+                        scale,
+                        Transform::Normal,
+                        Fourcc::Abgr8888,
+                        &gles_elems,
+                    ) {
+                        let buffer = TextureBuffer::from_texture(
+                            gles.renderer,
+                            tex,
+                            scale,
+                            Transform::Normal,
+                            Vec::new(),
+                        );
+                        let buffer_loc = tex_geo.loc.to_f64().to_logical(scale);
+                        let backdrop = BackdropSnapshot::capture(
+                            surface,
+                            surface_off,
+                            self.blur_config,
+                            popup_radius,
+                            popup_effect.clone(),
+                        );
+                        if let Some(entry) = self.popup_open_anims.borrow_mut().get_mut(&popup_id) {
+                            let (p_pivot, p_dir) = if offset.y < 0 && offset.y + popup_geo.size.h <= 8 {
+                                ((0.5, 1.0), (0.0, 1.0))
+                            } else {
+                                ((0.5, 0.0), (0.0, -1.0))
+                            };
+                            entry.snapshot = Some(PopupSnapshot {
+                                buffer,
+                                buffer_loc,
+                                geo_loc: base_geo_loc,
+                                geo_size: base_geo_size,
+                                base_alpha,
+                                pivot_rel: p_pivot,
+                                dir: p_dir,
+                                backdrop,
+                            });
+                        }
+                    }
+                }
+            }
+
+            let mut used_custom_open = false;
+            if animating && has_custom_open_shader && base_geo_size.w > 1.0 && base_geo_size.h > 1.0
+            {
+                let mut gles_elems = Vec::new();
+                let gles = ctx.as_gles();
+                push_elements_from_surface_tree(
+                    gles.renderer,
+                    surface,
+                    base_surface_loc.to_physical_precise_round(scale),
+                    scale,
+                    1.0,
+                    Kind::Unspecified,
+                    &mut |elem| gles_elems.push(elem),
+                );
+                if !gles_elems.is_empty() {
+                    if let Ok((tex, _sync, tex_geo)) = render_to_encompassing_texture(
+                        gles.renderer,
+                        scale,
+                        Transform::Normal,
+                        Fourcc::Abgr8888,
+                        &gles_elems,
+                    ) {
+                        let buffer_loc = tex_geo.loc.to_f64().to_logical(scale);
+                        let (p_pivot, p_dir) = if offset.y < 0 && offset.y + popup_geo.size.h <= 8 {
+                            ((0.5, 1.0), (0.0, 1.0))
+                        } else {
+                            ((0.5, 0.0), (0.0, -1.0))
+                        };
+                        let elem = build_popup_shader_element(
+                            ProgramType::PopupOpen,
+                            &tex,
+                            buffer_loc,
+                            base_geo_loc,
+                            base_geo_size,
+                            scale,
+                            base_alpha,
+                            progress,
+                            clamped_progress,
+                            random_seed,
+                            p_pivot,
+                            p_dir,
+                        );
+                        push(LayoutElementRenderElement::Shader(elem));
+                        used_custom_open = true;
+
+                        // Seed a close snapshot immediately from the open-animation texture so
+                        // closing a popup before its open spring finishes still animates out.
+                        if !self.popup_close_anim.off {
+                            let need_early_snap = self
+                                .popup_open_anims
+                                .borrow()
+                                .get(&popup_id)
+                                .is_some_and(|e| e.snapshot.is_none());
+                            if need_early_snap {
+                                let buffer = TextureBuffer::from_texture(
+                                    gles.renderer,
+                                    tex,
+                                    scale,
+                                    Transform::Normal,
+                                    Vec::new(),
+                                );
+                                let backdrop = BackdropSnapshot::capture(
+                                    surface,
+                                    surface_off,
+                                    self.blur_config,
+                                    popup_radius,
+                                    popup_effect.clone(),
+                                );
+                                if let Some(entry) =
+                                    self.popup_open_anims.borrow_mut().get_mut(&popup_id)
+                                {
+                                    entry.snapshot = Some(PopupSnapshot {
+                                        buffer,
+                                        buffer_loc,
+                                        geo_loc: base_geo_loc,
+                                        geo_size: base_geo_size,
+                                        base_alpha,
+                                        pivot_rel: p_pivot,
+                                        dir: p_dir,
+                                        backdrop,
+                                    });
+                                }
+                            }
+                        }
+
+                        // Keep live backdrop blur/glass/custom shader active in lockstep with
+                        // the popup open animation instead of popping in after it settles.
+                        let anim_scale = (0.93 + 0.07 * progress).max(0.01);
+                        let slide_off = Point::from((
+                            p_dir.0 * 10.0 * (1.0 - progress),
+                            p_dir.1 * 10.0 * (1.0 - progress),
+                        ));
+                        let pivot_logical: Point<f64, Logical> = Point::from((
+                            base_geo_loc.x + base_geo_size.w * p_pivot.0,
+                            base_geo_loc.y + base_geo_size.h * p_pivot.1,
+                        ));
+                        let anim_geo_loc = Point::from((
+                            pivot_logical.x + (base_geo_loc.x - pivot_logical.x) * anim_scale,
+                            pivot_logical.y + (base_geo_loc.y - pivot_logical.y) * anim_scale,
+                        )) + slide_off;
+                        let geometry =
+                            Rectangle::new(anim_geo_loc, base_geo_size.upscale(anim_scale));
+                        let bg_alpha =
+                            (base_alpha * smoothstep(0.0, 0.32, clamped_progress as f32))
+                                .clamp(0.0, 1.0);
+                        let xray_pos = xray_pos.offset(offset.to_f64() + slide_off);
+                        background_effect::render_for_tile(
+                            ctx.as_gles(),
+                            None,
+                            geometry,
+                            scale.x,
+                            false,
+                            surface,
+                            surface_off,
+                            Scale::from(anim_scale),
+                            self.blur_config,
+                            popup_radius,
+                            popup_effect,
+                            false,
+                            bg_alpha,
+                            xray_pos,
+                            &mut |elem| push(elem.into()),
+                        );
+                    }
+                }
+            }
+
+            if !used_custom_open {
+                let anim_t = clamped_progress;
+                let inv = 1.0 - anim_t;
+                let anim_scale = if animating { 0.94 + 0.06 * anim_t } else { 1.0 };
+                let anim_alpha = if animating {
+                    (base_alpha * (anim_t as f32 * 2.2).clamp(0.0, 1.0)).clamp(0.0, 1.0)
+                } else {
+                    base_alpha
+                };
+                let slide_off = if animating {
+                    Point::from((slide_x * inv, slide_y * inv))
+                } else {
+                    Point::from((0.0, 0.0))
+                };
+
+                let shifted_geo_loc = base_geo_loc + slide_off;
+                let pivot_logical = Point::from((
+                    shifted_geo_loc.x + base_geo_size.w * pivot_rel_x,
+                    shifted_geo_loc.y + base_geo_size.h * pivot_rel_y,
+                ));
+                let pivot_physical = pivot_logical.to_physical_precise_round(scale);
+                let surface_loc = shifted_geo_loc - popup_geo.loc.to_f64();
+
+                push_elements_from_surface_tree(
+                    ctx.renderer,
+                    surface,
+                    surface_loc.to_physical_precise_round(scale),
+                    scale,
+                    anim_alpha,
+                    Kind::ScanoutCandidate,
+                    &mut |elem| {
+                        if animating {
+                            let scaled = RescaleRenderElement::from_element(
+                                elem,
+                                pivot_physical,
+                                anim_scale,
+                            );
+                            push(LayoutElementRenderElement::Rescale(scaled));
+                        } else {
+                            push(elem.into());
+                        }
+                    },
+                );
+
+                let anim_geo_loc = Point::from((
+                    pivot_logical.x + (shifted_geo_loc.x - pivot_logical.x) * anim_scale,
+                    pivot_logical.y + (shifted_geo_loc.y - pivot_logical.y) * anim_scale,
+                ));
+                let geometry = Rectangle::new(anim_geo_loc, base_geo_size.upscale(anim_scale));
+                let surface_anim_scale = Scale::from(anim_scale);
+                let xray_pos = xray_pos.offset(offset.to_f64() + slide_off);
+                background_effect::render_for_tile(
+                    ctx.as_gles(),
+                    None,
+                    geometry,
+                    scale.x,
+                    false,
+                    surface,
+                    surface_off,
+                    surface_anim_scale,
+                    self.blur_config,
+                    popup_radius,
+                    popup_effect,
+                    false,
+                    anim_alpha,
+                    xray_pos,
+                    &mut |elem| push(elem.into()),
+                );
+            }
+        }
+
+        {
+            let mut anims = self.popup_open_anims.borrow_mut();
+            let mut closing = self.closing_popups.borrow_mut();
+            let closed_ids: Vec<ObjectId> = anims
+                .keys()
+                .filter(|id| !active_popup_ids.contains(*id))
+                .cloned()
+                .collect();
+            for id in closed_ids {
+                if let Some(entry) = anims.remove(&id) {
+                    if !self.popup_close_anim.off {
+                        if let Some(snapshot) = entry.snapshot {
+                            closing.push(ClosingPopup {
+                                snapshot,
+                                anim: Animation::new(
+                                    self.clock.clone(),
+                                    0.0,
+                                    1.0,
+                                    0.0,
+                                    self.popup_close_anim,
+                                ),
+                                random_seed: fastrand::f32(),
+                            });
+                        }
+                    }
+                }
+            }
+        }
+
+        {
+            let mut closing = self.closing_popups.borrow_mut();
+            closing.retain(|c| !c.anim.is_done());
+            for c in closing.iter() {
+                let progress = c.anim.value();
+                let clamped_progress = c.anim.clamped_value().clamp(0.0, 1.0);
+
+                if has_custom_close_shader
+                    && c.snapshot.geo_size.w > 1.0
+                    && c.snapshot.geo_size.h > 1.0
+                {
+                    let elem = build_popup_shader_element(
+                        ProgramType::PopupClose,
+                        c.snapshot.buffer.texture(),
+                        c.snapshot.buffer_loc,
+                        c.snapshot.geo_loc,
+                        c.snapshot.geo_size,
+                        scale,
+                        c.snapshot.base_alpha,
+                        progress,
+                        clamped_progress,
+                        c.random_seed,
+                        c.snapshot.pivot_rel,
+                        c.snapshot.dir,
+                    );
+                    push(LayoutElementRenderElement::Shader(elem));
+
+                    if let Some(backdrop) = &c.snapshot.backdrop {
+                        let p = clamped_progress;
+                        let close_scale = (1.0 - 0.06 * p).max(0.01);
+                        let close_slide =
+                            Point::from((c.snapshot.dir.0 * 8.0 * p, c.snapshot.dir.1 * 8.0 * p));
+                        let pivot_logical: Point<f64, Logical> = Point::from((
+                            c.snapshot.geo_loc.x + c.snapshot.geo_size.w * c.snapshot.pivot_rel.0,
+                            c.snapshot.geo_loc.y + c.snapshot.geo_size.h * c.snapshot.pivot_rel.1,
+                        ));
+                        let anim_geo_loc = Point::from((
+                            pivot_logical.x + (c.snapshot.geo_loc.x - pivot_logical.x) * close_scale,
+                            pivot_logical.y + (c.snapshot.geo_loc.y - pivot_logical.y) * close_scale,
+                        )) + close_slide;
+                        let geometry =
+                            Rectangle::new(anim_geo_loc, c.snapshot.geo_size.upscale(close_scale));
+                        let bg_alpha = (c.snapshot.base_alpha
+                            * (1.0 - smoothstep(0.0, 0.82, p as f32)))
+                        .clamp(0.0, 1.0);
+                        backdrop.render(
+                            ctx.as_gles(),
+                            None,
+                            geometry,
+                            scale.x,
+                            Scale::from(close_scale),
+                            bg_alpha,
+                            xray_pos.offset(close_slide),
+                            &mut |elem| push(elem.into()),
+                        );
+                    }
+                } else {
+                    let p = clamped_progress;
+                    let close_scale = 1.0 - 0.06 * p;
+                    let close_alpha = (c.snapshot.base_alpha * (1.0 - p as f32)).clamp(0.0, 1.0);
+                    let close_slide = Point::from((slide_x * 0.75 * p, slide_y * 0.75 * p));
+                    let shifted_geo = c.snapshot.geo_loc + close_slide;
+                    let pivot_logical = Point::from((
+                        shifted_geo.x + c.snapshot.geo_size.w * pivot_rel_x,
+                        shifted_geo.y + c.snapshot.geo_size.h * pivot_rel_y,
+                    ));
+                    let pivot_physical = pivot_logical.to_physical_precise_round(scale);
+                    let tex_elem = PrimaryGpuTextureRenderElement(
+                        TextureRenderElement::from_texture_buffer(
+                            c.snapshot.buffer.clone(),
+                            c.snapshot.buffer_loc + close_slide,
+                            close_alpha,
+                            None,
+                            None,
+                            Kind::Unspecified,
+                        ),
+                    );
+                    let scaled =
+                        RescaleRenderElement::from_element(tex_elem, pivot_physical, close_scale);
+                    push(LayoutElementRenderElement::ClosingPopup(scaled));
+
+                    if let Some(backdrop) = &c.snapshot.backdrop {
+                        let anim_geo_loc = Point::from((
+                            pivot_logical.x + (shifted_geo.x - pivot_logical.x) * close_scale,
+                            pivot_logical.y + (shifted_geo.y - pivot_logical.y) * close_scale,
+                        ));
+                        let geometry =
+                            Rectangle::new(anim_geo_loc, c.snapshot.geo_size.upscale(close_scale));
+                        backdrop.render(
+                            ctx.as_gles(),
+                            None,
+                            geometry,
+                            scale.x,
+                            Scale::from(close_scale),
+                            close_alpha,
+                            xray_pos.offset(close_slide),
+                            &mut |elem| push(elem.into()),
+                        );
+                    }
+                }
+            }
         }
     }
 

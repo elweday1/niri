@@ -209,7 +209,7 @@ impl BackgroundEffect {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn render_params_for_tile(
+pub fn render_params_for_tile(
     geometry: Rectangle<f64, Logical>,
     scale: f64,
     clip_to_geometry: bool,
@@ -281,6 +281,82 @@ impl SurfaceBackgroundEffect {
 pub fn damage_surface(states: &SurfaceData) {
     if let Some(effect) = states.data_map.get::<SurfaceBackgroundEffect>() {
         effect.0.lock().unwrap().damage();
+    }
+}
+
+/// Snapshot of a surface's blur region + surface geometry, used so closing popups
+/// can keep rendering live animated backdrop effects while fading out after their
+/// `WlSurface` has unmapped.
+#[derive(Debug)]
+pub struct BackdropSnapshot {
+    pub blur_region: Option<Arc<Vec<Rectangle<i32, Logical>>>>,
+    pub surface_geo: Rectangle<f64, Logical>,
+    pub corner_radius: CornerRadius,
+    pub effect: niri_config::BackgroundEffect,
+    pub background_effect: BackgroundEffect,
+}
+
+impl BackdropSnapshot {
+    pub fn capture(
+        surface: &WlSurface,
+        surface_off: Point<f64, Logical>,
+        blur_config: niri_config::Blur,
+        corner_radius: CornerRadius,
+        effect: niri_config::BackgroundEffect,
+    ) -> Option<Self> {
+        with_states(surface, |states| {
+            let blur_region = get_cached_blur_region(states);
+            let has_blur_region = blur_region.as_ref().is_some_and(|r| !r.is_empty());
+
+            let mut background_effect = BackgroundEffect::new();
+            background_effect.update_config(blur_config);
+            background_effect.update_render_elements(corner_radius, effect, has_blur_region);
+            if !background_effect.is_visible() {
+                return None;
+            }
+
+            let mut sg = surface_geo(states).unwrap_or_default().to_f64();
+            sg.loc += surface_off;
+
+            Some(Self {
+                blur_region,
+                surface_geo: sg,
+                corner_radius,
+                effect,
+                background_effect,
+            })
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn render(
+        &self,
+        ctx: RenderCtx<GlesRenderer>,
+        ns: Option<usize>,
+        geometry: Rectangle<f64, Logical>,
+        scale: f64,
+        surface_anim_scale: Scale<f64>,
+        alpha: f32,
+        xray_pos: XrayPos,
+        push: &mut dyn FnMut(BackgroundEffectElement),
+    ) {
+        if alpha <= 0.001 || !self.background_effect.is_visible() {
+            return;
+        }
+        let Some(params) = render_params_for_tile(
+            geometry,
+            scale,
+            false,
+            false,
+            self.blur_region.clone(),
+            self.surface_geo,
+            surface_anim_scale,
+            alpha,
+        ) else {
+            return;
+        };
+        let xray_pos = xray_pos.offset(params.geometry.loc - geometry.loc);
+        self.background_effect.render(ctx, ns, params, xray_pos, push);
     }
 }
 

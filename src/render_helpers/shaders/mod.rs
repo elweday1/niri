@@ -21,6 +21,8 @@ pub struct Shaders {
     pub custom_resize: RefCell<Option<ShaderProgram>>,
     pub custom_close: RefCell<Option<ShaderProgram>>,
     pub custom_open: RefCell<Option<ShaderProgram>>,
+    pub custom_popup_close: RefCell<Option<ShaderProgram>>,
+    pub custom_popup_open: RefCell<Option<ShaderProgram>>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -30,6 +32,8 @@ pub enum ProgramType {
     Resize,
     Close,
     Open,
+    PopupClose,
+    PopupOpen,
 }
 
 impl Shaders {
@@ -159,6 +163,8 @@ impl Shaders {
             custom_resize: RefCell::new(None),
             custom_close: RefCell::new(None),
             custom_open: RefCell::new(None),
+            custom_popup_close: RefCell::new(None),
+            custom_popup_open: RefCell::new(None),
         }
     }
 
@@ -196,6 +202,20 @@ impl Shaders {
         self.custom_open.replace(program)
     }
 
+    pub fn replace_custom_popup_close_program(
+        &self,
+        program: Option<ShaderProgram>,
+    ) -> Option<ShaderProgram> {
+        self.custom_popup_close.replace(program)
+    }
+
+    pub fn replace_custom_popup_open_program(
+        &self,
+        program: Option<ShaderProgram>,
+    ) -> Option<ShaderProgram> {
+        self.custom_popup_open.replace(program)
+    }
+
     pub fn program(&self, program: ProgramType) -> Option<ShaderProgram> {
         match program {
             ProgramType::Border => self.border.clone(),
@@ -207,6 +227,8 @@ impl Shaders {
                 .or_else(|| self.resize.clone()),
             ProgramType::Close => self.custom_close.borrow().clone(),
             ProgramType::Open => self.custom_open.borrow().clone(),
+            ProgramType::PopupClose => self.custom_popup_close.borrow().clone(),
+            ProgramType::PopupOpen => self.custom_popup_open.borrow().clone(),
         }
     }
 }
@@ -285,6 +307,8 @@ fn compile_close_program(
             UniformName::new("niri_progress", UniformType::_1f),
             UniformName::new("niri_clamped_progress", UniformType::_1f),
             UniformName::new("niri_random_seed", UniformType::_1f),
+            UniformName::new("niri_popup_pivot", UniformType::_2f),
+            UniformName::new("niri_popup_dir", UniformType::_2f),
         ],
         &["niri_tex"],
     )
@@ -328,6 +352,8 @@ fn compile_open_program(
             UniformName::new("niri_progress", UniformType::_1f),
             UniformName::new("niri_clamped_progress", UniformType::_1f),
             UniformName::new("niri_random_seed", UniformType::_1f),
+            UniformName::new("niri_popup_pivot", UniformType::_2f),
+            UniformName::new("niri_popup_dir", UniformType::_2f),
         ],
         &["niri_tex"],
     )
@@ -349,6 +375,46 @@ pub fn set_custom_open_program(renderer: &mut GlesRenderer, src: Option<&str>) {
     if let Some(prev) = Shaders::get(renderer).replace_custom_open_program(program) {
         if let Err(err) = prev.destroy(renderer) {
             warn!("error destroying previous custom open shader: {err:?}");
+        }
+    }
+}
+
+pub fn set_custom_popup_close_program(renderer: &mut GlesRenderer, src: Option<&str>) {
+    let program = if let Some(src) = src {
+        match compile_close_program(renderer, src) {
+            Ok(program) => Some(program),
+            Err(err) => {
+                warn!("error compiling custom popup close shader: {err:?}");
+                return;
+            }
+        }
+    } else {
+        None
+    };
+
+    if let Some(prev) = Shaders::get(renderer).replace_custom_popup_close_program(program) {
+        if let Err(err) = prev.destroy(renderer) {
+            warn!("error destroying previous custom popup close shader: {err:?}");
+        }
+    }
+}
+
+pub fn set_custom_popup_open_program(renderer: &mut GlesRenderer, src: Option<&str>) {
+    let program = if let Some(src) = src {
+        match compile_open_program(renderer, src) {
+            Ok(program) => Some(program),
+            Err(err) => {
+                warn!("error compiling custom popup open shader: {err:?}");
+                return;
+            }
+        }
+    } else {
+        None
+    };
+
+    if let Some(prev) = Shaders::get(renderer).replace_custom_popup_open_program(program) {
+        if let Err(err) = prev.destroy(renderer) {
+            warn!("error destroying previous custom popup open shader: {err:?}");
         }
     }
 }

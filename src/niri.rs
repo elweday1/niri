@@ -1894,6 +1894,26 @@ impl State {
             shaders_changed = true;
         }
 
+        if config.animations.popup_close.custom_shader
+            != old_config.animations.popup_close.custom_shader
+        {
+            let src = config.animations.popup_close.custom_shader.as_deref();
+            self.backend.with_primary_renderer(|renderer| {
+                shaders::set_custom_popup_close_program(renderer, src);
+            });
+            shaders_changed = true;
+        }
+
+        if config.animations.popup_open.custom_shader
+            != old_config.animations.popup_open.custom_shader
+        {
+            let src = config.animations.popup_open.custom_shader.as_deref();
+            self.backend.with_primary_renderer(|renderer| {
+                shaders::set_custom_popup_open_program(renderer, src);
+            });
+            shaders_changed = true;
+        }
+
         if config.cursor.hide_after_inactive_ms != old_config.cursor.hide_after_inactive_ms {
             cursor_inactivity_timeout_changed = true;
         }
@@ -5092,6 +5112,19 @@ impl Niri {
 
             // Render.
             res = backend.render(self, output, target_presentation_time);
+
+            // Re-check animations that may have been spawned lazily during render (e.g. popup
+            // open/close animations triggered inside `render_popups()`), otherwise the output can
+            // go idle after Frame 0 of a popup close when clicking a static trigger button!
+            let state = self.output_state.get_mut(output).unwrap();
+            if !state.unfinished_animations_remain {
+                state.unfinished_animations_remain |=
+                    self.layout.are_animations_ongoing(Some(output));
+                state.unfinished_animations_remain |= layer_map_for_output(output)
+                    .layers()
+                    .filter_map(|surface| self.mapped_layer_surfaces.get(surface))
+                    .any(|mapped| mapped.are_animations_ongoing());
+            }
         }
 
         let is_locked = self.is_locked();
