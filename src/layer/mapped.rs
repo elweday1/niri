@@ -254,6 +254,7 @@ impl MappedLayer {
             radius,
             self.rules.background_effect,
             should_block_out,
+            alpha,
             xray_pos,
             &mut |elem| push(elem.into()),
         );
@@ -327,6 +328,7 @@ impl MappedLayer {
                 popup_rules.geometry_corner_radius.unwrap_or_default(),
                 effect,
                 false,
+                alpha,
                 xray_pos,
                 &mut |elem| push(elem.into()),
             );

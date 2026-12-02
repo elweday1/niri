@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::Once;
 
 use glam::{Mat3, Vec2};
@@ -24,7 +24,8 @@ use crate::utils::region::TransformedRegion;
 #[derive(Debug)]
 pub struct FramebufferEffect {
     id: Id,
-    commit: CommitCounter,
+    commit: Cell<CommitCounter>,
+    last_alpha: Cell<f32>,
 }
 
 #[derive(Debug)]
@@ -36,6 +37,7 @@ pub struct FramebufferEffectElement {
     corner_radius: CornerRadius,
     subregion: Option<TransformedRegion>,
     scale: f32,
+    alpha: f32,
     blur_options: Option<BlurOptions>,
     noise: f32,
     saturation: f32,
@@ -54,12 +56,15 @@ impl FramebufferEffect {
     pub fn new() -> Self {
         Self {
             id: Id::new(),
-            commit: CommitCounter::default(),
+            commit: Cell::new(CommitCounter::default()),
+            last_alpha: Cell::new(1.0),
         }
     }
 
     pub fn damage(&mut self) {
-        self.commit.increment();
+        let mut c = self.commit.get();
+        c.increment();
+        self.commit.set(c);
     }
 
     pub fn render(
@@ -74,6 +79,14 @@ impl FramebufferEffect {
             .clip
             .unwrap_or((params.geometry, CornerRadius::default()));
 
+        let alpha = params.alpha.clamp(0.0, 1.0);
+        if (alpha - self.last_alpha.get()).abs() > 1e-4 {
+            let mut c = self.commit.get();
+            c.increment();
+            self.commit.set(c);
+            self.last_alpha.set(alpha);
+        }
+
         let mut id = self.id.clone();
         if let Some(ns) = ns {
             id = id.namespaced(ns);
@@ -81,12 +94,13 @@ impl FramebufferEffect {
 
         FramebufferEffectElement {
             id,
-            commit: self.commit,
+            commit: self.commit.get(),
             geometry: params.geometry,
             clip_geo,
             corner_radius,
             subregion: params.subregion,
             scale: params.scale as f32,
+            alpha,
             blur_options,
             noise,
             saturation,
@@ -412,7 +426,7 @@ impl RenderElement<GlesRenderer> for FramebufferEffectElement {
             &[],
             // The intermediate texture has the same transform as the frame.
             frame.transformation().invert(),
-            1.,
+            self.alpha,
             program.as_ref(),
             uniforms,
         )

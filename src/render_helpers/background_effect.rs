@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex};
 use niri_config::CornerRadius;
 use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::utils::{Logical, Point, Rectangle, Scale};
+use smithay::wayland::alpha_modifier::AlphaModifierSurfaceCachedState;
 use smithay::wayland::compositor::{with_states, SurfaceData};
 use wayland_server::protocol::wl_surface::WlSurface;
 
@@ -60,6 +61,8 @@ pub struct RenderParams {
     pub clip: Option<(Rectangle<f64, Logical>, CornerRadius)>,
     /// Scale to use for rounding to physical pixels.
     pub scale: f64,
+    /// Opacity multiplier in [0, 1] (used for smooth surface alpha & transitions).
+    pub alpha: f32,
 }
 
 impl RenderParams {
@@ -205,6 +208,7 @@ impl BackgroundEffect {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_params_for_tile(
     geometry: Rectangle<f64, Logical>,
     scale: f64,
@@ -213,6 +217,7 @@ fn render_params_for_tile(
     blur_region: Option<Arc<Vec<Rectangle<i32, Logical>>>>,
     surface_geo: Rectangle<f64, Logical>,
     surface_anim_scale: Scale<f64>,
+    alpha: f32,
 ) -> Option<RenderParams> {
     // Effects not requested by the surface itself are drawn to match the geometry.
     let mut clip = true;
@@ -258,6 +263,7 @@ fn render_params_for_tile(
         subregion,
         clip,
         scale,
+        alpha,
     })
 }
 
@@ -294,10 +300,27 @@ pub fn render_for_tile(
     radius: CornerRadius,
     effect: niri_config::BackgroundEffect,
     should_block_out: bool,
+    alpha: f32,
     xray_pos: XrayPos,
     push: &mut dyn FnMut(BackgroundEffectElement),
 ) {
+    if alpha <= 0.001 {
+        return;
+    }
+
     with_states(surface, |states| {
+        let surface_alpha = states
+            .cached_state
+            .get::<AlphaModifierSurfaceCachedState>()
+            .current()
+            .multiplier_f32()
+            .unwrap_or(1.0)
+            .clamp(0.0, 1.0);
+        let effective_alpha = (alpha * surface_alpha).clamp(0.0, 1.0);
+        if effective_alpha <= 0.001 {
+            return;
+        }
+
         let background_effect = SurfaceBackgroundEffect::get(states);
         let mut background_effect = background_effect.0.lock().unwrap();
 
@@ -322,6 +345,7 @@ pub fn render_for_tile(
             blur_region,
             surface_geo,
             surface_anim_scale,
+            effective_alpha,
         ) else {
             return;
         };

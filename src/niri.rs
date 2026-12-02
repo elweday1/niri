@@ -74,6 +74,7 @@ use smithay::utils::{
     Buffer as BufferCoords, ClockSource, IsAlive as _, Logical, Monotonic, Physical, Point,
     Rectangle, Scale, Size, Transform, SERIAL_COUNTER,
 };
+use smithay::wayland::alpha_modifier::AlphaModifierState;
 use smithay::wayland::background_effect::BackgroundEffectState;
 use smithay::wayland::compositor::{
     with_states, with_surface_tree_downward, CompositorClientState, CompositorHandler,
@@ -318,6 +319,7 @@ pub struct Niri {
     pub image_copy_capture_state: ImageCopyCaptureState,
     pub output_management_state: OutputManagementManagerState,
     pub viewporter_state: ViewporterState,
+    pub alpha_modifier_state: AlphaModifierState,
     pub background_effect_state: BackgroundEffectState,
     pub xdg_foreign_state: XdgForeignState,
     pub shm_state: ShmState,
@@ -2717,6 +2719,7 @@ impl Niri {
             client_is_unrestricted,
         );
         let viewporter_state = ViewporterState::new::<State>(&display_handle);
+        let alpha_modifier_state = AlphaModifierState::new::<State>(&display_handle);
         let background_effect_state = BackgroundEffectState::new::<State>(&display_handle);
         let xdg_foreign_state = XdgForeignState::new::<State>(&display_handle);
 
@@ -2914,6 +2917,7 @@ impl Niri {
             image_copy_sessions: Vec::new(),
             image_copy_cursor_sessions: Vec::new(),
             viewporter_state,
+            alpha_modifier_state,
             background_effect_state,
             xdg_foreign_state,
             text_input_state,
