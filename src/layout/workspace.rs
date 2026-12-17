@@ -112,6 +112,15 @@ pub struct Workspace<W: LayoutElement> {
 
     /// Unique ID of this workspace.
     id: WorkspaceId,
+
+    /// Per-workspace hybrid layout mode (`niri` + `biri` + `tiri`).
+    layout_mode: sauce_compositor_ipc::WorkspaceLayoutMode,
+
+    /// Whether this workspace is hidden from workspace strips/switchers/overview.
+    hidden: bool,
+
+    /// BSP split-tree state used when `layout_mode == WorkspaceLayoutMode::SplitTree`.
+    split_tree: super::hybrid::SplitTree,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -258,6 +267,12 @@ impl<W: LayoutElement> Workspace<W> {
         let shadow_config =
             compute_workspace_shadow_config(options.overview.workspace_shadow, view_size);
 
+        let hidden = config.as_ref().is_some_and(|c| c.hidden);
+        let layout_mode = config
+            .as_ref()
+            .map(|c| c.layout_mode)
+            .unwrap_or_default();
+
         Self {
             scrolling,
             floating,
@@ -276,6 +291,9 @@ impl<W: LayoutElement> Workspace<W> {
             name: config.map(|c| c.name.0),
             layout_config,
             id: WorkspaceId::next(),
+            layout_mode,
+            hidden,
+            split_tree: super::hybrid::SplitTree::new(),
         }
     }
 
@@ -320,6 +338,12 @@ impl<W: LayoutElement> Workspace<W> {
         let shadow_config =
             compute_workspace_shadow_config(options.overview.workspace_shadow, view_size);
 
+        let hidden = config.as_ref().is_some_and(|c| c.hidden);
+        let layout_mode = config
+            .as_ref()
+            .map(|c| c.layout_mode)
+            .unwrap_or_default();
+
         Self {
             scrolling,
             floating,
@@ -338,7 +362,34 @@ impl<W: LayoutElement> Workspace<W> {
             name: config.map(|c| c.name.0),
             layout_config,
             id: WorkspaceId::next(),
+            layout_mode,
+            hidden,
+            split_tree: super::hybrid::SplitTree::new(),
         }
+    }
+
+    pub fn layout_mode(&self) -> sauce_compositor_ipc::WorkspaceLayoutMode {
+        self.layout_mode
+    }
+
+    pub fn set_layout_mode(&mut self, mode: sauce_compositor_ipc::WorkspaceLayoutMode) {
+        self.layout_mode = mode;
+    }
+
+    pub fn is_hidden(&self) -> bool {
+        self.hidden
+    }
+
+    pub fn set_hidden(&mut self, hidden: bool) {
+        self.hidden = hidden;
+    }
+
+    pub fn split_tree(&self) -> &super::hybrid::SplitTree {
+        &self.split_tree
+    }
+
+    pub fn split_tree_mut(&mut self) -> &mut super::hybrid::SplitTree {
+        &mut self.split_tree
     }
 
     pub fn new_no_outputs(clock: Clock, options: Rc<Options>) -> Self {

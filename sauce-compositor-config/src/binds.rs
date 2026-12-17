@@ -549,8 +549,28 @@ pub enum Action {
     
     GlobalShortcutDeactivateAction(u32),
 
-    // Doesn't look like knuffel allows gating on #[cfg(test)]...
-    
+    ToggleWindowSticky(Option<u64>),
+    SetWindowSticky { id: Option<u64>, sticky: bool },
+    ToggleWindowAboveFullscreen(Option<u64>),
+    ToggleScratchpad(String),
+    MoveWindowToScratchpad { id: Option<u64>, name: String },
+    SetWorkspaceLayout {
+        mode: sauce_compositor_ipc::WorkspaceLayoutMode,
+        reference: Option<WorkspaceReference>,
+    },
+    CycleWorkspaceLayout(Option<WorkspaceReference>),
+    MinimizeWindow {
+        id: Option<u64>,
+        target_rect: Option<sauce_compositor_ipc::Rect>,
+    },
+    UnminimizeWindow {
+        id: u64,
+        origin_rect: Option<sauce_compositor_ipc::Rect>,
+    },
+    ToggleDwt,
+    SetDwt(bool),
+    SetGamingMode(Option<bool>),
+
     TestAction,
 }
 
@@ -893,6 +913,35 @@ impl From<sauce_compositor_ipc::Action> for Action {
             sauce_compositor_ipc::Action::SetWindowUrgent { id } => Self::SetWindowUrgent(id),
             sauce_compositor_ipc::Action::UnsetWindowUrgent { id } => Self::UnsetWindowUrgent(id),
             sauce_compositor_ipc::Action::LoadConfigFile { path } => Self::LoadConfigFile(path),
+            sauce_compositor_ipc::Action::ToggleWindowSticky { id } => Self::ToggleWindowSticky(id),
+            sauce_compositor_ipc::Action::SetWindowSticky { id, sticky } => {
+                Self::SetWindowSticky { id, sticky }
+            }
+            sauce_compositor_ipc::Action::ToggleWindowAboveFullscreen { id } => {
+                Self::ToggleWindowAboveFullscreen(id)
+            }
+            sauce_compositor_ipc::Action::ToggleScratchpad { name } => Self::ToggleScratchpad(name),
+            sauce_compositor_ipc::Action::MoveWindowToScratchpad { id, name } => {
+                Self::MoveWindowToScratchpad { id, name }
+            }
+            sauce_compositor_ipc::Action::SetWorkspaceLayout { mode, reference } => {
+                Self::SetWorkspaceLayout {
+                    mode,
+                    reference: reference.map(WorkspaceReference::from),
+                }
+            }
+            sauce_compositor_ipc::Action::CycleWorkspaceLayout { reference } => {
+                Self::CycleWorkspaceLayout(reference.map(WorkspaceReference::from))
+            }
+            sauce_compositor_ipc::Action::MinimizeWindow { id, target_rect } => {
+                Self::MinimizeWindow { id, target_rect }
+            }
+            sauce_compositor_ipc::Action::UnminimizeWindow { id, origin_rect } => {
+                Self::UnminimizeWindow { id, origin_rect }
+            }
+            sauce_compositor_ipc::Action::ToggleDwt {} => Self::ToggleDwt,
+            sauce_compositor_ipc::Action::SetDwt { enabled } => Self::SetDwt(enabled),
+            sauce_compositor_ipc::Action::SetGamingMode { enabled } => Self::SetGamingMode(enabled),
         }
     }
 }

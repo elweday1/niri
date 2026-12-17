@@ -110,6 +110,15 @@ pub struct Mapped {
     /// Whether this window is floating.
     is_floating: bool,
 
+    /// Whether this floating window is pinned/sticky across workspace switches.
+    is_sticky: bool,
+
+    /// Whether this floating window renders above active fullscreen windows.
+    above_fullscreen: bool,
+
+    /// Whether this window is currently minimized (stashed out of active layout).
+    is_minimized: bool,
+
     /// Whether this window is a target of a window cast.
     is_window_cast_target: bool,
 
@@ -329,6 +338,9 @@ impl Mapped {
             is_focused: false,
             is_active_in_column: true,
             is_floating: false,
+            is_sticky: false,
+            above_fullscreen: false,
+            is_minimized: false,
             is_window_cast_target: false,
             ignore_opacity_window_rule: false,
             block_out_buffer: RefCell::new(SolidColorBuffer::new((0., 0.), [0., 0., 0., 1.])),
@@ -422,6 +434,30 @@ impl Mapped {
 
     pub fn is_floating(&self) -> bool {
         self.is_floating
+    }
+
+    pub fn is_sticky(&self) -> bool {
+        self.is_sticky
+    }
+
+    pub fn set_sticky(&mut self, sticky: bool) {
+        self.is_sticky = sticky;
+    }
+
+    pub fn above_fullscreen(&self) -> bool {
+        self.above_fullscreen
+    }
+
+    pub fn set_above_fullscreen(&mut self, above: bool) {
+        self.above_fullscreen = above;
+    }
+
+    pub fn is_minimized(&self) -> bool {
+        self.is_minimized
+    }
+
+    pub fn set_minimized(&mut self, minimized: bool) {
+        self.is_minimized = minimized;
     }
 
     pub fn is_window_cast_target(&self) -> bool {

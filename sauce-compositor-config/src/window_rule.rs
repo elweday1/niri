@@ -35,6 +35,10 @@ pub struct WindowRule {
     
     pub open_focused: Option<bool>,
     
+    pub sticky: Option<bool>,
+    
+    pub above_fullscreen: Option<bool>,
+    
     pub on_xdg_activate: Option<OnXdgActivate>,
 
     // Rules applied dynamically.

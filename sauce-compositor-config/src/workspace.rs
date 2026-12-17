@@ -8,6 +8,10 @@ pub struct Workspace {
     pub open_on_output: Vec<String>,
     
     pub layout: Option<WorkspaceLayoutPart>,
+    
+    pub hidden: bool,
+    
+    pub layout_mode: sauce_compositor_ipc::WorkspaceLayoutMode,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

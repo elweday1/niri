@@ -183,3 +183,118 @@ fn runtime_bind_emit_and_rules_update_live_config() {
     assert_eq!(f.niri().config.borrow().layout.gaps, 12.0);
     assert_eq!(f.niri().config.borrow().window_rules.len(), 0);
 }
+
+#[test]
+fn phase2_sticky_above_fullscreen_and_minimize_roundtrip() {
+    let (state, config) = Config::rescue_defaults();
+    let mut f = Fixture::with_config(config);
+    f.add_output(1, (1920, 1080));
+    f.niri().committed_state = state;
+
+    let cid = f.add_client();
+    let win = f.client(cid).create_window();
+    let surf = win.surface.clone();
+    win.commit();
+    f.roundtrip(cid);
+    {
+        let w = f.client(cid).window(&surf);
+        w.attach_new_buffer();
+        w.set_size(400, 300);
+        w.ack_last_and_commit();
+    }
+    f.double_roundtrip(cid);
+
+    let wid = f.niri().layout.focus().expect("focused window").id().get();
+
+    // Toggle sticky and above-fullscreen.
+    f.niri_state().set_window_sticky(Some(wid), Some(true));
+    f.niri_state().toggle_window_above_fullscreen(Some(wid));
+    {
+        let focused = f.niri().layout.focus().unwrap();
+        assert!(focused.is_sticky());
+        assert!(focused.above_fullscreen());
+    }
+
+    // Minimize-to-rect and restore.
+    let dock_rect = sauce_compositor_ipc::Rect {
+        x: 900.0,
+        y: 1040.0,
+        width: 48.0,
+        height: 36.0,
+    };
+    f.niri_state().minimize_window(Some(wid), Some(dock_rect));
+    assert!(f.niri().minimized_windows.contains_key(&wid));
+    assert!(f.niri().layout.focus().unwrap().is_minimized());
+
+    f.niri_state().unminimize_window(wid, Some(dock_rect));
+    assert!(!f.niri().minimized_windows.contains_key(&wid));
+    assert!(!f.niri().layout.focus().unwrap().is_minimized());
+}
+
+#[test]
+fn phase2_hybrid_workspace_layout_scratchpads_dwt_and_gaming_mode() {
+    let mut state = CompositorState::rescue_defaults();
+    state.workspaces.push(sauce_compositor_ipc::WorkspaceConfig {
+        name: String::from("vault"),
+        hidden: true,
+        layout_mode: sauce_compositor_ipc::WorkspaceLayoutMode::SplitTree,
+    });
+    state.scratchpads.push(sauce_compositor_ipc::ScratchpadConfig {
+        name: String::from("term"),
+        edge: sauce_compositor_ipc::ScratchpadEdge::Top,
+        width_proportion: 0.7,
+        height_proportion: 0.5,
+        command: None,
+    });
+    state.overview.carousel_mode = true;
+    state.overview.zoom = 0.6;
+
+    let config = Config::from_compositor_state(&state).unwrap();
+    assert!(config.overview.carousel_mode);
+    assert_eq!(config.overview.zoom, 0.6);
+
+    let mut f = Fixture::with_config(config);
+    f.add_output(1, (1920, 1080));
+    f.niri().committed_state = state.clone();
+    f.niri().scratchpads.sync_configs(&state.scratchpads);
+
+    // Hybrid workspace layout mode switching & cycling.
+    f.niri_state()
+        .set_workspace_layout(sauce_compositor_ipc::WorkspaceLayoutMode::SplitTree, None);
+    assert_eq!(
+        f.niri().layout.active_workspace().unwrap().layout_mode(),
+        sauce_compositor_ipc::WorkspaceLayoutMode::SplitTree
+    );
+    f.niri_state().cycle_workspace_layout(None);
+    assert_eq!(
+        f.niri().layout.active_workspace().unwrap().layout_mode(),
+        sauce_compositor_ipc::WorkspaceLayoutMode::Floating
+    );
+    f.niri_state().cycle_workspace_layout(None);
+    assert_eq!(
+        f.niri().layout.active_workspace().unwrap().layout_mode(),
+        sauce_compositor_ipc::WorkspaceLayoutMode::ScrollHorizontal
+    );
+
+    // Scratchpad toggle & list.
+    assert_eq!(f.niri_state().list_scratchpads().len(), 1);
+    assert!(!f.niri_state().list_scratchpads()[0].visible);
+    f.niri_state().toggle_scratchpad(String::from("term"));
+    assert!(f.niri_state().list_scratchpads()[0].visible);
+    f.niri_state().toggle_scratchpad(String::from("term"));
+    assert!(!f.niri_state().list_scratchpads()[0].visible);
+
+    // Runtime DWT toggle.
+    f.niri_state().set_dwt(true);
+    assert_eq!(f.niri().dwt_override, Some(true));
+    f.niri_state().toggle_dwt();
+    assert_eq!(f.niri().dwt_override, Some(false));
+
+    // Gaming Mode manual override & auto reset.
+    f.niri_state().set_gaming_mode(Some(true));
+    assert!(f.niri().gaming_mode.active);
+    f.niri_state().set_gaming_mode(Some(false));
+    assert!(!f.niri().gaming_mode.active);
+    f.niri_state().set_gaming_mode(None);
+    assert!(!f.niri().gaming_mode.active);
+}

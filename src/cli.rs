@@ -105,6 +105,43 @@ pub enum Msg {
         #[arg(long)]
         layer: Option<String>,
     },
+    /// Set the per-workspace hybrid layout mode (`scroll-horizontal`, `scroll-vertical`, `split-tree`, `floating`).
+    SetWorkspaceLayout {
+        /// Layout mode.
+        #[arg(value_enum)]
+        mode: sauce_compositor_ipc::WorkspaceLayoutMode,
+        /// Optional workspace reference (index or name).
+        #[arg(long)]
+        reference: Option<sauce_compositor_ipc::WorkspaceReferenceArg>,
+    },
+    /// Cycle the active workspace's hybrid layout mode.
+    CycleWorkspaceLayout {
+        /// Optional workspace reference.
+        #[arg(long)]
+        reference: Option<sauce_compositor_ipc::WorkspaceReferenceArg>,
+    },
+    /// Toggle a named native spring scratchpad.
+    ToggleScratchpad {
+        /// Scratchpad slot name.
+        name: String,
+    },
+    /// List all configured and active named scratchpads.
+    ListScratchpads,
+    /// Set or clear Gaming Mode (`on`, `off`, `auto`).
+    SetGamingMode {
+        /// `on`, `off`, or `auto` (default: `auto`).
+        #[arg(default_value = "auto")]
+        mode: String,
+    },
+    /// Query current Gaming Mode status.
+    GamingMode,
+    /// Toggle touchpad disable-while-typing (DWT) at runtime.
+    ToggleDwt,
+    /// Explicitly set touchpad disable-while-typing (DWT) at runtime.
+    SetDwt {
+        /// `true` or `false`.
+        enabled: bool,
+    },
     /// List connected outputs.
     Outputs,
     /// List workspaces.

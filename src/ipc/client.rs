@@ -100,6 +100,31 @@ pub fn handle_msg(mut msg: Msg, json: bool, print_request: bool) -> anyhow::Resu
                 bail!("specify either --window <json> or --layer <json>");
             }
         }
+        Msg::SetWorkspaceLayout { mode, reference } => {
+            Request::Action(Action::SetWorkspaceLayout {
+                mode: *mode,
+                reference: reference.clone(),
+            })
+        }
+        Msg::CycleWorkspaceLayout { reference } => Request::Action(Action::CycleWorkspaceLayout {
+            reference: reference.clone(),
+        }),
+        Msg::ToggleScratchpad { name } => {
+            Request::Action(Action::ToggleScratchpad { name: name.clone() })
+        }
+        Msg::ListScratchpads => Request::ListScratchpads,
+        Msg::SetGamingMode { mode } => {
+            let enabled = match mode.to_ascii_lowercase().as_str() {
+                "on" | "true" | "1" => Some(true),
+                "off" | "false" | "0" => Some(false),
+                "auto" => None,
+                other => bail!("invalid gaming mode '{other}' (expected on, off, or auto)"),
+            };
+            Request::Action(Action::SetGamingMode { enabled })
+        }
+        Msg::GamingMode => Request::GamingModeState,
+        Msg::ToggleDwt => Request::Action(Action::ToggleDwt {}),
+        Msg::SetDwt { enabled } => Request::Action(Action::SetDwt { enabled: *enabled }),
         Msg::Version => Request::Version,
         Msg::Outputs => Request::Outputs,
         Msg::FocusedWindow => Request::FocusedWindow,
@@ -509,12 +534,57 @@ pub fn handle_msg(mut msg: Msg, json: bool, print_request: bool) -> anyhow::Resu
         | Msg::Apply { .. }
         | Msg::Revert
         | Msg::Bind { .. }
-        | Msg::Rule { .. } => {
+        | Msg::Rule { .. }
+        | Msg::SetWorkspaceLayout { .. }
+        | Msg::CycleWorkspaceLayout { .. }
+        | Msg::ToggleScratchpad { .. }
+        | Msg::SetGamingMode { .. }
+        | Msg::ToggleDwt
+        | Msg::SetDwt { .. } => {
             let Response::Handled = response else {
                 bail!("unexpected response: expected Handled, got {response:?}");
             };
             if json {
                 println!("{}", json!({"ok": true}));
+            }
+        }
+        Msg::ListScratchpads => {
+            let Response::Scratchpads(list) = response else {
+                bail!("unexpected response: expected Scratchpads, got {response:?}");
+            };
+            if json {
+                println!("{}", serde_json::to_string(&list)?);
+            } else {
+                for sp in list {
+                    println!(
+                        "{}: visible={} window_id={:?} edge={:?}",
+                        sp.name, sp.visible, sp.window_id, sp.edge
+                    );
+                }
+            }
+        }
+        Msg::GamingMode => {
+            let Response::GamingMode {
+                active,
+                window_id,
+                manual_override,
+            } = response
+            else {
+                bail!("unexpected response: expected GamingMode, got {response:?}");
+            };
+            if json {
+                println!(
+                    "{}",
+                    json!({
+                        "active": active,
+                        "window_id": window_id,
+                        "manual_override": manual_override,
+                    })
+                );
+            } else {
+                println!(
+                    "Gaming mode: active={active} window_id={window_id:?} override={manual_override:?}"
+                );
             }
         }
         Msg::Save => {
@@ -642,6 +712,32 @@ pub fn handle_msg(mut msg: Msg, json: bool, print_request: bool) -> anyhow::Resu
                     }
                     Event::StateChanged { ephemeral } => {
                         println!("State changed (ephemeral: {ephemeral})");
+                    }
+                    Event::MinimizedWindowsChanged { window_ids } => {
+                        println!("Minimized windows changed: {window_ids:?}");
+                    }
+                    Event::GamingModeChanged { active, window_id } => {
+                        println!("Gaming mode changed: active={active} window_id={window_id:?}");
+                    }
+                    Event::ScratchpadToggled {
+                        name,
+                        visible,
+                        window_id,
+                    } => {
+                        println!(
+                            "Scratchpad '{name}' toggled: visible={visible} window_id={window_id:?}"
+                        );
+                    }
+                    Event::WorkspaceLayoutChanged {
+                        workspace_id,
+                        layout_mode,
+                    } => {
+                        println!(
+                            "Workspace {workspace_id} layout changed: {layout_mode}"
+                        );
+                    }
+                    Event::DwtToggled { enabled } => {
+                        println!("Touchpad DWT enabled: {enabled}");
                     }
                 }
             }

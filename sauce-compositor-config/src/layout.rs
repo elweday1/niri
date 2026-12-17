@@ -24,6 +24,7 @@ pub struct Layout {
     pub struts: Struts,
     pub background_color: Color,
     pub fullscreen_backdrop_color: Color,
+    pub magnetic_snap_px: f64,
 }
 
 impl Default for Layout {
@@ -53,6 +54,7 @@ impl Default for Layout {
             ],
             background_color: DEFAULT_BACKGROUND_COLOR,
             fullscreen_backdrop_color: Color::from_array_unpremul([0., 0., 0., 1.]),
+            magnetic_snap_px: 12.0,
         }
     }
 }

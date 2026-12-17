@@ -64,9 +64,11 @@ pub mod state;
 pub mod state_config;
 
 pub use state_config::{
-    AnimationConfig, AnimationPatch, BindAction, BindSpec, CompositorState, GlassConfig,
-    GlassPatch, InputConfig, InputPatch, LayerRule, LayoutConfig, LayoutPatch, OutputConfig,
-    ShaderConfig, ShaderPatch, StatePatch, StrutsConfig, WindowRule,
+    AnimationConfig, AnimationPatch, BindAction, BindSpec, CompositorState, GamingModeConfig,
+    GamingModePatch, GlassConfig, GlassPatch, InputConfig, InputPatch, LayerRule, LayoutConfig,
+    LayoutPatch, OutputConfig, OverviewConfig, OverviewPatch, Rect, ScratchpadConfig,
+    ScratchpadEdge, ScratchpadInfo, ShaderConfig, ShaderPatch, StatePatch, StrutsConfig,
+    WindowRule, WorkspaceConfig, WorkspaceLayoutMode,
 };
 
 /// Request from client to niri.
@@ -154,6 +156,10 @@ pub enum Request {
     AddWindowRule(WindowRule),
     /// Append a layer rule at runtime.
     AddLayerRule(LayerRule),
+    /// List all configured and active named scratchpads.
+    ListScratchpads,
+    /// Query current Gaming Mode status.
+    GamingModeState,
 }
 
 /// Reply from niri to client.
@@ -206,6 +212,17 @@ pub enum Response {
     StateSaved {
         /// Filesystem path where state was written.
         path: String,
+    },
+    /// List of named scratchpads and their current state.
+    Scratchpads(Vec<ScratchpadInfo>),
+    /// Current Gaming Mode state.
+    GamingMode {
+        /// Whether Gaming Mode is currently active.
+        active: bool,
+        /// Fullscreen window id that triggered auto Gaming Mode, if any.
+        window_id: Option<u64>,
+        /// Manual override (`Some(true)` = forced on, `Some(false)` = forced off, `None` = auto).
+        manual_override: Option<bool>,
     },
 }
 
@@ -1076,6 +1093,83 @@ pub enum Action {
         #[cfg_attr(feature = "clap", arg(long))]
         path: Option<String>,
     },
+    /// Toggle sticky/pinned state on a floating window (follows workspace switches).
+    ToggleWindowSticky {
+        /// Window id (focused window if omitted).
+        #[cfg_attr(feature = "clap", arg(long))]
+        id: Option<u64>,
+    },
+    /// Explicitly set sticky/pinned state on a floating window.
+    SetWindowSticky {
+        /// Window id (focused window if omitted).
+        #[cfg_attr(feature = "clap", arg(long))]
+        id: Option<u64>,
+        /// Sticky state to set.
+        sticky: bool,
+    },
+    /// Toggle whether a floating window renders above active fullscreen windows (PiP/calls).
+    ToggleWindowAboveFullscreen {
+        /// Window id (focused window if omitted).
+        #[cfg_attr(feature = "clap", arg(long))]
+        id: Option<u64>,
+    },
+    /// Toggle a named native spring scratchpad (slide-in/out).
+    ToggleScratchpad {
+        /// Scratchpad slot name.
+        name: String,
+    },
+    /// Move a window into a named scratchpad slot.
+    MoveWindowToScratchpad {
+        /// Window id (focused window if omitted).
+        #[cfg_attr(feature = "clap", arg(long))]
+        id: Option<u64>,
+        /// Scratchpad slot name.
+        name: String,
+    },
+    /// Set the hybrid layout mode for a workspace (`scroll-horizontal`, `scroll-vertical`, `split-tree`, `floating`).
+    SetWorkspaceLayout {
+        /// Target layout mode.
+        #[cfg_attr(feature = "clap", arg(value_enum))]
+        mode: WorkspaceLayoutMode,
+        /// Optional workspace reference (focused workspace if omitted).
+        #[cfg_attr(feature = "clap", arg(long))]
+        reference: Option<WorkspaceReferenceArg>,
+    },
+    /// Cycle the hybrid layout mode for a workspace.
+    CycleWorkspaceLayout {
+        /// Optional workspace reference (focused workspace if omitted).
+        #[cfg_attr(feature = "clap", arg(long))]
+        reference: Option<WorkspaceReferenceArg>,
+    },
+    /// Minimize a window with optional target dock/panel rect for genie/scale morph.
+    MinimizeWindow {
+        /// Window id (focused window if omitted).
+        #[cfg_attr(feature = "clap", arg(long))]
+        id: Option<u64>,
+        /// Target logical rect (`x,y,width,height`) to morph toward.
+        #[cfg_attr(feature = "clap", arg(long))]
+        target_rect: Option<Rect>,
+    },
+    /// Restore a minimized window with optional origin rect.
+    UnminimizeWindow {
+        /// Window id to restore.
+        id: u64,
+        /// Origin logical rect (`x,y,width,height`) to morph from.
+        #[cfg_attr(feature = "clap", arg(long))]
+        origin_rect: Option<Rect>,
+    },
+    /// Toggle touchpad disable-while-typing (DWT) at runtime.
+    ToggleDwt {},
+    /// Explicitly set touchpad disable-while-typing (DWT) at runtime.
+    SetDwt {
+        /// Whether DWT should be enabled.
+        enabled: bool,
+    },
+    /// Set or clear manual Gaming Mode override (`Some(true)` = force on, `Some(false)` = force off, `None` = auto).
+    SetGamingMode {
+        /// Manual override (`true`, `false`, or omitted for auto).
+        enabled: Option<bool>,
+    },
 }
 
 /// Change in window or column size.
@@ -1502,6 +1596,15 @@ pub struct Window {
     ///
     /// The timestamp comes from the monotonic clock.
     pub focus_timestamp: Option<Timestamp>,
+    /// Whether this floating window is pinned/sticky across workspace switches.
+    #[serde(default)]
+    pub sticky: bool,
+    /// Whether this floating window stacks above active fullscreen windows.
+    #[serde(default)]
+    pub above_fullscreen: bool,
+    /// Whether this window is currently minimized (stashed out of active layout).
+    #[serde(default)]
+    pub minimized: bool,
 }
 
 /// A moment in time.
@@ -1609,6 +1712,12 @@ pub struct Workspace {
     pub is_focused: bool,
     /// Id of the active window on this workspace, if any.
     pub active_window_id: Option<u64>,
+    /// Active hybrid layout mode for this workspace.
+    #[serde(default)]
+    pub layout_mode: WorkspaceLayoutMode,
+    /// Whether this workspace is hidden from strips/switchers/overview.
+    #[serde(default)]
+    pub hidden: bool,
 }
 
 /// Configured keyboard layouts.
@@ -1924,6 +2033,39 @@ pub enum Event {
     StateChanged {
         /// Whether the change is an ephemeral preview (not committed to state).
         ephemeral: bool,
+    },
+    /// The set of minimized window IDs changed.
+    MinimizedWindowsChanged {
+        /// Currently minimized window IDs.
+        window_ids: Vec<u64>,
+    },
+    /// Gaming Mode became active or inactive.
+    GamingModeChanged {
+        /// Whether Gaming Mode is now active.
+        active: bool,
+        /// Fullscreen window ID that triggered auto Gaming Mode, if any.
+        window_id: Option<u64>,
+    },
+    /// A named scratchpad was shown or hidden.
+    ScratchpadToggled {
+        /// Scratchpad slot name.
+        name: String,
+        /// Whether the scratchpad is now visible.
+        visible: bool,
+        /// Window ID bound to this scratchpad slot, if any.
+        window_id: Option<u64>,
+    },
+    /// A workspace's hybrid layout mode changed.
+    WorkspaceLayoutChanged {
+        /// Workspace ID.
+        workspace_id: u64,
+        /// New hybrid layout mode.
+        layout_mode: WorkspaceLayoutMode,
+    },
+    /// Runtime touchpad disable-while-typing (DWT) state changed.
+    DwtToggled {
+        /// Whether DWT is now enabled.
+        enabled: bool,
     },
 }
 

@@ -5,18 +5,318 @@
 //! ephemeral 60fps preview mode (`ephemeral: true`) and clean revert back to committed state.
 
 use std::collections::BTreeMap;
+use std::fmt;
+use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 
 use crate::Action;
 
+/// Logical 2D rectangle (used for minimize-to-rect / unminimize-from-rect morphs and layout geometry).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct Rect {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+impl FromStr for Rect {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let parts: Vec<&str> = s.split(',').collect();
+        if parts.len() != 4 {
+            return Err(format!("expected 'x,y,width,height', got '{s}'"));
+        }
+        let x: f64 = parts[0].trim().parse().map_err(|_| format!("invalid x in '{s}'"))?;
+        let y: f64 = parts[1].trim().parse().map_err(|_| format!("invalid y in '{s}'"))?;
+        let width: f64 = parts[2].trim().parse().map_err(|_| format!("invalid width in '{s}'"))?;
+        let height: f64 = parts[3].trim().parse().map_err(|_| format!("invalid height in '{s}'"))?;
+        if !x.is_finite() || !y.is_finite() || !width.is_finite() || !height.is_finite() || width < 0.0 || height < 0.0 {
+            return Err(format!("invalid rect dimensions in '{s}'"));
+        }
+        Ok(Self { x, y, width, height })
+    }
+}
+
+/// Per-workspace hybrid layout mode (`niri` + `biri` + `tiri`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub enum WorkspaceLayoutMode {
+    /// Classic Niri horizontal scrollable strip (default).
+    #[default]
+    ScrollHorizontal,
+    /// Portrait-monitor vertical scrollable strip (`biri`).
+    ScrollVertical,
+    /// BSP / binary split-tree tiling (`tiri`).
+    SplitTree,
+    /// Freeform floating stage.
+    Floating,
+}
+
+impl WorkspaceLayoutMode {
+    /// Cycle to the next layout mode.
+    pub fn next(self) -> Self {
+        match self {
+            Self::ScrollHorizontal => Self::ScrollVertical,
+            Self::ScrollVertical => Self::SplitTree,
+            Self::SplitTree => Self::Floating,
+            Self::Floating => Self::ScrollHorizontal,
+        }
+    }
+}
+
+impl fmt::Display for WorkspaceLayoutMode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ScrollHorizontal => f.write_str("scroll-horizontal"),
+            Self::ScrollVertical => f.write_str("scroll-vertical"),
+            Self::SplitTree => f.write_str("split-tree"),
+            Self::Floating => f.write_str("floating"),
+        }
+    }
+}
+
+impl FromStr for WorkspaceLayoutMode {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.to_ascii_lowercase().replace('_', "-").as_str() {
+            "scroll-horizontal" | "scrollhorizontal" | "horizontal" | "niri" => {
+                Ok(Self::ScrollHorizontal)
+            }
+            "scroll-vertical" | "scrollvertical" | "vertical" | "biri" => Ok(Self::ScrollVertical),
+            "split-tree" | "splittree" | "bsp" | "tiri" => Ok(Self::SplitTree),
+            "floating" | "float" => Ok(Self::Floating),
+            other => Err(format!(
+                "unknown workspace layout mode '{other}' (expected scroll-horizontal, scroll-vertical, split-tree, or floating)"
+            )),
+        }
+    }
+}
+
+/// Slide-in edge for a named scratchpad.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub enum ScratchpadEdge {
+    #[default]
+    Top,
+    Bottom,
+    Left,
+    Right,
+    Center,
+}
+
+/// Configuration for a named native spring scratchpad slot.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct ScratchpadConfig {
+    pub name: String,
+    pub edge: ScratchpadEdge,
+    pub width_proportion: f64,
+    pub height_proportion: f64,
+    pub command: Option<Vec<String>>,
+}
+
+impl Default for ScratchpadConfig {
+    fn default() -> Self {
+        Self {
+            name: String::from("term"),
+            edge: ScratchpadEdge::Top,
+            width_proportion: 0.75,
+            height_proportion: 0.55,
+            command: None,
+        }
+    }
+}
+
+impl ScratchpadConfig {
+    pub fn validate(&self) -> Result<(), String> {
+        if self.name.trim().is_empty() {
+            return Err(String::from("scratchpad.name must not be empty"));
+        }
+        if !self.width_proportion.is_finite()
+            || self.width_proportion <= 0.0
+            || self.width_proportion > 1.0
+        {
+            return Err(format!(
+                "scratchpad.width_proportion must be in (0, 1], got {}",
+                self.width_proportion
+            ));
+        }
+        if !self.height_proportion.is_finite()
+            || self.height_proportion <= 0.0
+            || self.height_proportion > 1.0
+        {
+            return Err(format!(
+                "scratchpad.height_proportion must be in (0, 1], got {}",
+                self.height_proportion
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Runtime status of a named scratchpad returned over IPC.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct ScratchpadInfo {
+    pub name: String,
+    pub window_id: Option<u64>,
+    pub visible: bool,
+    pub edge: ScratchpadEdge,
+}
+
+/// Named workspace configuration (supports hidden workspaces and per-workspace layout modes).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct WorkspaceConfig {
+    pub name: String,
+    pub hidden: bool,
+    pub layout_mode: WorkspaceLayoutMode,
+}
+
+impl WorkspaceConfig {
+    pub fn validate(&self) -> Result<(), String> {
+        if self.name.trim().is_empty() {
+            return Err(String::from("workspace.name must not be empty"));
+        }
+        Ok(())
+    }
+}
+
+/// Consolidated multi-monitor carousel overview configuration.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct OverviewConfig {
+    pub carousel_mode: bool,
+    pub zoom: f64,
+}
+
+impl Default for OverviewConfig {
+    fn default() -> Self {
+        Self {
+            carousel_mode: false,
+            zoom: 0.5,
+        }
+    }
+}
+
+impl OverviewConfig {
+    pub fn validate(&self) -> Result<(), String> {
+        if !self.zoom.is_finite() || self.zoom <= 0.05 || self.zoom > 1.0 {
+            return Err(format!(
+                "overview.zoom must be in (0.05, 1.0], got {}",
+                self.zoom
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Partial patch for [`OverviewConfig`].
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct OverviewPatch {
+    pub carousel_mode: Option<bool>,
+    pub zoom: Option<f64>,
+}
+
+impl OverviewPatch {
+    pub fn validate(&self) -> Result<(), String> {
+        if let Some(z) = self.zoom {
+            if !z.is_finite() || z <= 0.05 || z > 1.0 {
+                return Err(format!("overview.zoom must be in (0.05, 1.0], got {z}"));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn apply_to(&self, target: &mut OverviewConfig) {
+        if let Some(v) = self.carousel_mode {
+            target.carousel_mode = v;
+        }
+        if let Some(v) = self.zoom {
+            target.zoom = v;
+        }
+    }
+}
+
+/// Automatic / manual Gaming Mode configuration.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct GamingModeConfig {
+    pub auto_detect_fullscreen: bool,
+    pub bypass_blur: bool,
+    pub bypass_post_fx: bool,
+    pub force_vrr: bool,
+    pub suppress_gestures: bool,
+}
+
+impl Default for GamingModeConfig {
+    fn default() -> Self {
+        Self {
+            auto_detect_fullscreen: true,
+            bypass_blur: true,
+            bypass_post_fx: true,
+            force_vrr: true,
+            suppress_gestures: true,
+        }
+    }
+}
+
+/// Partial patch for [`GamingModeConfig`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct GamingModePatch {
+    pub auto_detect_fullscreen: Option<bool>,
+    pub bypass_blur: Option<bool>,
+    pub bypass_post_fx: Option<bool>,
+    pub force_vrr: Option<bool>,
+    pub suppress_gestures: Option<bool>,
+}
+
+impl GamingModePatch {
+    pub fn apply_to(&self, target: &mut GamingModeConfig) {
+        if let Some(v) = self.auto_detect_fullscreen {
+            target.auto_detect_fullscreen = v;
+        }
+        if let Some(v) = self.bypass_blur {
+            target.bypass_blur = v;
+        }
+        if let Some(v) = self.bypass_post_fx {
+            target.bypass_post_fx = v;
+        }
+        if let Some(v) = self.force_vrr {
+            target.force_vrr = v;
+        }
+        if let Some(v) = self.suppress_gestures {
+            target.suppress_gestures = v;
+        }
+    }
+}
+
 /// Full live compositor configuration state.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct CompositorState {
     pub layout: LayoutConfig,
     pub input: InputConfig,
     pub outputs: Vec<OutputConfig>,
+    pub workspaces: Vec<WorkspaceConfig>,
+    pub scratchpads: Vec<ScratchpadConfig>,
+    pub overview: OverviewConfig,
+    pub gaming_mode: GamingModeConfig,
     pub window_rules: Vec<WindowRule>,
     pub layer_rules: Vec<LayerRule>,
     pub binds: Vec<BindSpec>,
@@ -56,6 +356,10 @@ impl CompositorState {
             layout: LayoutConfig::default(),
             input: InputConfig::default(),
             outputs: Vec::new(),
+            workspaces: Vec::new(),
+            scratchpads: Vec::new(),
+            overview: OverviewConfig::default(),
+            gaming_mode: GamingModeConfig::default(),
             window_rules: Vec::new(),
             layer_rules: Vec::new(),
             binds,
@@ -75,6 +379,13 @@ impl CompositorState {
         for output in &self.outputs {
             output.validate()?;
         }
+        for ws in &self.workspaces {
+            ws.validate()?;
+        }
+        for sp in &self.scratchpads {
+            sp.validate()?;
+        }
+        self.overview.validate()?;
         for rule in &self.window_rules {
             rule.validate()?;
         }
@@ -104,6 +415,18 @@ impl CompositorState {
         }
         if let Some(outputs) = &patch.outputs {
             next.outputs = outputs.clone();
+        }
+        if let Some(workspaces) = &patch.workspaces {
+            next.workspaces = workspaces.clone();
+        }
+        if let Some(scratchpads) = &patch.scratchpads {
+            next.scratchpads = scratchpads.clone();
+        }
+        if let Some(op) = &patch.overview {
+            op.apply_to(&mut next.overview);
+        }
+        if let Some(gp) = &patch.gaming_mode {
+            gp.apply_to(&mut next.gaming_mode);
         }
         if let Some(rules) = &patch.window_rules {
             next.window_rules = rules.clone();
@@ -144,11 +467,16 @@ impl CompositorState {
 /// `RevertState` restores the last committed state cleanly.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct StatePatch {
     pub ephemeral: bool,
     pub layout: Option<LayoutPatch>,
     pub input: Option<InputPatch>,
     pub outputs: Option<Vec<OutputConfig>>,
+    pub workspaces: Option<Vec<WorkspaceConfig>>,
+    pub scratchpads: Option<Vec<ScratchpadConfig>>,
+    pub overview: Option<OverviewPatch>,
+    pub gaming_mode: Option<GamingModePatch>,
     pub window_rules: Option<Vec<WindowRule>>,
     pub layer_rules: Option<Vec<LayerRule>>,
     pub binds: Option<Vec<BindSpec>>,
@@ -171,6 +499,19 @@ impl StatePatch {
             for o in outputs {
                 o.validate()?;
             }
+        }
+        if let Some(workspaces) = &self.workspaces {
+            for ws in workspaces {
+                ws.validate()?;
+            }
+        }
+        if let Some(scratchpads) = &self.scratchpads {
+            for sp in scratchpads {
+                sp.validate()?;
+            }
+        }
+        if let Some(op) = &self.overview {
+            op.validate()?;
         }
         if let Some(rules) = &self.window_rules {
             for r in rules {
@@ -233,6 +574,7 @@ pub struct LayoutConfig {
     pub background_color: String,
     pub struts: StrutsConfig,
     pub tab_indicator_enabled: bool,
+    pub magnetic_snap_px: f64,
 }
 
 impl Default for LayoutConfig {
@@ -260,6 +602,7 @@ impl Default for LayoutConfig {
             background_color: String::from("#1a1b26"),
             struts: StrutsConfig::default(),
             tab_indicator_enabled: true,
+            magnetic_snap_px: 12.0,
         }
     }
 }
@@ -333,6 +676,7 @@ pub struct LayoutPatch {
     pub background_color: Option<String>,
     pub struts: Option<StrutsConfig>,
     pub tab_indicator_enabled: Option<bool>,
+    pub magnetic_snap_px: Option<f64>,
 }
 
 impl LayoutPatch {
@@ -397,6 +741,7 @@ impl LayoutPatch {
         if let Some(ref v) = self.background_color { target.background_color = v.clone(); }
         if let Some(v) = self.struts { target.struts = v; }
         if let Some(v) = self.tab_indicator_enabled { target.tab_indicator_enabled = v; }
+        if let Some(v) = self.magnetic_snap_px { target.magnetic_snap_px = v; }
     }
 }
 
@@ -560,6 +905,8 @@ pub struct WindowRule {
     pub open_fullscreen: Option<bool>,
     pub default_column_width: Option<f64>,
     pub block_out_from: Option<String>,
+    pub sticky: Option<bool>,
+    pub above_fullscreen: Option<bool>,
 }
 
 impl WindowRule {

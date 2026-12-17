@@ -121,6 +121,7 @@ impl MergeWith<ClipboardPart> for Clipboard {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Overview {
     pub zoom: f64,
+    pub carousel_mode: bool,
     pub backdrop_color: Color,
     pub workspace_shadow: WorkspaceShadow,
 }
@@ -129,6 +130,7 @@ impl Default for Overview {
     fn default() -> Self {
         Self {
             zoom: 0.5,
+            carousel_mode: false,
             backdrop_color: DEFAULT_BACKDROP_COLOR,
             workspace_shadow: WorkspaceShadow::default(),
         }

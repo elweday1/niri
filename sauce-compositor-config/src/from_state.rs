@@ -138,6 +138,8 @@ fn convert_window_rule(rule: &IpcWindowRule) -> Result<WindowRule, ConfigError> 
     wr.open_floating = rule.open_floating;
     wr.open_maximized = rule.open_maximized;
     wr.open_fullscreen = rule.open_fullscreen;
+    wr.sticky = rule.sticky;
+    wr.above_fullscreen = rule.above_fullscreen;
     wr.default_column_width = rule
         .default_column_width
         .map(|w| crate::DefaultPresetSize(Some(PresetSize::Proportion(w))));
@@ -225,6 +227,7 @@ pub fn convert_state_to_config(state: &CompositorState) -> Result<Config, Config
         bottom: FloatOrInt(lc.struts.bottom),
     };
     config.layout.tab_indicator.off = !lc.tab_indicator_enabled;
+    config.layout.magnetic_snap_px = lc.magnetic_snap_px;
 
     // Input
     let ic = &state.input;
@@ -251,6 +254,23 @@ pub fn convert_state_to_config(state: &CompositorState) -> Result<Config, Config
     for out in &state.outputs {
         config.outputs.0.push(convert_output(out)?);
     }
+
+    // Named workspaces (with hidden flag & per-workspace hybrid layout mode)
+    for ws in &state.workspaces {
+        config.workspaces.push(crate::workspace::Workspace {
+            name: crate::workspace::WorkspaceName(ws.name.clone()),
+            open_on_output: Vec::new(),
+            layout: None,
+            hidden: ws.hidden,
+            layout_mode: ws.layout_mode,
+        });
+    }
+
+    // Scratchpads, Overview & Gaming Mode
+    config.scratchpads = state.scratchpads.clone();
+    config.overview.carousel_mode = state.overview.carousel_mode;
+    config.overview.zoom = state.overview.zoom;
+    config.gaming_mode = state.gaming_mode.clone();
 
     // Window & layer rules
     for rule in &state.window_rules {

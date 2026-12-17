@@ -73,6 +73,8 @@ pub struct Config {
     pub switch_events: SwitchBinds,
     pub debug: Debug,
     pub workspaces: Vec<Workspace>,
+    pub scratchpads: Vec<sauce_compositor_ipc::ScratchpadConfig>,
+    pub gaming_mode: sauce_compositor_ipc::GamingModeConfig,
     pub recent_windows: RecentWindows,
 }
 

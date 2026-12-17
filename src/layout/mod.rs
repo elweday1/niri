@@ -81,6 +81,7 @@ use crate::window::ResolvedWindowRules;
 pub mod closing_window;
 pub mod floating;
 pub mod focus_ring;
+pub mod hybrid;
 pub mod insert_hint_element;
 pub mod monitor;
 pub mod opening_window;

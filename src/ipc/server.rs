@@ -552,6 +552,34 @@ async fn process(ctx: &ClientCtx, request: Request) -> Reply {
                 .map_err(|_| String::from("error adding layer rule"))??;
             Response::Handled
         }
+        Request::ListScratchpads => {
+            let (tx, rx) = async_channel::bounded(1);
+            ctx.event_loop.insert_idle(move |state| {
+                let _ = tx.send_blocking(state.list_scratchpads());
+            });
+            let list = rx
+                .recv()
+                .await
+                .map_err(|_| String::from("error listing scratchpads"))?;
+            Response::Scratchpads(list)
+        }
+        Request::GamingModeState => {
+            let (tx, rx) = async_channel::bounded(1);
+            ctx.event_loop.insert_idle(move |state| {
+                state.refresh_gaming_mode();
+                let gm = &state.niri.gaming_mode;
+                let _ = tx.send_blocking((gm.active, gm.window_id, gm.manual_override));
+            });
+            let (active, window_id, manual_override) = rx
+                .recv()
+                .await
+                .map_err(|_| String::from("error querying gaming mode"))?;
+            Response::GamingMode {
+                active,
+                window_id,
+                manual_override,
+            }
+        }
     };
 
     Ok(response)
@@ -625,6 +653,9 @@ fn make_ipc_window(
         is_urgent: mapped.is_urgent(),
         layout,
         focus_timestamp: mapped.get_focus_timestamp().map(Timestamp::from),
+        sticky: mapped.is_sticky(),
+        above_fullscreen: mapped.above_fullscreen(),
+        minimized: mapped.is_minimized(),
     })
 }
 
@@ -683,7 +714,7 @@ impl State {
         self.ipc_refresh_overview();
     }
 
-    fn ipc_refresh_workspaces(&mut self) {
+    pub fn ipc_refresh_workspaces(&mut self) {
         let Some(server) = &self.niri.ipc_server else {
             return;
         };
@@ -715,6 +746,8 @@ impl State {
             if ipc_ws.idx != u8::try_from(ws_idx + 1).unwrap_or(u8::MAX)
                 || ipc_ws.name.as_ref() != ws.name()
                 || ipc_ws.output.as_ref() != output_name
+                || ipc_ws.layout_mode != ws.layout_mode()
+                || ipc_ws.hidden != ws.is_hidden()
             {
                 need_workspaces_changed = true;
                 break;
@@ -769,6 +802,8 @@ impl State {
                         is_active: mon.is_some_and(|mon| mon.active_workspace_idx() == ws_idx),
                         is_focused: Some(id) == focused_ws_id,
                         active_window_id: ws.active_window().map(|win| win.id().get()),
+                        layout_mode: ws.layout_mode(),
+                        hidden: ws.is_hidden(),
                     }
                 })
                 .collect();
@@ -782,7 +817,7 @@ impl State {
         }
     }
 
-    fn ipc_refresh_windows(&mut self) {
+    pub fn ipc_refresh_windows(&mut self) {
         let Some(server) = &self.niri.ipc_server else {
             return;
         };

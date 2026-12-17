@@ -454,6 +454,11 @@ pub struct Niri {
     pub preview_state: Option<sauce_compositor_ipc::CompositorState>,
     pub state_path: PathBuf,
 
+    pub scratchpads: crate::layout::hybrid::ScratchpadManager,
+    pub minimized_windows: std::collections::BTreeMap<u64, crate::layout::hybrid::MinimizedWindowEntry>,
+    pub gaming_mode: crate::layout::hybrid::GamingModeTracker,
+    pub dwt_override: Option<bool>,
+
     pub debug_draw_opaque_regions: bool,
     pub debug_draw_damage: bool,
 
@@ -1798,6 +1803,243 @@ impl State {
         self.apply_full_state(next)
     }
 
+    pub fn set_window_sticky(&mut self, id: Option<u64>, sticky: Option<bool>) {
+        let target_id = id.or_else(|| self.niri.layout.focus().map(|w| w.id().get()));
+        let Some(target_id) = target_id else {
+            return;
+        };
+        let mut changed = false;
+        for ws in self.niri.layout.workspaces_mut() {
+            if let Some(mapped) = ws.windows_mut().find(|w| w.id().get() == target_id) {
+                let next = sticky.unwrap_or(!mapped.is_sticky());
+                mapped.set_sticky(next);
+                changed = true;
+                break;
+            }
+        }
+        if changed {
+            self.niri.queue_redraw_all();
+            self.ipc_refresh_windows();
+        }
+    }
+
+    pub fn toggle_window_above_fullscreen(&mut self, id: Option<u64>) {
+        let target_id = id.or_else(|| self.niri.layout.focus().map(|w| w.id().get()));
+        let Some(target_id) = target_id else {
+            return;
+        };
+        let mut changed = false;
+        for ws in self.niri.layout.workspaces_mut() {
+            if let Some(mapped) = ws.windows_mut().find(|w| w.id().get() == target_id) {
+                let next = !mapped.above_fullscreen();
+                mapped.set_above_fullscreen(next);
+                changed = true;
+                break;
+            }
+        }
+        if changed {
+            self.niri.queue_redraw_all();
+            self.ipc_refresh_windows();
+        }
+    }
+
+    pub fn set_workspace_layout(
+        &mut self,
+        mode: sauce_compositor_ipc::WorkspaceLayoutMode,
+        reference: Option<sauce_compositor_config::WorkspaceReference>,
+    ) {
+        let ws_id = if let Some(ref r) = reference {
+            match r {
+                sauce_compositor_config::WorkspaceReference::Id(id) => Some(*id),
+                sauce_compositor_config::WorkspaceReference::Index(idx) => self
+                    .niri
+                    .layout
+                    .workspaces()
+                    .nth(usize::from(idx.saturating_sub(1)))
+                    .map(|(_, _, ws)| ws.id().get()),
+                sauce_compositor_config::WorkspaceReference::Name(name) => self
+                    .niri
+                    .layout
+                    .workspaces()
+                    .find(|(_, _, ws)| ws.name().is_some_and(|n| n.eq_ignore_ascii_case(name)))
+                    .map(|(_, _, ws)| ws.id().get()),
+            }
+        } else {
+            self.niri
+                .layout
+                .active_workspace()
+                .map(|ws| ws.id().get())
+        };
+
+        let Some(ws_id) = ws_id else {
+            return;
+        };
+
+        for ws in self.niri.layout.workspaces_mut() {
+            if ws.id().get() == ws_id {
+                ws.set_layout_mode(mode);
+                if mode == sauce_compositor_ipc::WorkspaceLayoutMode::SplitTree {
+                    let ids: Vec<u64> = ws.windows().map(|w| w.id().get()).collect();
+                    let tree = ws.split_tree_mut();
+                    for wid in ids {
+                        tree.insert(wid, crate::layout::hybrid::SplitAxis::Horizontal);
+                    }
+                }
+                break;
+            }
+        }
+
+        self.niri.queue_redraw_all();
+        self.ipc_emit_event(sauce_compositor_ipc::Event::WorkspaceLayoutChanged {
+            workspace_id: ws_id,
+            layout_mode: mode,
+        });
+        self.ipc_refresh_workspaces();
+    }
+
+    pub fn cycle_workspace_layout(
+        &mut self,
+        reference: Option<sauce_compositor_config::WorkspaceReference>,
+    ) {
+        let current = self
+            .niri
+            .layout
+            .active_workspace()
+            .map(|ws| ws.layout_mode())
+            .unwrap_or_default();
+        self.set_workspace_layout(current.next(), reference);
+    }
+
+    pub fn toggle_scratchpad(&mut self, name: String) {
+        let info = self.niri.scratchpads.toggle(&name);
+        if info.visible && info.window_id.is_none() {
+            if let Some(slot) = self.niri.scratchpads.slots.get(&name) {
+                if let Some(cmd) = &slot.config.command {
+                    let (token, _) = self.niri.activation_state.create_external_token(None);
+                    crate::utils::spawning::spawn(cmd.clone(), Some(token.clone()));
+                }
+            }
+        }
+        self.ipc_emit_event(sauce_compositor_ipc::Event::ScratchpadToggled {
+            name: info.name,
+            visible: info.visible,
+            window_id: info.window_id,
+        });
+        self.niri.queue_redraw_all();
+    }
+
+    pub fn move_window_to_scratchpad(&mut self, id: Option<u64>, name: String) {
+        let target_id = id.or_else(|| self.niri.layout.focus().map(|w| w.id().get()));
+        let Some(target_id) = target_id else {
+            return;
+        };
+        let info = self.niri.scratchpads.bind_window(&name, target_id);
+        self.ipc_emit_event(sauce_compositor_ipc::Event::ScratchpadToggled {
+            name: info.name,
+            visible: info.visible,
+            window_id: info.window_id,
+        });
+        self.niri.queue_redraw_all();
+    }
+
+    pub fn list_scratchpads(&self) -> Vec<sauce_compositor_ipc::ScratchpadInfo> {
+        self.niri.scratchpads.list()
+    }
+
+    pub fn minimize_window(
+        &mut self,
+        id: Option<u64>,
+        target_rect: Option<sauce_compositor_ipc::Rect>,
+    ) {
+        let target_id = id.or_else(|| self.niri.layout.focus().map(|w| w.id().get()));
+        let Some(target_id) = target_id else {
+            return;
+        };
+        let mut found = None;
+        for ws in self.niri.layout.workspaces_mut() {
+            let ws_id = ws.id().get();
+            if let Some(mapped) = ws.windows_mut().find(|w| w.id().get() == target_id) {
+                mapped.set_minimized(true);
+                found = Some((mapped.is_floating(), Some(ws_id)));
+                break;
+            }
+        }
+        if let Some((was_floating, source_workspace_id)) = found {
+            self.niri.minimized_windows.insert(
+                target_id,
+                crate::layout::hybrid::MinimizedWindowEntry {
+                    window_id: target_id,
+                    target_rect,
+                    was_floating,
+                    source_workspace_id,
+                },
+            );
+            let window_ids: Vec<u64> = self.niri.minimized_windows.keys().copied().collect();
+            self.ipc_emit_event(sauce_compositor_ipc::Event::MinimizedWindowsChanged { window_ids });
+            self.ipc_refresh_windows();
+            self.niri.queue_redraw_all();
+        }
+    }
+
+    pub fn unminimize_window(
+        &mut self,
+        id: u64,
+        _origin_rect: Option<sauce_compositor_ipc::Rect>,
+    ) {
+        if self.niri.minimized_windows.remove(&id).is_some() {
+            for ws in self.niri.layout.workspaces_mut() {
+                if let Some(mapped) = ws.windows_mut().find(|w| w.id().get() == id) {
+                    mapped.set_minimized(false);
+                    break;
+                }
+            }
+            let window_ids: Vec<u64> = self.niri.minimized_windows.keys().copied().collect();
+            self.ipc_emit_event(sauce_compositor_ipc::Event::MinimizedWindowsChanged { window_ids });
+            self.ipc_refresh_windows();
+            self.niri.queue_redraw_all();
+        }
+    }
+
+    pub fn set_dwt(&mut self, enabled: bool) {
+        self.niri.dwt_override = Some(enabled);
+        for device in self.niri.devices.iter().cloned() {
+            if device.config_tap_finger_count() > 0 {
+                let _ = device.config_dwt_set_enabled(enabled);
+            }
+        }
+        self.ipc_emit_event(sauce_compositor_ipc::Event::DwtToggled { enabled });
+    }
+
+    pub fn toggle_dwt(&mut self) {
+        let current = self
+            .niri
+            .dwt_override
+            .unwrap_or_else(|| self.niri.config.borrow().input.touchpad.dwt);
+        self.set_dwt(!current);
+    }
+
+    pub fn set_gaming_mode(&mut self, manual: Option<bool>) {
+        self.niri.gaming_mode.manual_override = manual;
+        self.refresh_gaming_mode();
+    }
+
+    pub fn refresh_gaming_mode(&mut self) {
+        let active_fs = self
+            .niri
+            .layout
+            .focus()
+            .filter(|m| m.sizing_mode().is_fullscreen())
+            .map(|m| m.id().get());
+        let cfg = self.niri.config.borrow().gaming_mode.clone();
+        if let Some((active, window_id)) = self.niri.gaming_mode.recompute(&cfg, active_fs) {
+            self.ipc_emit_event(sauce_compositor_ipc::Event::GamingModeChanged {
+                active,
+                window_id,
+            });
+            self.niri.queue_redraw_all();
+        }
+    }
+
     pub fn reload_config(&mut self, config: Result<Config, ()>) {
         let _span = tracy_client::span!("State::reload_config");
 
@@ -1816,6 +2058,9 @@ impl State {
                 return;
             }
         };
+
+        // Sync scratchpad definitions & gaming mode on config reload.
+        self.niri.scratchpads.sync_configs(&config.scratchpads);
 
         // Find & orphan removed named workspaces.
         let mut removed_workspaces: Vec<String> = vec![];
@@ -3037,6 +3282,11 @@ impl Niri {
             committed_state: sauce_compositor_ipc::CompositorState::rescue_defaults(),
             preview_state: None,
             state_path: sauce_compositor_config::default_state_path(),
+
+            scratchpads: crate::layout::hybrid::ScratchpadManager::default(),
+            minimized_windows: std::collections::BTreeMap::new(),
+            gaming_mode: crate::layout::hybrid::GamingModeTracker::default(),
+            dwt_override: None,
 
             debug_draw_opaque_regions: false,
             debug_draw_damage: false,

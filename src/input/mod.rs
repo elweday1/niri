@@ -952,6 +952,42 @@ impl State {
             Action::Emit(topic) => {
                 self.ipc_emit_event(sauce_compositor_ipc::Event::CustomBindTriggered { topic });
             }
+            Action::ToggleWindowSticky(id) => {
+                self.set_window_sticky(id, None);
+            }
+            Action::SetWindowSticky { id, sticky } => {
+                self.set_window_sticky(id, Some(sticky));
+            }
+            Action::ToggleWindowAboveFullscreen(id) => {
+                self.toggle_window_above_fullscreen(id);
+            }
+            Action::ToggleScratchpad(name) => {
+                self.toggle_scratchpad(name);
+            }
+            Action::MoveWindowToScratchpad { id, name } => {
+                self.move_window_to_scratchpad(id, name);
+            }
+            Action::SetWorkspaceLayout { mode, reference } => {
+                self.set_workspace_layout(mode, reference);
+            }
+            Action::CycleWorkspaceLayout(reference) => {
+                self.cycle_workspace_layout(reference);
+            }
+            Action::MinimizeWindow { id, target_rect } => {
+                self.minimize_window(id, target_rect);
+            }
+            Action::UnminimizeWindow { id, origin_rect } => {
+                self.unminimize_window(id, origin_rect);
+            }
+            Action::ToggleDwt => {
+                self.toggle_dwt();
+            }
+            Action::SetDwt(enabled) => {
+                self.set_dwt(enabled);
+            }
+            Action::SetGamingMode(enabled) => {
+                self.set_gaming_mode(enabled);
+            }
             Action::DoScreenTransition(delay_ms) => {
                 self.backend.with_primary_renderer(|renderer| {
                     self.niri.do_screen_transition(renderer, delay_ms);
@@ -4060,6 +4096,13 @@ impl State {
 
         if self.niri.window_mru_ui.is_open() {
             // Don't start swipe gestures while in the compositor UI.
+            return;
+        }
+        if self
+            .niri
+            .gaming_mode
+            .should_suppress_gestures(&self.niri.config.borrow().gaming_mode)
+        {
             return;
         }
 

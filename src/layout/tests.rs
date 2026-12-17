@@ -890,6 +890,8 @@ impl Op {
                         .map(|name| format!("output{name}"))
                         .collect(),
                     layout: layout_config.map(|x| sauce_compositor_config::WorkspaceLayoutPart(*x)),
+                    hidden: false,
+                    layout_mode: Default::default(),
                 });
             }
             Op::UnnameWorkspace { ws_name } => {
