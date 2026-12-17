@@ -6,11 +6,11 @@ use std::time::Duration;
 use calloop::timer::{TimeoutAction, Timer};
 use calloop::RegistrationToken;
 use input::event::gesture::GestureEventCoordinates as _;
-use niri_config::{
+use sauce_compositor_config::{
     Action, Bind, Binds, BoundAction, Config, Key, ModKey, Modifiers, MruDirection, SwitchBinds,
     Trigger,
 };
-use niri_ipc::LayoutSwitchTarget;
+use sauce_compositor_ipc::LayoutSwitchTarget;
 use smithay::backend::input::{
     AbsolutePositionEvent, Axis, AxisSource, ButtonState, Device, DeviceCapability, Event,
     GestureBeginEvent, GestureEndEvent, GesturePinchUpdateEvent as _, GestureSwipeUpdateEvent as _,
@@ -58,7 +58,6 @@ use crate::layout::scrolling::ScrollDirection;
 use crate::layout::{ActivateWindow, LayoutElement as _};
 use crate::niri::{CastTarget, Niri, PointerVisibility, State};
 use crate::ui::mru::{WindowMru, WindowMruUi};
-use crate::ui::screenshot_ui::ScreenshotUi;
 use crate::utils::spawning::{spawn, spawn_sh};
 use crate::utils::{center, get_monotonic_time, CastSessionId, ResizeEdge};
 use crate::window::mapped::MappedId;
@@ -201,12 +200,6 @@ impl State {
             self.niri.reset_pointer_inactivity_timer();
         }
 
-        let hide_hotkey_overlay =
-            self.niri.hotkey_overlay.is_open() && should_hide_hotkey_overlay(&event);
-
-        let hide_exit_confirm_dialog =
-            self.niri.exit_confirm_dialog.is_open() && should_hide_exit_confirm_dialog(&event);
-
         let mut consumed_by_a11y = false;
         use InputEvent::*;
         match event {
@@ -238,20 +231,7 @@ impl State {
             Special(_) => (),
         }
 
-        // Don't hide overlays if consumed by a11y, so that you can use the screen reader
-        // navigation keys.
-        if consumed_by_a11y {
-            return;
-        }
-
-        // Do this last so that screenshot still gets it.
-        if hide_hotkey_overlay && self.niri.hotkey_overlay.hide() {
-            self.niri.queue_redraw_all();
-        }
-
-        if hide_exit_confirm_dialog && self.niri.exit_confirm_dialog.hide() {
-            self.niri.queue_redraw_all();
-        }
+        let _ = consumed_by_a11y;
     }
 
     pub fn process_libinput_event(&mut self, event: &mut InputEvent<LibinputInputBackend>) {
@@ -660,17 +640,6 @@ impl State {
                     return ShouldInterceptResult::InterceptOnly;
                 }
 
-                if this.niri.exit_confirm_dialog.is_open() && pressed {
-                    if modified == Some(Keysym::Return) {
-                        info!("quitting after confirming exit dialog");
-                        this.niri.stop_signal.stop();
-                    }
-
-                    // Don't send this press to any clients.
-                    this.niri.suppressed_keys.insert(key_code);
-                    return ShouldInterceptResult::InterceptOnly;
-                }
-
                 // Check if all modifiers were released while the MRU UI was open. If so, close the
                 // UI (which will also transfer the focus to the current MRU UI selection).
                 if this.niri.window_mru_ui.is_open() && !pressed && modifiers.is_empty() {
@@ -698,21 +667,16 @@ impl State {
                     }
                 }
 
-                if modified == Some(Keysym::space) {
-                    this.niri.screenshot_ui.set_space_down(pressed);
-                }
-
                 if pressed {
                     this.niri.cancel_interrupted_release_binds();
                 }
 
                 let is_locked = this.niri.is_locked();
-                let is_in_screenshot = this.niri.screenshot_ui.is_open();
+                let is_in_screenshot = false;
                 let res = {
                     let config = this.niri.config.borrow();
                     let bindings = make_binds_iter(
                         &config,
-                        &this.niri.screenshot_ui,
                         &mut this.niri.window_mru_ui,
                         #[cfg(feature = "dbus")]
                         &this.niri.global_shortcuts_portal_binds,
@@ -849,9 +813,7 @@ impl State {
         if self.niri.is_locked() && !allowed_when_locked {
             return;
         }
-        if self.niri.screenshot_ui.is_open() && !allowed_during_screenshot {
-            return;
-        }
+        let _ = allowed_during_screenshot;
 
         // Check to see if we are under a cooldown.
         // We apply the cooldown to the press action for press-only and press/release.
@@ -927,8 +889,8 @@ impl State {
 
         match action {
             Action::Quit(skip_confirmation) => {
-                if !skip_confirmation && self.niri.exit_confirm_dialog.show() {
-                    self.niri.queue_redraw_all();
+                if !skip_confirmation {
+                    self.ipc_emit_event(sauce_compositor_ipc::Event::ExitRequested);
                     return;
                 }
 
@@ -1008,24 +970,9 @@ impl State {
                     });
                 }
             }
-            Action::ConfirmScreenshot { write_to_disk } => {
-                self.confirm_screenshot(write_to_disk);
-            }
-            Action::CancelScreenshot => {
-                if !self.niri.screenshot_ui.is_open() {
-                    return;
-                }
-
-                self.niri.screenshot_ui.close();
-                self.niri
-                    .cursor_manager
-                    .set_cursor_image(CursorImageStatus::default_named());
-                self.niri.queue_redraw_all();
-            }
-            Action::ScreenshotTogglePointer => {
-                self.niri.screenshot_ui.toggle_pointer();
-                self.niri.queue_redraw_all();
-            }
+            Action::ConfirmScreenshot { .. }
+            | Action::CancelScreenshot
+            | Action::ScreenshotTogglePointer => {}
             Action::Screenshot(show_cursor, path) => {
                 self.open_screenshot_ui(show_cursor, path);
                 self.niri.cancel_mru();
@@ -1267,23 +1214,15 @@ impl State {
                 });
             }
             Action::MoveColumnLeft => {
-                if self.niri.screenshot_ui.is_open() {
-                    self.niri.screenshot_ui.move_left();
-                } else {
-                    self.niri.layout.move_left();
-                    self.maybe_warp_cursor_to_focus();
-                }
+                self.niri.layout.move_left();
+                self.maybe_warp_cursor_to_focus();
 
                 // FIXME: granular
                 self.niri.queue_redraw_all();
             }
             Action::MoveColumnRight => {
-                if self.niri.screenshot_ui.is_open() {
-                    self.niri.screenshot_ui.move_right();
-                } else {
-                    self.niri.layout.move_right();
-                    self.maybe_warp_cursor_to_focus();
-                }
+                self.niri.layout.move_right();
+                self.maybe_warp_cursor_to_focus();
 
                 // FIXME: granular
                 self.niri.queue_redraw_all();
@@ -1301,9 +1240,7 @@ impl State {
                 self.niri.queue_redraw_all();
             }
             Action::MoveColumnLeftOrToMonitorLeft => {
-                if self.niri.screenshot_ui.is_open() {
-                    self.niri.screenshot_ui.move_left();
-                } else if let Some(output) = self.niri.output_left() {
+                if let Some(output) = self.niri.output_left() {
                     if self.niri.layout.move_column_left_or_to_output(&output)
                         && !self.maybe_warp_cursor_to_focus_centered()
                     {
@@ -1320,9 +1257,7 @@ impl State {
                 self.niri.queue_redraw_all();
             }
             Action::MoveColumnRightOrToMonitorRight => {
-                if self.niri.screenshot_ui.is_open() {
-                    self.niri.screenshot_ui.move_right();
-                } else if let Some(output) = self.niri.output_right() {
+                if let Some(output) = self.niri.output_right() {
                     if self.niri.layout.move_column_right_or_to_output(&output)
                         && !self.maybe_warp_cursor_to_focus_centered()
                     {
@@ -1339,44 +1274,28 @@ impl State {
                 self.niri.queue_redraw_all();
             }
             Action::MoveWindowDown => {
-                if self.niri.screenshot_ui.is_open() {
-                    self.niri.screenshot_ui.move_down();
-                } else {
-                    self.niri.layout.move_down();
-                    self.maybe_warp_cursor_to_focus();
-                }
+                self.niri.layout.move_down();
+                self.maybe_warp_cursor_to_focus();
 
                 // FIXME: granular
                 self.niri.queue_redraw_all();
             }
             Action::MoveWindowUp => {
-                if self.niri.screenshot_ui.is_open() {
-                    self.niri.screenshot_ui.move_up();
-                } else {
-                    self.niri.layout.move_up();
-                    self.maybe_warp_cursor_to_focus();
-                }
+                self.niri.layout.move_up();
+                self.maybe_warp_cursor_to_focus();
 
                 // FIXME: granular
                 self.niri.queue_redraw_all();
             }
             Action::MoveWindowDownOrToWorkspaceDown => {
-                if self.niri.screenshot_ui.is_open() {
-                    self.niri.screenshot_ui.move_down();
-                } else {
-                    self.niri.layout.move_down_or_to_workspace_down();
-                    self.maybe_warp_cursor_to_focus();
-                }
+                self.niri.layout.move_down_or_to_workspace_down();
+                self.maybe_warp_cursor_to_focus();
                 // FIXME: granular
                 self.niri.queue_redraw_all();
             }
             Action::MoveWindowUpOrToWorkspaceUp => {
-                if self.niri.screenshot_ui.is_open() {
-                    self.niri.screenshot_ui.move_up();
-                } else {
-                    self.niri.layout.move_up_or_to_workspace_up();
-                    self.maybe_warp_cursor_to_focus();
-                }
+                self.niri.layout.move_up_or_to_workspace_up();
+                self.maybe_warp_cursor_to_focus();
                 // FIXME: granular
                 self.niri.queue_redraw_all();
             }
@@ -2093,12 +2012,7 @@ impl State {
                 }
             }
             Action::MoveWindowToMonitorLeft => {
-                if let Some(current_output) = self.niri.screenshot_ui.selection_output() {
-                    if let Some(target_output) = self.niri.output_left_of(current_output) {
-                        self.move_cursor_to_output(&target_output);
-                        self.niri.screenshot_ui.move_to_output(target_output);
-                    }
-                } else if let Some(output) = self.niri.output_left() {
+                if let Some(output) = self.niri.output_left() {
                     self.niri
                         .layout
                         .move_to_output(None, &output, None, ActivateWindow::Smart);
@@ -2109,12 +2023,7 @@ impl State {
                 }
             }
             Action::MoveWindowToMonitorRight => {
-                if let Some(current_output) = self.niri.screenshot_ui.selection_output() {
-                    if let Some(target_output) = self.niri.output_right_of(current_output) {
-                        self.move_cursor_to_output(&target_output);
-                        self.niri.screenshot_ui.move_to_output(target_output);
-                    }
-                } else if let Some(output) = self.niri.output_right() {
+                if let Some(output) = self.niri.output_right() {
                     self.niri
                         .layout
                         .move_to_output(None, &output, None, ActivateWindow::Smart);
@@ -2125,12 +2034,7 @@ impl State {
                 }
             }
             Action::MoveWindowToMonitorDown => {
-                if let Some(current_output) = self.niri.screenshot_ui.selection_output() {
-                    if let Some(target_output) = self.niri.output_down_of(current_output) {
-                        self.move_cursor_to_output(&target_output);
-                        self.niri.screenshot_ui.move_to_output(target_output);
-                    }
-                } else if let Some(output) = self.niri.output_down() {
+                if let Some(output) = self.niri.output_down() {
                     self.niri
                         .layout
                         .move_to_output(None, &output, None, ActivateWindow::Smart);
@@ -2141,12 +2045,7 @@ impl State {
                 }
             }
             Action::MoveWindowToMonitorUp => {
-                if let Some(current_output) = self.niri.screenshot_ui.selection_output() {
-                    if let Some(target_output) = self.niri.output_up_of(current_output) {
-                        self.move_cursor_to_output(&target_output);
-                        self.niri.screenshot_ui.move_to_output(target_output);
-                    }
-                } else if let Some(output) = self.niri.output_up() {
+                if let Some(output) = self.niri.output_up() {
                     self.niri
                         .layout
                         .move_to_output(None, &output, None, ActivateWindow::Smart);
@@ -2157,12 +2056,7 @@ impl State {
                 }
             }
             Action::MoveWindowToMonitorPrevious => {
-                if let Some(current_output) = self.niri.screenshot_ui.selection_output() {
-                    if let Some(target_output) = self.niri.output_previous_of(current_output) {
-                        self.move_cursor_to_output(&target_output);
-                        self.niri.screenshot_ui.move_to_output(target_output);
-                    }
-                } else if let Some(output) = self.niri.output_previous() {
+                if let Some(output) = self.niri.output_previous() {
                     self.niri
                         .layout
                         .move_to_output(None, &output, None, ActivateWindow::Smart);
@@ -2173,12 +2067,7 @@ impl State {
                 }
             }
             Action::MoveWindowToMonitorNext => {
-                if let Some(current_output) = self.niri.screenshot_ui.selection_output() {
-                    if let Some(target_output) = self.niri.output_next_of(current_output) {
-                        self.move_cursor_to_output(&target_output);
-                        self.niri.screenshot_ui.move_to_output(target_output);
-                    }
-                } else if let Some(output) = self.niri.output_next() {
+                if let Some(output) = self.niri.output_next() {
                     self.niri
                         .layout
                         .move_to_output(None, &output, None, ActivateWindow::Smart);
@@ -2190,17 +2079,12 @@ impl State {
             }
             Action::MoveWindowToMonitor(output) => {
                 if let Some(output) = self.niri.output_by_name_match(&output).cloned() {
-                    if self.niri.screenshot_ui.is_open() {
+                    self.niri
+                        .layout
+                        .move_to_output(None, &output, None, ActivateWindow::Smart);
+                    self.niri.layout.focus_output(&output);
+                    if !self.maybe_warp_cursor_to_focus_centered() {
                         self.move_cursor_to_output(&output);
-                        self.niri.screenshot_ui.move_to_output(output);
-                    } else {
-                        self.niri
-                            .layout
-                            .move_to_output(None, &output, None, ActivateWindow::Smart);
-                        self.niri.layout.focus_output(&output);
-                        if !self.maybe_warp_cursor_to_focus_centered() {
-                            self.move_cursor_to_output(&output);
-                        }
                     }
                 }
             }
@@ -2232,12 +2116,7 @@ impl State {
                 }
             }
             Action::MoveColumnToMonitorLeft => {
-                if let Some(current_output) = self.niri.screenshot_ui.selection_output() {
-                    if let Some(target_output) = self.niri.output_left_of(current_output) {
-                        self.move_cursor_to_output(&target_output);
-                        self.niri.screenshot_ui.move_to_output(target_output);
-                    }
-                } else if let Some(output) = self.niri.output_left() {
+                if let Some(output) = self.niri.output_left() {
                     self.niri.layout.move_column_to_output(&output, None, true);
                     self.niri.layout.focus_output(&output);
                     if !self.maybe_warp_cursor_to_focus_centered() {
@@ -2246,12 +2125,7 @@ impl State {
                 }
             }
             Action::MoveColumnToMonitorRight => {
-                if let Some(current_output) = self.niri.screenshot_ui.selection_output() {
-                    if let Some(target_output) = self.niri.output_right_of(current_output) {
-                        self.move_cursor_to_output(&target_output);
-                        self.niri.screenshot_ui.move_to_output(target_output);
-                    }
-                } else if let Some(output) = self.niri.output_right() {
+                if let Some(output) = self.niri.output_right() {
                     self.niri.layout.move_column_to_output(&output, None, true);
                     self.niri.layout.focus_output(&output);
                     if !self.maybe_warp_cursor_to_focus_centered() {
@@ -2260,12 +2134,7 @@ impl State {
                 }
             }
             Action::MoveColumnToMonitorDown => {
-                if let Some(current_output) = self.niri.screenshot_ui.selection_output() {
-                    if let Some(target_output) = self.niri.output_down_of(current_output) {
-                        self.move_cursor_to_output(&target_output);
-                        self.niri.screenshot_ui.move_to_output(target_output);
-                    }
-                } else if let Some(output) = self.niri.output_down() {
+                if let Some(output) = self.niri.output_down() {
                     self.niri.layout.move_column_to_output(&output, None, true);
                     self.niri.layout.focus_output(&output);
                     if !self.maybe_warp_cursor_to_focus_centered() {
@@ -2274,12 +2143,7 @@ impl State {
                 }
             }
             Action::MoveColumnToMonitorUp => {
-                if let Some(current_output) = self.niri.screenshot_ui.selection_output() {
-                    if let Some(target_output) = self.niri.output_up_of(current_output) {
-                        self.move_cursor_to_output(&target_output);
-                        self.niri.screenshot_ui.move_to_output(target_output);
-                    }
-                } else if let Some(output) = self.niri.output_up() {
+                if let Some(output) = self.niri.output_up() {
                     self.niri.layout.move_column_to_output(&output, None, true);
                     self.niri.layout.focus_output(&output);
                     if !self.maybe_warp_cursor_to_focus_centered() {
@@ -2288,12 +2152,7 @@ impl State {
                 }
             }
             Action::MoveColumnToMonitorPrevious => {
-                if let Some(current_output) = self.niri.screenshot_ui.selection_output() {
-                    if let Some(target_output) = self.niri.output_previous_of(current_output) {
-                        self.move_cursor_to_output(&target_output);
-                        self.niri.screenshot_ui.move_to_output(target_output);
-                    }
-                } else if let Some(output) = self.niri.output_previous() {
+                if let Some(output) = self.niri.output_previous() {
                     self.niri.layout.move_column_to_output(&output, None, true);
                     self.niri.layout.focus_output(&output);
                     if !self.maybe_warp_cursor_to_focus_centered() {
@@ -2302,12 +2161,7 @@ impl State {
                 }
             }
             Action::MoveColumnToMonitorNext => {
-                if let Some(current_output) = self.niri.screenshot_ui.selection_output() {
-                    if let Some(target_output) = self.niri.output_next_of(current_output) {
-                        self.move_cursor_to_output(&target_output);
-                        self.niri.screenshot_ui.move_to_output(target_output);
-                    }
-                } else if let Some(output) = self.niri.output_next() {
+                if let Some(output) = self.niri.output_next() {
                     self.niri.layout.move_column_to_output(&output, None, true);
                     self.niri.layout.focus_output(&output);
                     if !self.maybe_warp_cursor_to_focus_centered() {
@@ -2317,37 +2171,18 @@ impl State {
             }
             Action::MoveColumnToMonitor(output) => {
                 if let Some(output) = self.niri.output_by_name_match(&output).cloned() {
-                    if self.niri.screenshot_ui.is_open() {
+                    self.niri.layout.move_column_to_output(&output, None, true);
+                    self.niri.layout.focus_output(&output);
+                    if !self.maybe_warp_cursor_to_focus_centered() {
                         self.move_cursor_to_output(&output);
-                        self.niri.screenshot_ui.move_to_output(output);
-                    } else {
-                        self.niri.layout.move_column_to_output(&output, None, true);
-                        self.niri.layout.focus_output(&output);
-                        if !self.maybe_warp_cursor_to_focus_centered() {
-                            self.move_cursor_to_output(&output);
-                        }
                     }
                 }
             }
             Action::SetColumnWidth(change) => {
-                if self.niri.screenshot_ui.is_open() {
-                    self.niri.screenshot_ui.set_width(change);
-
-                    // FIXME: granular
-                    self.niri.queue_redraw_all();
-                } else {
-                    self.niri.layout.set_column_width(change);
-                }
+                self.niri.layout.set_column_width(change);
             }
             Action::SetWindowWidth(change) => {
-                if self.niri.screenshot_ui.is_open() {
-                    self.niri.screenshot_ui.set_width(change);
-
-                    // FIXME: granular
-                    self.niri.queue_redraw_all();
-                } else {
-                    self.niri.layout.set_window_width(None, change);
-                }
+                self.niri.layout.set_window_width(None, change);
             }
             Action::SetWindowWidthById { id, change } => {
                 let id = MappedId::specific(id);
@@ -2356,14 +2191,7 @@ impl State {
                 }
             }
             Action::SetWindowHeight(change) => {
-                if self.niri.screenshot_ui.is_open() {
-                    self.niri.screenshot_ui.set_height(change);
-
-                    // FIXME: granular
-                    self.niri.queue_redraw_all();
-                } else {
-                    self.niri.layout.set_window_height(None, change);
-                }
+                self.niri.layout.set_window_height(None, change);
             }
             Action::SetWindowHeightById { id, change } => {
                 let id = MappedId::specific(id);
@@ -2384,12 +2212,7 @@ impl State {
                 self.niri.layout.expand_column_to_available_width();
             }
             Action::ShowHotkeyOverlay => {
-                if self.niri.hotkey_overlay.show() {
-                    self.niri.queue_redraw_all();
-
-                    #[cfg(feature = "dbus")]
-                    self.niri.a11y_announce_hotkey_overlay();
-                }
+                self.ipc_emit_event(sauce_compositor_ipc::Event::HotkeyOverlayRequested);
             }
             Action::MoveWorkspaceToMonitorLeft => {
                 if let Some(output) = self.niri.output_left() {
@@ -2914,15 +2737,6 @@ impl State {
             }
         }
 
-        if let Some(output) = self.niri.screenshot_ui.selection_output() {
-            let geom = self.niri.global_space.output_geometry(output).unwrap();
-            let point = (new_pos - geom.loc.to_f64())
-                .to_physical(output.current_scale().fractional_scale())
-                .to_i32_round::<i32>();
-
-            self.niri.screenshot_ui.pointer_motion(point, None);
-        }
-
         if let Some(mru_output) = self.niri.window_mru_ui.output() {
             if let Some((output, pos_within_output)) = self.niri.output_under(new_pos) {
                 if mru_output == output {
@@ -3049,15 +2863,6 @@ impl State {
 
         let pointer = self.niri.seat.get_pointer().unwrap();
 
-        if let Some(output) = self.niri.screenshot_ui.selection_output() {
-            let geom = self.niri.global_space.output_geometry(output).unwrap();
-            let point = (pos - geom.loc.to_f64())
-                .to_physical(output.current_scale().fractional_scale())
-                .to_i32_round::<i32>();
-
-            self.niri.screenshot_ui.pointer_motion(point, None);
-        }
-
         if let Some(mru_output) = self.niri.window_mru_ui.output() {
             if let Some((output, pos_within_output)) = self.niri.output_under(pos) {
                 if mru_output == output {
@@ -3136,7 +2941,6 @@ impl State {
         let config = self.niri.config.borrow();
         let bindings = make_binds_iter(
             &config,
-            &self.niri.screenshot_ui,
             &mut self.niri.window_mru_ui,
             #[cfg(feature = "dbus")]
             &self.niri.global_shortcuts_portal_binds,
@@ -3203,8 +3007,6 @@ impl State {
 
             if is_mru_open || self.niri.mods_with_mouse_binds.contains(&modifiers) {
                 if let Some(bind) = match button {
-                    // Screenshot UI takes precedence over binds.
-                    Some(MouseButton::Left) if self.niri.screenshot_ui.is_open() => None,
                     Some(MouseButton::Left) => Some(Trigger::MouseLeft),
                     Some(MouseButton::Right) => Some(Trigger::MouseRight),
                     Some(MouseButton::Middle) => Some(Trigger::MouseMiddle),
@@ -3218,7 +3020,7 @@ impl State {
                     if should_record_release_bind(
                         &bind,
                         self.niri.is_locked(),
-                        self.niri.screenshot_ui.is_open(),
+                        false,
                         &self.niri.bind_cooldown_timers,
                     ) {
                         self.niri
@@ -3270,7 +3072,6 @@ impl State {
                 && !pointer.is_grabbed()
                 && mod_down
                 && !self.niri.is_locked()
-                && !self.niri.screenshot_ui.is_open()
             {
                 let output_ws = if is_overview_open {
                     self.niri.workspace_under_cursor(true)
@@ -3445,40 +3246,6 @@ impl State {
         if ButtonState::Pressed == button_state {
             let layer_under = self.niri.pointer_contents.layer.clone();
             self.niri.focus_layer_surface_if_on_demand(layer_under);
-        }
-
-        if button == Some(MouseButton::Left) && self.niri.screenshot_ui.is_open() {
-            if button_state == ButtonState::Pressed {
-                let pos = pointer.current_location();
-
-                // If we'll be moving the existing selection, use the selection output.
-                let output = if mod_down {
-                    self.niri.screenshot_ui.selection_output()
-                } else {
-                    self.niri.output_under(pos).map(|(out, _)| out)
-                };
-
-                if let Some(output) = output.cloned() {
-                    let geom = self.niri.global_space.output_geometry(&output).unwrap();
-                    let point = (pos - geom.loc.to_f64())
-                        .to_physical(output.current_scale().fractional_scale())
-                        .to_i32_round();
-
-                    if self
-                        .niri
-                        .screenshot_ui
-                        .pointer_down(output, point, None, mod_down)
-                    {
-                        self.niri.queue_redraw_all();
-                    }
-                }
-            } else if let Some(capture) = self.niri.screenshot_ui.pointer_up(None) {
-                if capture {
-                    self.confirm_screenshot(true);
-                } else {
-                    self.niri.queue_redraw_all();
-                }
-            }
         }
 
         pointer.button(
@@ -3936,15 +3703,6 @@ impl State {
             return;
         };
 
-        if let Some(output) = self.niri.screenshot_ui.selection_output() {
-            let geom = self.niri.global_space.output_geometry(output).unwrap();
-            let point = (pos - geom.loc.to_f64())
-                .to_physical(output.current_scale().fractional_scale())
-                .to_i32_round::<i32>();
-
-            self.niri.screenshot_ui.pointer_motion(point, None);
-        }
-
         if let Some(mru_output) = self.niri.window_mru_ui.output() {
             if let Some((output, pos_within_output)) = self.niri.output_under(pos) {
                 if mru_output == output {
@@ -4028,29 +3786,7 @@ impl State {
                     let modifiers = modifiers_from_state(mods);
                     let mod_down = modifiers.contains(mod_key.to_modifiers());
 
-                    if self.niri.screenshot_ui.is_open() {
-                        // If we'll be moving the existing selection, use the selection output.
-                        let output = if mod_down {
-                            self.niri.screenshot_ui.selection_output()
-                        } else {
-                            under.output.as_ref()
-                        };
-
-                        if let Some(output) = output.cloned() {
-                            let geom = self.niri.global_space.output_geometry(&output).unwrap();
-                            let point = (pos - geom.loc.to_f64())
-                                .to_physical(output.current_scale().fractional_scale())
-                                .to_i32_round();
-
-                            if self
-                                .niri
-                                .screenshot_ui
-                                .pointer_down(output, point, None, mod_down)
-                            {
-                                self.niri.queue_redraw_all();
-                            }
-                        }
-                    } else if let Some(mru_output) = self.niri.window_mru_ui.output() {
+                    if let Some(mru_output) = self.niri.window_mru_ui.output() {
                         if let Some((output, pos_within_output)) = self.niri.output_under(pos) {
                             if mru_output == output {
                                 let id = self.niri.window_mru_ui.pointer_motion(pos_within_output);
@@ -4134,14 +3870,6 @@ impl State {
                 tool.down(self, &tablet::tool::DownEvent { serial, time });
             }
             TabletToolTipState::Up => {
-                if let Some(capture) = self.niri.screenshot_ui.pointer_up(None) {
-                    if capture {
-                        self.confirm_screenshot(true);
-                    } else {
-                        self.niri.queue_redraw_all();
-                    }
-                }
-
                 tool.up(self, &tablet::tool::UpEvent { serial, time });
 
                 self.update_tablet_tool::<I>(&event, false);
@@ -4275,7 +4003,7 @@ impl State {
                             if should_record_release_bind(
                                 &bind,
                                 self.niri.is_locked(),
-                                self.niri.screenshot_ui.is_open(),
+                                false,
                                 &self.niri.bind_cooldown_timers,
                             ) {
                                 self.niri
@@ -4310,7 +4038,7 @@ impl State {
     fn on_gesture_swipe_begin<I: InputBackend>(&mut self, event: I::GestureSwipeBeginEvent) {
         self.niri.cancel_interrupted_release_binds();
 
-        if self.niri.window_mru_ui.is_open() || self.niri.screenshot_ui.is_open() {
+        if self.niri.window_mru_ui.is_open() {
             // Don't start swipe gestures while in the compositor UI.
             return;
         }
@@ -4670,29 +4398,7 @@ impl State {
         let mods = modifiers_from_state(mods);
         let mod_down = mods.contains(mod_key.to_modifiers());
 
-        if self.niri.screenshot_ui.is_open() {
-            // If we'll be moving the existing selection, use the selection output.
-            let output = if mod_down {
-                self.niri.screenshot_ui.selection_output()
-            } else {
-                under.output.as_ref()
-            };
-
-            if let Some(output) = output.cloned() {
-                let geom = self.niri.global_space.output_geometry(&output).unwrap();
-                let point = (pos - geom.loc.to_f64())
-                    .to_physical(output.current_scale().fractional_scale())
-                    .to_i32_round();
-
-                if self
-                    .niri
-                    .screenshot_ui
-                    .pointer_down(output, point, Some(slot), mod_down)
-                {
-                    self.niri.queue_redraw_all();
-                }
-            }
-        } else if let Some(mru_output) = self.niri.window_mru_ui.output() {
+        if let Some(mru_output) = self.niri.window_mru_ui.output() {
             if let Some((output, pos_within_output)) = self.niri.output_under(pos) {
                 if mru_output == output {
                     let id = self.niri.window_mru_ui.pointer_motion(pos_within_output);
@@ -4786,14 +4492,6 @@ impl State {
         };
         let slot = evt.slot();
 
-        if let Some(capture) = self.niri.screenshot_ui.pointer_up(Some(slot)) {
-            if capture {
-                self.confirm_screenshot(true);
-            } else {
-                self.niri.queue_redraw_all();
-            }
-        }
-
         let serial = SERIAL_COUNTER.next_serial();
         handle.up(
             self,
@@ -4812,16 +4510,6 @@ impl State {
             return;
         };
         let slot = evt.slot();
-
-        if let Some(output) = self.niri.screenshot_ui.selection_output().cloned() {
-            let geom = self.niri.global_space.output_geometry(&output).unwrap();
-            let point = (pos - geom.loc.to_f64())
-                .to_physical(output.current_scale().fractional_scale())
-                .to_i32_round::<i32>();
-
-            self.niri.screenshot_ui.pointer_motion(point, Some(slot));
-            self.niri.queue_redraw(&output);
-        }
 
         let under = self.niri.contents_under(pos);
         handle.motion(
@@ -5310,36 +4998,6 @@ fn should_activate_monitors<I: InputBackend>(event: &InputEvent<I>) -> bool {
     }
 }
 
-fn should_hide_hotkey_overlay<I: InputBackend>(event: &InputEvent<I>) -> bool {
-    match event {
-        InputEvent::Keyboard { event } if event.state() == KeyState::Pressed => true,
-        InputEvent::PointerButton { event } if event.state() == ButtonState::Pressed => true,
-        InputEvent::PointerAxis { .. }
-        | InputEvent::GestureSwipeBegin { .. }
-        | InputEvent::GesturePinchBegin { .. }
-        | InputEvent::TouchDown { .. }
-        | InputEvent::TouchMotion { .. }
-        | InputEvent::TabletToolTip { .. }
-        | InputEvent::TabletToolButton { .. } => true,
-        _ => false,
-    }
-}
-
-fn should_hide_exit_confirm_dialog<I: InputBackend>(event: &InputEvent<I>) -> bool {
-    match event {
-        InputEvent::Keyboard { event } if event.state() == KeyState::Pressed => true,
-        InputEvent::PointerButton { event } if event.state() == ButtonState::Pressed => true,
-        InputEvent::PointerAxis { .. }
-        | InputEvent::GestureSwipeBegin { .. }
-        | InputEvent::GesturePinchBegin { .. }
-        | InputEvent::TouchDown { .. }
-        | InputEvent::TouchMotion { .. }
-        | InputEvent::TabletToolTip { .. }
-        | InputEvent::TabletToolButton { .. } => true,
-        _ => false,
-    }
-}
-
 fn should_notify_activity<I: InputBackend>(event: &InputEvent<I>) -> bool {
     !matches!(
         event,
@@ -5469,7 +5127,7 @@ fn bind_allowed_during_screenshot(bind: &Bind, pressed: bool) -> bool {
 }
 
 pub fn apply_libinput_settings(
-    config: &niri_config::Input,
+    config: &sauce_compositor_config::Input,
     device: &mut input::Device,
     touchpad_disabled_by_toggle: bool,
 ) {
@@ -5514,7 +5172,7 @@ pub fn apply_libinput_settings(
         if let Some(method) = c.scroll_method {
             let _ = device.config_scroll_set_method(method.into());
 
-            if method == niri_config::ScrollMethod::OnButtonDown {
+            if method == sauce_compositor_config::ScrollMethod::OnButtonDown {
                 if let Some(button) = c.scroll_button {
                     let _ = device.config_scroll_set_button(button);
                 }
@@ -5592,7 +5250,7 @@ pub fn apply_libinput_settings(
         if let Some(method) = c.scroll_method {
             let _ = device.config_scroll_set_method(method.into());
 
-            if method == niri_config::ScrollMethod::OnButtonDown {
+            if method == sauce_compositor_config::ScrollMethod::OnButtonDown {
                 if let Some(button) = c.scroll_button {
                     let _ = device.config_scroll_set_button(button);
                 }
@@ -5639,7 +5297,7 @@ pub fn apply_libinput_settings(
         if let Some(method) = c.scroll_method {
             let _ = device.config_scroll_set_method(method.into());
 
-            if method == niri_config::ScrollMethod::OnButtonDown {
+            if method == sauce_compositor_config::ScrollMethod::OnButtonDown {
                 if let Some(button) = c.scroll_button {
                     let _ = device.config_scroll_set_button(button);
                 }
@@ -5686,7 +5344,7 @@ pub fn apply_libinput_settings(
         if let Some(method) = c.scroll_method {
             let _ = device.config_scroll_set_method(method.into());
 
-            if method == niri_config::ScrollMethod::OnButtonDown {
+            if method == sauce_compositor_config::ScrollMethod::OnButtonDown {
                 if let Some(button) = c.scroll_button {
                     let _ = device.config_scroll_set_button(button);
                 }
@@ -5896,7 +5554,6 @@ fn hardcoded_overview_binds<'a>() -> impl Iterator<Item = &'a Bind> + Clone {
 /// Includes dynamically populated bindings like the MRU UI.
 fn make_binds_iter<'a>(
     config: &'a Config,
-    screenshot_ui: &'a ScreenshotUi,
     mru: &'a mut WindowMruUi,
     #[cfg(feature = "dbus")] global_shortcuts: &'a GlobalShortcutsPortalBinds,
     overview_focused: bool,
@@ -5915,17 +5572,13 @@ fn make_binds_iter<'a>(
     let mru_open_binds = mru.is_open().then(|| mru.opened_bindings(mods));
     let mru_open_binds = mru_open_binds.into_iter().flatten();
 
-    // Screenshot UI binds already disable themselves when it's closed.
-    let screenshot_binds = screenshot_ui.binds();
-
     let overview_binds = overview_focused
         .then(hardcoded_overview_binds)
         .into_iter()
         .flatten();
 
-    // The precedence is screenshot UI, then general, then MRU binds.
-    let all_binds = screenshot_binds
-        .chain(general_binds)
+    // The precedence is general, then MRU binds.
+    let all_binds = general_binds
         .chain(mru_binds)
         .chain(mru_open_binds)
         .chain(overview_binds);

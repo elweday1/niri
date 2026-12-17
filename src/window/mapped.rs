@@ -2,7 +2,7 @@ use std::cell::{Cell, Ref, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
-use niri_config::{Color, Config, CornerRadius, GradientInterpolation, WindowRule};
+use sauce_compositor_config::{Color, Config, CornerRadius, GradientInterpolation, WindowRule};
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::element::surface::WaylandSurfaceRenderElement;
 use smithay::backend::renderer::element::utils::RescaleRenderElement;
@@ -120,7 +120,7 @@ pub struct Mapped {
     block_out_buffer: RefCell<SolidColorBuffer>,
 
     /// The blur config, passed for background effect rendering.
-    blur_config: niri_config::Blur,
+    blur_config: sauce_compositor_config::Blur,
 
     /// Whether the next configure should be animated, if the configured state changed.
     animate_next_configure: bool,
@@ -211,8 +211,8 @@ pub struct Mapped {
     clock: Clock,
 
     /// Config for XDG popup open/close animations.
-    popup_open_anim: niri_config::Animation,
-    popup_close_anim: niri_config::Animation,
+    popup_open_anim: sauce_compositor_config::Animation,
+    popup_close_anim: sauce_compositor_config::Animation,
 
     /// Per-popup open animations + cached snapshot for close animations.
     popup_open_anims: RefCell<HashMap<ObjectId, PopupAnimEntry>>,
@@ -667,11 +667,11 @@ impl LayoutElement for Mapped {
         &self.window
     }
 
-    fn update_config(&mut self, blur_config: niri_config::Blur) {
+    fn update_config(&mut self, blur_config: sauce_compositor_config::Blur) {
         self.blur_config = blur_config;
     }
 
-    fn update_animations(&mut self, animations: &niri_config::Animations) {
+    fn update_animations(&mut self, animations: &sauce_compositor_config::Animations) {
         self.popup_open_anim = animations.popup_open.anim;
         self.popup_open_anim.off |= animations.off;
         self.popup_close_anim = animations.popup_close.anim;
@@ -766,7 +766,7 @@ impl LayoutElement for Mapped {
             let popup_rules = match popup {
                 PopupKind::Xdg(_) => self.rules.popups.clone(),
                 // IME popups aren't affected by rules for regular popups.
-                PopupKind::InputMethod(_) => niri_config::ResolvedPopupsRules::default(),
+                PopupKind::InputMethod(_) => sauce_compositor_config::ResolvedPopupsRules::default(),
             };
             let base_alpha = match popup {
                 PopupKind::Xdg(_) => alpha * popup_rules.opacity.unwrap_or(1.).clamp(0., 1.),

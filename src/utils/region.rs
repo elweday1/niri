@@ -2,7 +2,7 @@ use std::cmp::{max, min};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use niri_config::CornerRadius;
+use sauce_compositor_config::CornerRadius;
 use smithay::utils::{Logical, Physical, Point, Rectangle, Scale, Size};
 use smithay::wayland::compositor::{RectangleKind, RegionAttributes};
 

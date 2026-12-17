@@ -1,7 +1,7 @@
 use std::ptr;
 
 use anyhow::{bail, ensure, Context as _};
-use niri_config::{BlockOutFrom, BlockOutKind, BlockOutTarget};
+use sauce_compositor_config::{BlockOutFrom, BlockOutKind, BlockOutTarget};
 use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::allocator::{Buffer, Fourcc};
 use smithay::backend::renderer::damage::OutputDamageTracker;

@@ -1,5 +1,5 @@
 use insta::assert_snapshot;
-use niri_config::Config;
+use sauce_compositor_config::Config;
 use smithay::backend::input::{InputEvent, InputTime, KeyState};
 use smithay::reexports::wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::Layer;
 use smithay::reexports::wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::{

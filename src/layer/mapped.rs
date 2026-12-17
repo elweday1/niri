@@ -3,8 +3,8 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use glam::{Mat3, Vec2};
-use niri_config::utils::MergeWith as _;
-use niri_config::{Config, LayerRule};
+use sauce_compositor_config::utils::MergeWith as _;
+use sauce_compositor_config::{Config, LayerRule};
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::element::surface::WaylandSurfaceRenderElement;
 use smithay::backend::renderer::element::utils::RescaleRenderElement;
@@ -163,7 +163,7 @@ pub struct MappedLayer {
     shadow: Shadow,
 
     /// The blur config, passed for background effect rendering.
-    blur_config: niri_config::Blur,
+    blur_config: sauce_compositor_config::Blur,
 
     /// The view size for the layer surface's output.
     view_size: Size<f64, Logical>,
@@ -175,8 +175,8 @@ pub struct MappedLayer {
     clock: Clock,
 
     /// Config for XDG popup open/close animations.
-    popup_open_anim: niri_config::Animation,
-    popup_close_anim: niri_config::Animation,
+    popup_open_anim: sauce_compositor_config::Animation,
+    popup_close_anim: sauce_compositor_config::Animation,
 
     /// Per-popup open animations + cached snapshot for close animations.
     popup_open_anims: RefCell<HashMap<ObjectId, PopupAnimEntry>>,
@@ -497,7 +497,7 @@ impl MappedLayer {
             let popup_rules = match popup {
                 PopupKind::Xdg(_) => self.rules.popups.clone(),
                 // IME popups aren't affected by rules for regular popups.
-                PopupKind::InputMethod(_) => niri_config::ResolvedPopupsRules::default(),
+                PopupKind::InputMethod(_) => sauce_compositor_config::ResolvedPopupsRules::default(),
             };
             let base_alpha = match popup {
                 PopupKind::Xdg(_) => alpha * popup_rules.opacity.unwrap_or(1.).clamp(0., 1.),

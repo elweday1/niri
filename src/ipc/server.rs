@@ -14,9 +14,9 @@ use calloop::io::Async;
 use directories::BaseDirs;
 use futures_util::io::{AsyncReadExt, BufReader};
 use futures_util::{select_biased, AsyncBufReadExt, AsyncWrite, AsyncWriteExt, FutureExt as _};
-use niri_config::OutputName;
-use niri_ipc::state::{EventStreamState, EventStreamStatePart as _};
-use niri_ipc::{
+use sauce_compositor_config::OutputName;
+use sauce_compositor_ipc::state::{EventStreamState, EventStreamStatePart as _};
+use sauce_compositor_ipc::{
     Action, Event, KeyboardLayouts, OutputConfigChanged, Overview, Reply, Request, Response,
     Timestamp, WindowLayout, Workspace,
 };
@@ -297,25 +297,25 @@ async fn process(ctx: &ClientCtx, request: Request) -> Reply {
                     let name = output.name();
                     for surface in layer_map_for_output(output).layers() {
                         let layer = match surface.layer() {
-                            Layer::Background => niri_ipc::Layer::Background,
-                            Layer::Bottom => niri_ipc::Layer::Bottom,
-                            Layer::Top => niri_ipc::Layer::Top,
-                            Layer::Overlay => niri_ipc::Layer::Overlay,
+                            Layer::Background => sauce_compositor_ipc::Layer::Background,
+                            Layer::Bottom => sauce_compositor_ipc::Layer::Bottom,
+                            Layer::Top => sauce_compositor_ipc::Layer::Top,
+                            Layer::Overlay => sauce_compositor_ipc::Layer::Overlay,
                         };
                         let keyboard_interactivity =
                             match surface.cached_state().keyboard_interactivity {
                                 KeyboardInteractivity::None => {
-                                    niri_ipc::LayerSurfaceKeyboardInteractivity::None
+                                    sauce_compositor_ipc::LayerSurfaceKeyboardInteractivity::None
                                 }
                                 KeyboardInteractivity::Exclusive => {
-                                    niri_ipc::LayerSurfaceKeyboardInteractivity::Exclusive
+                                    sauce_compositor_ipc::LayerSurfaceKeyboardInteractivity::Exclusive
                                 }
                                 KeyboardInteractivity::OnDemand => {
-                                    niri_ipc::LayerSurfaceKeyboardInteractivity::OnDemand
+                                    sauce_compositor_ipc::LayerSurfaceKeyboardInteractivity::OnDemand
                                 }
                             };
 
-                        layers.push(niri_ipc::LayerSurface {
+                        layers.push(sauce_compositor_ipc::LayerSurface {
                             namespace: surface.namespace().to_owned(),
                             output: name.clone(),
                             layer,
@@ -385,7 +385,7 @@ async fn process(ctx: &ClientCtx, request: Request) -> Reply {
 
             let (tx, rx) = async_channel::bounded(1);
 
-            let action = niri_config::Action::from(action);
+            let action = sauce_compositor_config::Action::from(action);
             ctx.event_loop.insert_idle(move |state| {
                 // Make sure some logic like workspace clean-up has a chance to run before doing
                 // actions.
@@ -520,8 +520,8 @@ fn make_ipc_window(
     mapped: &Mapped,
     workspace_id: Option<WorkspaceId>,
     layout: WindowLayout,
-) -> niri_ipc::Window {
-    with_toplevel_role(mapped.toplevel(), |role| niri_ipc::Window {
+) -> sauce_compositor_ipc::Window {
+    with_toplevel_role(mapped.toplevel(), |role| sauce_compositor_ipc::Window {
         id: mapped.id().get(),
         title: role.title.clone(),
         app_id: role.app_id.clone(),
@@ -834,11 +834,11 @@ impl State {
                 // Pending dynamic casts don't change any properties, so we only need to check if
                 // it's missing from the state.
                 if !state.casts.contains_key(&stream_id) {
-                    let cast = niri_ipc::Cast {
+                    let cast = sauce_compositor_ipc::Cast {
                         session_id: pending.session_id.get(),
                         stream_id,
-                        kind: niri_ipc::CastKind::PipeWire,
-                        target: niri_ipc::CastTarget::Nothing {},
+                        kind: sauce_compositor_ipc::CastKind::PipeWire,
+                        target: sauce_compositor_ipc::CastTarget::Nothing {},
                         is_dynamic_target: true,
                         is_active: false,
                         pid: None,
@@ -860,10 +860,10 @@ impl State {
                         || !cast.target.matches(&existing.target)
                         || existing.pw_node_id != pw_node_id
                 }) {
-                    let cast = niri_ipc::Cast {
+                    let cast = sauce_compositor_ipc::Cast {
                         session_id: cast.session_id.get(),
                         stream_id,
-                        kind: niri_ipc::CastKind::PipeWire,
+                        kind: sauce_compositor_ipc::CastKind::PipeWire,
                         target: cast.target.make_ipc(),
                         is_dynamic_target: cast.dynamic_target,
                         is_active: cast.is_active(),
@@ -889,15 +889,15 @@ impl State {
                 if state.casts.get(&stream_id).is_none_or(|existing| {
                     // Only this property can change.
                     match &existing.target {
-                        niri_ipc::CastTarget::Output { name } => *name != cast_info.output_name,
+                        sauce_compositor_ipc::CastTarget::Output { name } => *name != cast_info.output_name,
                         _ => true,
                     }
                 }) {
-                    let cast = niri_ipc::Cast {
+                    let cast = sauce_compositor_ipc::Cast {
                         session_id: cast_info.session_id.get(),
                         stream_id,
-                        kind: niri_ipc::CastKind::WlrScreencopy,
-                        target: niri_ipc::CastTarget::Output {
+                        kind: sauce_compositor_ipc::CastKind::WlrScreencopy,
+                        target: sauce_compositor_ipc::CastTarget::Output {
                             name: cast_info.output_name.clone(),
                         },
                         is_dynamic_target: false,
@@ -923,7 +923,7 @@ impl State {
             .filter(|s| s.is_cast())
             .map(|s| {
                 (
-                    niri_ipc::CastKind::ExtImageCopyCapture,
+                    sauce_compositor_ipc::CastKind::ExtImageCopyCapture,
                     s.session_id,
                     s.stream_id,
                     s.session.source(),
@@ -937,7 +937,7 @@ impl State {
             .filter(|s| s.is_cast())
             .map(|s| {
                 (
-                    niri_ipc::CastKind::ExtImageCopyCaptureCursor,
+                    sauce_compositor_ipc::CastKind::ExtImageCopyCaptureCursor,
                     s.session_id,
                     s.stream_id,
                     s.session.source(),
@@ -948,20 +948,20 @@ impl State {
             output_sessions.chain(cursor_sessions)
         {
             let target = if let Some(output) = source_output(&source) {
-                niri_ipc::CastTarget::Output {
+                sauce_compositor_ipc::CastTarget::Output {
                     name: output.name(),
                 }
             } else if let Some(id) = source_mapped_id(&source) {
-                niri_ipc::CastTarget::Window { id: id.get() }
+                sauce_compositor_ipc::CastTarget::Window { id: id.get() }
             } else {
-                niri_ipc::CastTarget::Nothing {}
+                sauce_compositor_ipc::CastTarget::Nothing {}
             };
 
             let stream_id = stream_id.get();
             seen.insert(stream_id);
 
             if !state.casts.contains_key(&stream_id) {
-                let cast = niri_ipc::Cast {
+                let cast = sauce_compositor_ipc::Cast {
                     session_id: session_id.get(),
                     stream_id,
                     kind,
@@ -1026,6 +1026,15 @@ impl State {
         let mut state = server.event_stream_state.borrow_mut();
 
         let event = Event::ScreenshotCaptured { path };
+        state.apply(event.clone());
+        server.send_event(event);
+    }
+
+    pub fn ipc_emit_event(&mut self, event: Event) {
+        let Some(server) = &self.niri.ipc_server else {
+            return;
+        };
+        let mut state = server.event_stream_state.borrow_mut();
         state.apply(event.clone());
         server.send_event(event);
     }

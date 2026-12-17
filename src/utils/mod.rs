@@ -14,7 +14,7 @@ use anyhow::{ensure, Context};
 use bitflags::bitflags;
 use directories::UserDirs;
 use git_version::git_version;
-use niri_config::{Config, OutputName};
+use sauce_compositor_config::{Config, OutputName};
 use smithay::backend::renderer::utils::{
     with_renderer_surface_state, RendererSurfaceStateUserData,
 };
@@ -206,20 +206,20 @@ pub fn output_size(output: &Output) -> Size<f64, Logical> {
     output_transform.transform_size(logical_size)
 }
 
-pub fn logical_output(output: &Output) -> niri_ipc::LogicalOutput {
+pub fn logical_output(output: &Output) -> sauce_compositor_ipc::LogicalOutput {
     let loc = output.current_location();
     let size = output_size(output);
     let transform = match output.current_transform() {
-        Transform::Normal => niri_ipc::Transform::Normal,
-        Transform::_90 => niri_ipc::Transform::_90,
-        Transform::_180 => niri_ipc::Transform::_180,
-        Transform::_270 => niri_ipc::Transform::_270,
-        Transform::Flipped => niri_ipc::Transform::Flipped,
-        Transform::Flipped90 => niri_ipc::Transform::Flipped90,
-        Transform::Flipped180 => niri_ipc::Transform::Flipped180,
-        Transform::Flipped270 => niri_ipc::Transform::Flipped270,
+        Transform::Normal => sauce_compositor_ipc::Transform::Normal,
+        Transform::_90 => sauce_compositor_ipc::Transform::_90,
+        Transform::_180 => sauce_compositor_ipc::Transform::_180,
+        Transform::_270 => sauce_compositor_ipc::Transform::_270,
+        Transform::Flipped => sauce_compositor_ipc::Transform::Flipped,
+        Transform::Flipped90 => sauce_compositor_ipc::Transform::Flipped90,
+        Transform::Flipped180 => sauce_compositor_ipc::Transform::Flipped180,
+        Transform::Flipped270 => sauce_compositor_ipc::Transform::Flipped270,
     };
-    niri_ipc::LogicalOutput {
+    sauce_compositor_ipc::LogicalOutput {
         x: loc.x,
         y: loc.y,
         width: size.w as u32,
@@ -245,16 +245,16 @@ pub fn winit_scale(output: &Output) -> Option<f64> {
     output.user_data().get::<WinitScale>().map(|x| x.0.get())
 }
 
-pub fn ipc_transform_to_smithay(transform: niri_ipc::Transform) -> Transform {
+pub fn ipc_transform_to_smithay(transform: sauce_compositor_ipc::Transform) -> Transform {
     match transform {
-        niri_ipc::Transform::Normal => Transform::Normal,
-        niri_ipc::Transform::_90 => Transform::_90,
-        niri_ipc::Transform::_180 => Transform::_180,
-        niri_ipc::Transform::_270 => Transform::_270,
-        niri_ipc::Transform::Flipped => Transform::Flipped,
-        niri_ipc::Transform::Flipped90 => Transform::Flipped90,
-        niri_ipc::Transform::Flipped180 => Transform::Flipped180,
-        niri_ipc::Transform::Flipped270 => Transform::Flipped270,
+        sauce_compositor_ipc::Transform::Normal => Transform::Normal,
+        sauce_compositor_ipc::Transform::_90 => Transform::_90,
+        sauce_compositor_ipc::Transform::_180 => Transform::_180,
+        sauce_compositor_ipc::Transform::_270 => Transform::_270,
+        sauce_compositor_ipc::Transform::Flipped => Transform::Flipped,
+        sauce_compositor_ipc::Transform::Flipped90 => Transform::Flipped90,
+        sauce_compositor_ipc::Transform::Flipped180 => Transform::Flipped180,
+        sauce_compositor_ipc::Transform::Flipped270 => Transform::Flipped270,
     }
 }
 
@@ -549,10 +549,26 @@ pub fn baba_is_float_offset(now: Duration, view_height: f64) -> f64 {
 }
 
 #[cfg(feature = "dbus")]
+fn path_to_file_uri(path: &Path) -> String {
+    use std::fmt::Write as _;
+    use std::os::unix::ffi::OsStrExt;
+
+    let mut uri = String::from("file://");
+    for &b in path.as_os_str().as_bytes() {
+        let is_unreserved = b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~' | b'/');
+        if is_unreserved {
+            uri.push(b as char);
+        } else {
+            let _ = write!(uri, "%{b:02X}");
+        }
+    }
+    uri
+}
+
+#[cfg(feature = "dbus")]
 pub fn show_screenshot_notification(image_path: Option<&Path>) -> anyhow::Result<()> {
     use std::collections::HashMap;
 
-    use pango::glib;
     use zbus::zvariant;
 
     let conn = zbus::blocking::Connection::session()?;
@@ -561,14 +577,9 @@ pub fn show_screenshot_notification(image_path: Option<&Path>) -> anyhow::Result
     let mut image_url = None;
     if let Some(path) = image_path {
         match path.canonicalize() {
-            Ok(path) => match glib::filename_to_uri(path, None) {
-                Ok(url) => {
-                    image_url = Some(url);
-                }
-                Err(err) => {
-                    warn!("error converting screenshot path to file url: {err:?}");
-                }
-            },
+            Ok(path) => {
+                image_url = Some(path_to_file_uri(&path));
+            }
             Err(err) => {
                 warn!("error canonicalizing screenshot path: {err:?}");
             }

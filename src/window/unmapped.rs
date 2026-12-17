@@ -1,4 +1,4 @@
-use niri_config::PresetSize;
+use sauce_compositor_config::PresetSize;
 use smithay::desktop::Window;
 use smithay::output::Output;
 use smithay::wayland::shell::xdg::ToplevelSurface;

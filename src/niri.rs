@@ -13,11 +13,11 @@ use std::{env, mem, thread};
 use _server_decoration::server::org_kde_kwin_server_decoration_manager::Mode as KdeDecorationsMode;
 use anyhow::{bail, ensure, Context};
 use calloop::futures::Scheduler;
-use niri_config::debug::PreviewRender;
-use niri_config::input::XkbFile;
-use niri_config::output::MaxBpc;
-use niri_config::window_rule::VrrRule;
-use niri_config::{
+use sauce_compositor_config::debug::PreviewRender;
+use sauce_compositor_config::input::XkbFile;
+use sauce_compositor_config::output::MaxBpc;
+use sauce_compositor_config::window_rule::VrrRule;
+use sauce_compositor_config::{
     Bind, Config, FloatOrInt, Key, Modifiers, OutputName, TrackLayout, WarpMouseToFocusMode,
     WorkspaceReference, Xkb,
 };
@@ -181,12 +181,8 @@ use crate::render_helpers::{
 };
 #[cfg(feature = "xdp-gnome-screencast")]
 use crate::screencasting::Screencasting;
-use crate::ui::config_error_notification::ConfigErrorNotification;
-use crate::ui::exit_confirm_dialog::{ExitConfirmDialog, ExitConfirmDialogRenderElement};
-use crate::ui::hotkey_overlay::HotkeyOverlay;
 use crate::ui::mru::{MruCloseRequest, WindowMruUi, WindowMruUiRenderElement};
 use crate::ui::screen_transition::{self, ScreenTransition};
-use crate::ui::screenshot_ui::{OutputScreenshot, ScreenshotUi, ScreenshotUiRenderElement};
 use crate::utils::scale::{closest_representable_scale, guess_monitor_scale};
 use crate::utils::spawning::{CHILD_DISPLAY, CHILD_ENV};
 use crate::utils::vblank_throttle::VBlankThrottle;
@@ -223,7 +219,7 @@ pub struct Niri {
     /// This does not include transient output config changes done via IPC. It is only used when
     /// reloading the config from disk to determine if the output configuration should be reloaded
     /// (and transient changes dropped).
-    pub config_file_output_config: niri_config::Outputs,
+    pub config_file_output_config: sauce_compositor_config::Outputs,
 
     pub config_file_watcher: Option<Watcher>,
 
@@ -448,10 +444,6 @@ pub struct Niri {
     // State that we last sent to the logind LockedHint.
     pub locked_hint: Option<bool>,
 
-    pub screenshot_ui: ScreenshotUi,
-    pub config_error_notification: ConfigErrorNotification,
-    pub hotkey_overlay: HotkeyOverlay,
-    pub exit_confirm_dialog: ExitConfirmDialog,
     #[cfg(feature = "dbus")]
     pub global_shortcuts_portal_binds: GlobalShortcutsPortalBinds,
 
@@ -459,7 +451,7 @@ pub struct Niri {
     pub pending_mru_commit: Option<PendingMruCommit>,
 
     pub pick_window: Option<async_channel::Sender<Option<MappedId>>>,
-    pub pick_color: Option<async_channel::Sender<Option<niri_ipc::PickedColor>>>,
+    pub pick_color: Option<async_channel::Sender<Option<sauce_compositor_ipc::PickedColor>>>,
 
     pub debug_draw_opaque_regions: bool,
     pub debug_draw_damage: bool,
@@ -589,8 +581,6 @@ pub enum KeyboardFocus {
     Layout { surface: Option<WlSurface> },
     LayerShell { surface: WlSurface },
     LockScreen { surface: Option<WlSurface> },
-    ScreenshotUi,
-    ExitConfirmDialog,
     Overview,
     Mru,
 }
@@ -675,24 +665,24 @@ impl CastTarget {
         matches!(self, CastTarget::Output { output, .. } if output == weak)
     }
 
-    pub fn matches(&self, ipc: &niri_ipc::CastTarget) -> bool {
+    pub fn matches(&self, ipc: &sauce_compositor_ipc::CastTarget) -> bool {
         use CastTarget::*;
         match (self, ipc) {
-            (Nothing, niri_ipc::CastTarget::Nothing {}) => true,
-            (Output { name, .. }, niri_ipc::CastTarget::Output { name: ipc_name }) => {
+            (Nothing, sauce_compositor_ipc::CastTarget::Nothing {}) => true,
+            (Output { name, .. }, sauce_compositor_ipc::CastTarget::Output { name: ipc_name }) => {
                 name == ipc_name
             }
-            (Window { id }, niri_ipc::CastTarget::Window { id: ipc_id }) => id == ipc_id,
+            (Window { id }, sauce_compositor_ipc::CastTarget::Window { id: ipc_id }) => id == ipc_id,
             _ => false,
         }
     }
 
-    pub fn make_ipc(&self) -> niri_ipc::CastTarget {
+    pub fn make_ipc(&self) -> sauce_compositor_ipc::CastTarget {
         use CastTarget::*;
         match self {
-            Nothing => niri_ipc::CastTarget::Nothing {},
-            Output { name, .. } => niri_ipc::CastTarget::Output { name: name.clone() },
-            Window { id } => niri_ipc::CastTarget::Window { id: *id },
+            Nothing => sauce_compositor_ipc::CastTarget::Nothing {},
+            Output { name, .. } => sauce_compositor_ipc::CastTarget::Output { name: name.clone() },
+            Window { id } => sauce_compositor_ipc::CastTarget::Window { id: *id },
         }
     }
 }
@@ -740,8 +730,6 @@ impl KeyboardFocus {
             KeyboardFocus::Layout { surface } => surface.as_ref(),
             KeyboardFocus::LayerShell { surface } => Some(surface),
             KeyboardFocus::LockScreen { surface } => surface.as_ref(),
-            KeyboardFocus::ScreenshotUi => None,
-            KeyboardFocus::ExitConfirmDialog => None,
             KeyboardFocus::Overview => None,
             KeyboardFocus::Mru => None,
         }
@@ -752,8 +740,6 @@ impl KeyboardFocus {
             KeyboardFocus::Layout { surface } => surface,
             KeyboardFocus::LayerShell { surface } => Some(surface),
             KeyboardFocus::LockScreen { surface } => surface,
-            KeyboardFocus::ScreenshotUi => None,
-            KeyboardFocus::ExitConfirmDialog => None,
             KeyboardFocus::Overview => None,
             KeyboardFocus::Mru => None,
         }
@@ -1238,10 +1224,7 @@ impl State {
         let pointer = &self.niri.seat.get_pointer().unwrap();
         let location = pointer.current_location();
 
-        if !self.niri.exit_confirm_dialog.is_open()
-            && !self.niri.is_locked()
-            && !self.niri.screenshot_ui.is_open()
-        {
+        if !self.niri.is_locked() {
             // Don't refresh cursor focus during transitions.
             if let Some((output, _)) = self.niri.output_under(location) {
                 let monitor = self.niri.layout.monitor_for_output(output).unwrap();
@@ -1347,14 +1330,10 @@ impl State {
         }
 
         // Compute the current focus.
-        let focus = if self.niri.exit_confirm_dialog.is_open() {
-            KeyboardFocus::ExitConfirmDialog
-        } else if self.niri.is_locked() {
+        let focus = if self.niri.is_locked() {
             KeyboardFocus::LockScreen {
                 surface: self.niri.lock_surface_focus(),
             }
-        } else if self.niri.screenshot_ui.is_open() {
-            KeyboardFocus::ScreenshotUi
         } else if self.niri.window_mru_ui.is_open() {
             KeyboardFocus::Mru
         } else if let Some(output) = self.niri.layout.active_output() {
@@ -1728,7 +1707,10 @@ impl State {
         let mut config = match config {
             Ok(config) => config,
             Err(()) => {
-                self.niri.config_error_notification.show();
+                self.ipc_emit_event(sauce_compositor_ipc::Event::CompositorError {
+                    message: String::from("Failed to parse configuration"),
+                    code: String::from("CONFIG_PARSE_ERROR"),
+                });
                 self.niri.queue_redraw_all();
 
                 #[cfg(feature = "dbus")]
@@ -1737,8 +1719,6 @@ impl State {
                 return;
             }
         };
-
-        self.niri.config_error_notification.hide();
 
         // Find & orphan removed named workspaces.
         let mut removed_workspaces: Vec<String> = vec![];
@@ -1836,10 +1816,7 @@ impl State {
 
         let binds_changed = config.binds != old_config.binds;
         let new_mod_key = self.backend.mod_key(&config);
-        let mut hotkey_overlay_changed =
-            config.hotkey_overlay.hide_not_bound != old_config.hotkey_overlay.hide_not_bound;
         if new_mod_key != self.backend.mod_key(&old_config) || binds_changed {
-            hotkey_overlay_changed = true;
             self.niri.mods_with_mouse_binds = mods_with_mouse_binds(new_mod_key, &config.binds);
             self.niri.mods_with_horizontal_wheel_binds =
                 mods_with_horizontal_wheel_binds(new_mod_key, &config.binds);
@@ -1849,11 +1826,6 @@ impl State {
                 mods_with_tablet_stylus_binds(new_mod_key, &config.binds);
             self.niri.mods_with_finger_scroll_binds =
                 mods_with_finger_scroll_binds(new_mod_key, &config.binds);
-        }
-        if hotkey_overlay_changed {
-            self.niri
-                .hotkey_overlay
-                .on_hotkey_config_updated(new_mod_key);
         }
 
         if config.window_rules != old_config.window_rules {
@@ -2141,7 +2113,7 @@ impl State {
 
     pub fn modify_output_config<F>(&mut self, name: &str, fun: F)
     where
-        F: FnOnce(&mut niri_config::Output),
+        F: FnOnce(&mut sauce_compositor_config::Output),
     {
         // Try hard to find the output config section corresponding to the output set by the
         // user. Since if we add a new section and some existing section also matches the
@@ -2171,7 +2143,7 @@ impl State {
         let config = if let Some(config) = config.outputs.find_mut(match_name) {
             config
         } else {
-            config.outputs.0.push(niri_config::Output {
+            config.outputs.0.push(sauce_compositor_config::Output {
                 // Save name as set by the user.
                 name: String::from(name),
                 ..Default::default()
@@ -2182,25 +2154,25 @@ impl State {
         fun(config);
     }
 
-    pub fn apply_transient_output_config(&mut self, name: &str, action: niri_ipc::OutputAction) {
+    pub fn apply_transient_output_config(&mut self, name: &str, action: sauce_compositor_ipc::OutputAction) {
         self.modify_output_config(name, move |config| match action {
-            niri_ipc::OutputAction::Off => config.off = true,
-            niri_ipc::OutputAction::On => config.off = false,
-            niri_ipc::OutputAction::Mode { mode } => {
+            sauce_compositor_ipc::OutputAction::Off => config.off = true,
+            sauce_compositor_ipc::OutputAction::On => config.off = false,
+            sauce_compositor_ipc::OutputAction::Mode { mode } => {
                 config.mode = match mode {
-                    niri_ipc::ModeToSet::Automatic => None,
-                    niri_ipc::ModeToSet::Specific(mode) => Some(niri_config::output::Mode {
+                    sauce_compositor_ipc::ModeToSet::Automatic => None,
+                    sauce_compositor_ipc::ModeToSet::Specific(mode) => Some(sauce_compositor_config::output::Mode {
                         custom: false,
                         mode,
                     }),
                 };
                 config.modeline = None;
             }
-            niri_ipc::OutputAction::CustomMode { mode } => {
-                config.mode = Some(niri_config::output::Mode { custom: true, mode });
+            sauce_compositor_ipc::OutputAction::CustomMode { mode } => {
+                config.mode = Some(sauce_compositor_config::output::Mode { custom: true, mode });
                 config.modeline = None;
             }
-            niri_ipc::OutputAction::Modeline {
+            sauce_compositor_ipc::OutputAction::Modeline {
                 clock,
                 hdisplay,
                 hsync_start,
@@ -2214,7 +2186,7 @@ impl State {
                 vsync_polarity,
             } => {
                 // Do not reset config.mode to None since it's used as a fallback.
-                config.modeline = Some(niri_config::output::Modeline {
+                config.modeline = Some(sauce_compositor_config::output::Modeline {
                     clock,
                     hdisplay,
                     hsync_start,
@@ -2228,32 +2200,32 @@ impl State {
                     vsync_polarity,
                 })
             }
-            niri_ipc::OutputAction::Scale { scale } => {
+            sauce_compositor_ipc::OutputAction::Scale { scale } => {
                 config.scale = match scale {
-                    niri_ipc::ScaleToSet::Automatic => None,
-                    niri_ipc::ScaleToSet::Specific(scale) => Some(FloatOrInt(scale)),
+                    sauce_compositor_ipc::ScaleToSet::Automatic => None,
+                    sauce_compositor_ipc::ScaleToSet::Specific(scale) => Some(FloatOrInt(scale)),
                 }
             }
-            niri_ipc::OutputAction::Transform { transform } => config.transform = transform,
-            niri_ipc::OutputAction::Position { position } => {
+            sauce_compositor_ipc::OutputAction::Transform { transform } => config.transform = transform,
+            sauce_compositor_ipc::OutputAction::Position { position } => {
                 config.position = match position {
-                    niri_ipc::PositionToSet::Automatic => None,
-                    niri_ipc::PositionToSet::Specific(position) => Some(niri_config::Position {
+                    sauce_compositor_ipc::PositionToSet::Automatic => None,
+                    sauce_compositor_ipc::PositionToSet::Specific(position) => Some(sauce_compositor_config::Position {
                         x: position.x,
                         y: position.y,
                     }),
                 }
             }
-            niri_ipc::OutputAction::Vrr { vrr } => {
+            sauce_compositor_ipc::OutputAction::Vrr { vrr } => {
                 config.variable_refresh_rate = if vrr.vrr {
-                    Some(niri_config::Vrr {
+                    Some(sauce_compositor_config::Vrr {
                         on_demand: vrr.on_demand,
                     })
                 } else {
                     None
                 }
             }
-            niri_ipc::OutputAction::MaxBpc { max_bpc } => config.max_bpc = Some(MaxBpc(max_bpc)),
+            sauce_compositor_ipc::OutputAction::MaxBpc { max_bpc } => config.max_bpc = Some(MaxBpc(max_bpc)),
         });
 
         self.reload_output_config();
@@ -2284,41 +2256,11 @@ impl State {
         self.niri.output_management_state.notify_changes(new_config);
     }
 
-    pub fn open_screenshot_ui(&mut self, show_pointer: bool, path: Option<String>) {
-        if self.niri.is_locked() || self.niri.screenshot_ui.is_open() {
+    pub fn open_screenshot_ui(&mut self, show_pointer: bool, _path: Option<String>) {
+        if self.niri.is_locked() {
             return;
         }
-
-        let default_output = self
-            .niri
-            .output_under_cursor()
-            .or_else(|| self.niri.layout.active_output().cloned());
-        let Some(default_output) = default_output else {
-            return;
-        };
-
-        self.niri.update_render_elements(None);
-
-        let Some(screenshots) = self
-            .backend
-            .with_primary_renderer(|renderer| self.niri.capture_screenshots(renderer).collect())
-        else {
-            return;
-        };
-
-        // Now that we captured the screenshots, clear grabs.
-        self.cancel_pointing_grabs();
-
-        self.backend.with_primary_renderer(|renderer| {
-            self.niri
-                .screenshot_ui
-                .open(renderer, screenshots, default_output, show_pointer, path)
-        });
-
-        self.niri
-            .cursor_manager
-            .set_cursor_image(CursorImageStatus::Named(CursorIcon::Crosshair));
-        self.niri.queue_redraw_all();
+        self.ipc_emit_event(sauce_compositor_ipc::Event::ScreenshotRequested { show_pointer });
     }
 
     /// Cancel pointing device grabs like drag-and-drop, etc.
@@ -2338,7 +2280,7 @@ impl State {
         }
     }
 
-    pub fn handle_pick_color(&mut self, tx: async_channel::Sender<Option<niri_ipc::PickedColor>>) {
+    pub fn handle_pick_color(&mut self, tx: async_channel::Sender<Option<sauce_compositor_ipc::PickedColor>>) {
         let pointer = self.niri.seat.get_pointer().unwrap();
         let start_data = PointerGrabStartData {
             focus: None,
@@ -2351,32 +2293,6 @@ impl State {
         self.niri
             .cursor_manager
             .set_cursor_image(CursorImageStatus::Named(CursorIcon::Crosshair));
-        self.niri.queue_redraw_all();
-    }
-
-    pub fn confirm_screenshot(&mut self, write_to_disk: bool) {
-        let ScreenshotUi::Open { path, .. } = &mut self.niri.screenshot_ui else {
-            return;
-        };
-        let path = path.take();
-
-        self.backend.with_primary_renderer(|renderer| {
-            match self.niri.screenshot_ui.capture(renderer) {
-                Ok((size, pixels)) => {
-                    if let Err(err) = self.niri.save_screenshot(size, pixels, write_to_disk, path) {
-                        warn!("error saving screenshot: {err:?}");
-                    }
-                }
-                Err(err) => {
-                    warn!("error capturing screenshot: {err:?}");
-                }
-            }
-        });
-
-        self.niri.screenshot_ui.close();
-        self.niri
-            .cursor_manager
-            .set_cursor_image(CursorImageStatus::default_named());
         self.niri.queue_redraw_all();
     }
 
@@ -2815,17 +2731,7 @@ impl Niri {
         let mods_with_finger_scroll_binds = mods_with_finger_scroll_binds(mod_key, &config_.binds);
         let mods_with_tablet_stylus_binds = mods_with_tablet_stylus_binds(mod_key, &config_.binds);
 
-        let screenshot_ui = ScreenshotUi::new(animation_clock.clone(), config.clone());
         let window_mru_ui = WindowMruUi::new(config.clone());
-        let config_error_notification =
-            ConfigErrorNotification::new(animation_clock.clone(), config.clone());
-
-        let mut hotkey_overlay = HotkeyOverlay::new(config.clone(), mod_key);
-        if !config_.hotkey_overlay.skip_at_startup {
-            hotkey_overlay.show();
-        }
-
-        let exit_confirm_dialog = ExitConfirmDialog::new(animation_clock.clone(), config.clone());
 
         #[cfg(feature = "dbus")]
         let global_shortcuts = GlobalShortcutsPortalBinds::new();
@@ -3023,10 +2929,6 @@ impl Niri {
             lock_state: LockState::Unlocked,
             locked_hint: None,
 
-            screenshot_ui,
-            config_error_notification,
-            hotkey_overlay,
-            exit_confirm_dialog,
             #[cfg(feature = "dbus")]
             global_shortcuts_portal_binds: global_shortcuts,
 
@@ -3123,7 +3025,7 @@ impl Niri {
             output: Output,
             name: OutputName,
             position: Option<Point<i32, Logical>>,
-            config: Option<niri_config::Position>,
+            config: Option<sauce_compositor_config::Position>,
         }
 
         let config = self.config.borrow();
@@ -3399,12 +3301,6 @@ impl Niri {
             }
         }
 
-        if self.screenshot_ui.close() {
-            self.cursor_manager
-                .set_cursor_image(CursorImageStatus::default_named());
-            self.queue_redraw_all();
-        }
-
         if self.window_mru_ui.output() == Some(output) {
             self.cancel_mru();
         }
@@ -3437,23 +3333,6 @@ impl Niri {
             state.lock_color_buffer.resize(output_size);
             if let Some(lock_surface) = &state.lock_surface {
                 configure_lock_surface(lock_surface, output);
-            }
-        }
-
-        // If the output size changed with an open screenshot UI, close the screenshot UI.
-        if let Some((old_size, old_scale, old_transform)) = self.screenshot_ui.output_size(output) {
-            let output_mode = output.current_mode().unwrap();
-            let size = transform.transform_size(output_mode.size);
-            let scale = output.current_scale().fractional_scale();
-            // FIXME: scale changes and transform flips shouldn't matter but they currently do since
-            // I haven't quite figured out how to draw the screenshot textures in
-            // physical coordinates.
-            if old_size != size || old_scale != scale || old_transform != transform {
-                self.screenshot_ui.close();
-                self.cursor_manager
-                    .set_cursor_image(CursorImageStatus::default_named());
-                self.queue_redraw_all();
-                return;
             }
         }
 
@@ -3650,7 +3529,7 @@ impl Niri {
         extended_bounds: bool,
         pos: Point<f64, Logical>,
     ) -> Option<(Output, &Workspace<Mapped>)> {
-        if self.exit_confirm_dialog.is_open() || self.is_locked() || self.screenshot_ui.is_open() {
+        if self.is_locked() {
             return None;
         }
 
@@ -3683,11 +3562,7 @@ impl Niri {
     /// The cursor may be inside the window's activation region, but not within the window's input
     /// region.
     pub fn window_under(&self, pos: Point<f64, Logical>) -> Option<&Mapped> {
-        if self.exit_confirm_dialog.is_open()
-            || self.is_locked()
-            || self.screenshot_ui.is_open()
-            || self.window_mru_ui.is_open()
-        {
+        if self.is_locked() || self.window_mru_ui.is_open() {
             return None;
         }
 
@@ -3739,9 +3614,7 @@ impl Niri {
         // The ordering here must be consistent with the ordering in render() so that input is
         // consistent with the visuals.
 
-        if self.exit_confirm_dialog.is_open() {
-            return rv;
-        } else if self.is_locked() {
+        if self.is_locked() {
             let Some(state) = self.output_state.get(output) else {
                 return rv;
             };
@@ -3766,7 +3639,7 @@ impl Niri {
             return rv;
         }
 
-        if self.screenshot_ui.is_open() || self.window_mru_ui.is_open() {
+        if self.window_mru_ui.is_open() {
             return rv;
         }
 
@@ -4484,8 +4357,6 @@ impl Niri {
             // FIXME: when going into the screenshot UI from a layer-shell focus, and then back to
             // layer-shell, the layout will briefly draw as active, despite never having focus.
             KeyboardFocus::LockScreen { .. } => true,
-            KeyboardFocus::ScreenshotUi => true,
-            KeyboardFocus::ExitConfirmDialog => true,
             KeyboardFocus::Overview => true,
             KeyboardFocus::Mru => true,
         };
@@ -4556,9 +4427,6 @@ impl Niri {
         let _span = tracy_client::span!("Niri::advance_animations");
 
         self.layout.advance_animations();
-        self.config_error_notification.advance_animations();
-        self.exit_confirm_dialog.advance_animations();
-        self.screenshot_ui.advance_animations();
         self.window_mru_ui.advance_animations();
 
         for state in self.output_state.values_mut() {
@@ -4723,15 +4591,6 @@ impl Niri {
             }
         }
 
-        // Next, the exit confirm dialog.
-        self.exit_confirm_dialog
-            .render(ctx.renderer, output, &mut |elem| push(elem.into()));
-
-        // Next, the config error notification too.
-        if let Some(element) = self.config_error_notification.render(ctx.renderer, output) {
-            push(element.into());
-        }
-
         // If the session is locked, draw the lock surface.
         if self.is_locked() {
             if let Some(surface) = state.lock_surface.as_ref() {
@@ -4768,22 +4627,6 @@ impl Niri {
             Kind::Unspecified,
         )
         .into();
-
-        // If the screenshot UI is open, draw it.
-        if self.screenshot_ui.is_open() {
-            self.screenshot_ui
-                .render_output(output, ctx.target, &mut |elem| push(elem.into()));
-
-            // Add the backdrop for outputs that were connected while the screenshot UI was open.
-            push(backdrop);
-
-            return;
-        }
-
-        // Draw the hotkey overlay on top.
-        if let Some(element) = self.hotkey_overlay.render(ctx.renderer, output) {
-            push(element.into());
-        }
 
         // Then, the Alt-Tab switcher.
         self.window_mru_ui
@@ -5097,10 +4940,6 @@ impl Niri {
         if self.monitors_active {
             let state = self.output_state.get_mut(output).unwrap();
             state.unfinished_animations_remain = self.layout.are_animations_ongoing(Some(output));
-            state.unfinished_animations_remain |=
-                self.config_error_notification.are_animations_ongoing();
-            state.unfinished_animations_remain |= self.exit_confirm_dialog.are_animations_ongoing();
-            state.unfinished_animations_remain |= self.screenshot_ui.are_animations_ongoing();
             state.unfinished_animations_remain |= self.window_mru_ui.are_animations_ongoing();
             state.unfinished_animations_remain |= state.screen_transition.is_some();
 
@@ -6459,87 +6298,6 @@ impl Niri {
         self.queue_redraw_all();
     }
 
-    pub fn capture_screenshots<'a>(
-        &'a self,
-        renderer: &'a mut GlesRenderer,
-    ) -> impl Iterator<Item = (Output, [OutputScreenshot; 3])> + 'a {
-        self.global_space.outputs().cloned().filter_map(|output| {
-            let size = output.current_mode().unwrap().size;
-            let transform = output.current_transform();
-            let size = transform.transform_size(size);
-
-            let scale = Scale::from(output.current_scale().fractional_scale());
-            let targets = [
-                RenderTarget::Output,
-                RenderTarget::Screencast,
-                RenderTarget::ScreenCapture,
-            ];
-            let screenshot = targets.map(|target| {
-                let ctx = RenderCtx {
-                    renderer,
-                    target,
-                    xray: None,
-                };
-                let elements = self.render_to_vec(ctx, &output, false);
-                let elements = elements.iter().rev();
-
-                let res = render_to_texture(
-                    renderer,
-                    size,
-                    scale,
-                    Transform::Normal,
-                    Fourcc::Abgr8888,
-                    elements,
-                );
-                if let Err(err) = &res {
-                    warn!("error rendering output {}: {err:?}", output.name());
-                }
-                let res_output = res.ok();
-
-                let mut pointer = Vec::new();
-
-                // We check the pointer visibility for Disabled (and not .is_visible()) in order to
-                // show the pointer even when it's hidden through cursor {} options. The user can
-                // then toggle it in the screenshot UI as needed.
-                if self.pointer_visibility != PointerVisibility::Disabled {
-                    self.render_pointer(renderer, &output, &mut |elem| pointer.push(elem));
-                }
-
-                let res_pointer = if pointer.is_empty() {
-                    None
-                } else {
-                    let res = render_to_encompassing_texture(
-                        renderer,
-                        scale,
-                        Transform::Normal,
-                        Fourcc::Abgr8888,
-                        &pointer,
-                    );
-                    if let Err(err) = &res {
-                        warn!("error rendering pointer for {}: {err:?}", output.name());
-                    }
-                    res.ok()
-                };
-
-                res_output.map(|(texture, _)| {
-                    OutputScreenshot::from_textures(
-                        renderer,
-                        scale,
-                        texture,
-                        res_pointer.map(|(texture, _, geo)| (texture, geo)),
-                    )
-                })
-            });
-
-            if screenshot.iter().any(|res| res.is_none()) {
-                return None;
-            }
-
-            let screenshot = screenshot.map(|res| res.unwrap());
-            Some((output, screenshot))
-        })
-    }
-
     pub fn screenshot(
         &mut self,
         renderer: &mut GlesRenderer,
@@ -6994,7 +6752,6 @@ impl Niri {
             } => {
                 self.event_loop.remove(deadline_token);
 
-                self.screenshot_ui.close();
                 self.cursor_manager
                     .set_cursor_image(CursorImageStatus::default_named());
                 self.cancel_mru();
@@ -7617,9 +7374,7 @@ niri_render_elements! {
         Pointer = PointerRenderElements<R>,
         Wayland = WaylandSurfaceRenderElement<R>,
         SolidColor = SolidColorRenderElement,
-        ScreenshotUi = ScreenshotUiRenderElement,
         WindowMruUi = WindowMruUiRenderElement<R>,
-        ExitConfirmDialog = ExitConfirmDialogRenderElement,
         Texture = PrimaryGpuTextureRenderElement,
         // Used for the CPU-rendered panels.
         RelocatedMemoryBuffer = RelocateRenderElement<MemoryRenderBufferRenderElement<R>>,

@@ -4,7 +4,7 @@ use std::time::Duration;
 use bitflags::bitflags;
 use knuffel::errors::DecodeError;
 use miette::miette;
-use niri_ipc::{
+use sauce_compositor_ipc::{
     ColumnDisplay, LayoutSwitchTarget, PositionChange, SizeChange, WorkspaceReferenceArg,
 };
 use smithay::input::keyboard::keysyms::KEY_NoSymbol;
@@ -555,31 +555,31 @@ pub enum Action {
     TestAction,
 }
 
-impl From<niri_ipc::Action> for Action {
-    fn from(value: niri_ipc::Action) -> Self {
+impl From<sauce_compositor_ipc::Action> for Action {
+    fn from(value: sauce_compositor_ipc::Action) -> Self {
         match value {
-            niri_ipc::Action::Quit { skip_confirmation } => Self::Quit(skip_confirmation),
-            niri_ipc::Action::ChangeVt { vt } => Self::ChangeVt(vt),
-            niri_ipc::Action::PowerOffMonitors {} => Self::PowerOffMonitors,
-            niri_ipc::Action::PowerOnMonitors {} => Self::PowerOnMonitors,
-            niri_ipc::Action::Spawn { command } => Self::Spawn(command),
-            niri_ipc::Action::SpawnSh { command } => Self::SpawnSh(command),
-            niri_ipc::Action::DoScreenTransition { delay_ms } => Self::DoScreenTransition(delay_ms),
-            niri_ipc::Action::Screenshot { show_pointer, path } => {
+            sauce_compositor_ipc::Action::Quit { skip_confirmation } => Self::Quit(skip_confirmation),
+            sauce_compositor_ipc::Action::ChangeVt { vt } => Self::ChangeVt(vt),
+            sauce_compositor_ipc::Action::PowerOffMonitors {} => Self::PowerOffMonitors,
+            sauce_compositor_ipc::Action::PowerOnMonitors {} => Self::PowerOnMonitors,
+            sauce_compositor_ipc::Action::Spawn { command } => Self::Spawn(command),
+            sauce_compositor_ipc::Action::SpawnSh { command } => Self::SpawnSh(command),
+            sauce_compositor_ipc::Action::DoScreenTransition { delay_ms } => Self::DoScreenTransition(delay_ms),
+            sauce_compositor_ipc::Action::Screenshot { show_pointer, path } => {
                 Self::Screenshot(show_pointer, path)
             }
-            niri_ipc::Action::ScreenshotScreen {
+            sauce_compositor_ipc::Action::ScreenshotScreen {
                 write_to_disk,
                 show_pointer,
                 path,
             } => Self::ScreenshotScreen(write_to_disk, show_pointer, path),
-            niri_ipc::Action::ScreenshotWindow {
+            sauce_compositor_ipc::Action::ScreenshotWindow {
                 id: None,
                 write_to_disk,
                 show_pointer,
                 path,
             } => Self::ScreenshotWindow(write_to_disk, show_pointer, path),
-            niri_ipc::Action::ScreenshotWindow {
+            sauce_compositor_ipc::Action::ScreenshotWindow {
                 id: Some(id),
                 write_to_disk,
                 show_pointer,
@@ -590,130 +590,130 @@ impl From<niri_ipc::Action> for Action {
                 show_pointer,
                 path,
             },
-            niri_ipc::Action::ToggleKeyboardShortcutsInhibit {} => {
+            sauce_compositor_ipc::Action::ToggleKeyboardShortcutsInhibit {} => {
                 Self::ToggleKeyboardShortcutsInhibit
             }
-            niri_ipc::Action::CloseWindow { id: None } => Self::CloseWindow,
-            niri_ipc::Action::CloseWindow { id: Some(id) } => Self::CloseWindowById(id),
-            niri_ipc::Action::FullscreenWindow { id: None } => Self::FullscreenWindow,
-            niri_ipc::Action::FullscreenWindow { id: Some(id) } => Self::FullscreenWindowById(id),
-            niri_ipc::Action::ToggleWindowedFullscreen { id: None } => {
+            sauce_compositor_ipc::Action::CloseWindow { id: None } => Self::CloseWindow,
+            sauce_compositor_ipc::Action::CloseWindow { id: Some(id) } => Self::CloseWindowById(id),
+            sauce_compositor_ipc::Action::FullscreenWindow { id: None } => Self::FullscreenWindow,
+            sauce_compositor_ipc::Action::FullscreenWindow { id: Some(id) } => Self::FullscreenWindowById(id),
+            sauce_compositor_ipc::Action::ToggleWindowedFullscreen { id: None } => {
                 Self::ToggleWindowedFullscreen
             }
-            niri_ipc::Action::ToggleWindowedFullscreen { id: Some(id) } => {
+            sauce_compositor_ipc::Action::ToggleWindowedFullscreen { id: Some(id) } => {
                 Self::ToggleWindowedFullscreenById(id)
             }
-            niri_ipc::Action::SetWindowFullscreen { id: None } => Self::SetWindowFullscreen,
-            niri_ipc::Action::SetWindowFullscreen { id: Some(id) } => {
+            sauce_compositor_ipc::Action::SetWindowFullscreen { id: None } => Self::SetWindowFullscreen,
+            sauce_compositor_ipc::Action::SetWindowFullscreen { id: Some(id) } => {
                 Self::SetWindowFullscreenById(id)
             }
-            niri_ipc::Action::UnsetWindowFullscreen { id: None } => Self::UnsetWindowFullscreen,
-            niri_ipc::Action::UnsetWindowFullscreen { id: Some(id) } => {
+            sauce_compositor_ipc::Action::UnsetWindowFullscreen { id: None } => Self::UnsetWindowFullscreen,
+            sauce_compositor_ipc::Action::UnsetWindowFullscreen { id: Some(id) } => {
                 Self::UnsetWindowFullscreenById(id)
             }
-            niri_ipc::Action::SetWindowMaximizedToEdges { id: None } => {
+            sauce_compositor_ipc::Action::SetWindowMaximizedToEdges { id: None } => {
                 Self::SetWindowMaximizedToEdges
             }
-            niri_ipc::Action::SetWindowMaximizedToEdges { id: Some(id) } => {
+            sauce_compositor_ipc::Action::SetWindowMaximizedToEdges { id: Some(id) } => {
                 Self::SetWindowMaximizedToEdgesById(id)
             }
-            niri_ipc::Action::UnsetWindowMaximizedToEdges { id: None } => {
+            sauce_compositor_ipc::Action::UnsetWindowMaximizedToEdges { id: None } => {
                 Self::UnsetWindowMaximizedToEdges
             }
-            niri_ipc::Action::UnsetWindowMaximizedToEdges { id: Some(id) } => {
+            sauce_compositor_ipc::Action::UnsetWindowMaximizedToEdges { id: Some(id) } => {
                 Self::UnsetWindowMaximizedToEdgesById(id)
             }
-            niri_ipc::Action::SetWindowedFullscreen { id: None } => Self::SetWindowedFullscreen,
-            niri_ipc::Action::SetWindowedFullscreen { id: Some(id) } => {
+            sauce_compositor_ipc::Action::SetWindowedFullscreen { id: None } => Self::SetWindowedFullscreen,
+            sauce_compositor_ipc::Action::SetWindowedFullscreen { id: Some(id) } => {
                 Self::SetWindowedFullscreenById(id)
             }
-            niri_ipc::Action::UnsetWindowedFullscreen { id: None } => Self::UnsetWindowedFullscreen,
-            niri_ipc::Action::UnsetWindowedFullscreen { id: Some(id) } => {
+            sauce_compositor_ipc::Action::UnsetWindowedFullscreen { id: None } => Self::UnsetWindowedFullscreen,
+            sauce_compositor_ipc::Action::UnsetWindowedFullscreen { id: Some(id) } => {
                 Self::UnsetWindowedFullscreenById(id)
             }
-            niri_ipc::Action::FocusWindow { id } => Self::FocusWindow(id),
-            niri_ipc::Action::FocusWindowInColumn { index } => Self::FocusWindowInColumn(index),
-            niri_ipc::Action::FocusWindowPrevious {} => Self::FocusWindowPrevious,
-            niri_ipc::Action::FocusColumnLeft {} => Self::FocusColumnLeft,
-            niri_ipc::Action::FocusColumnRight {} => Self::FocusColumnRight,
-            niri_ipc::Action::FocusColumnFirst {} => Self::FocusColumnFirst,
-            niri_ipc::Action::FocusColumnLast {} => Self::FocusColumnLast,
-            niri_ipc::Action::FocusColumnRightOrFirst {} => Self::FocusColumnRightOrFirst,
-            niri_ipc::Action::FocusColumnLeftOrLast {} => Self::FocusColumnLeftOrLast,
-            niri_ipc::Action::FocusColumn { index } => Self::FocusColumn(index),
-            niri_ipc::Action::FocusWindowOrMonitorUp {} => Self::FocusWindowOrMonitorUp,
-            niri_ipc::Action::FocusWindowOrMonitorDown {} => Self::FocusWindowOrMonitorDown,
-            niri_ipc::Action::FocusColumnOrMonitorLeft {} => Self::FocusColumnOrMonitorLeft,
-            niri_ipc::Action::FocusColumnOrMonitorRight {} => Self::FocusColumnOrMonitorRight,
-            niri_ipc::Action::FocusWindowDown {} => Self::FocusWindowDown,
-            niri_ipc::Action::FocusWindowUp {} => Self::FocusWindowUp,
-            niri_ipc::Action::FocusWindowDownOrColumnLeft {} => Self::FocusWindowDownOrColumnLeft,
-            niri_ipc::Action::FocusWindowDownOrColumnRight {} => Self::FocusWindowDownOrColumnRight,
-            niri_ipc::Action::FocusWindowUpOrColumnLeft {} => Self::FocusWindowUpOrColumnLeft,
-            niri_ipc::Action::FocusWindowUpOrColumnRight {} => Self::FocusWindowUpOrColumnRight,
-            niri_ipc::Action::FocusWindowOrWorkspaceDown {} => Self::FocusWindowOrWorkspaceDown,
-            niri_ipc::Action::FocusWindowOrWorkspaceUp {} => Self::FocusWindowOrWorkspaceUp,
-            niri_ipc::Action::FocusWindowTop {} => Self::FocusWindowTop,
-            niri_ipc::Action::FocusWindowBottom {} => Self::FocusWindowBottom,
-            niri_ipc::Action::FocusWindowDownOrTop {} => Self::FocusWindowDownOrTop,
-            niri_ipc::Action::FocusWindowUpOrBottom {} => Self::FocusWindowUpOrBottom,
-            niri_ipc::Action::MoveColumnLeft {} => Self::MoveColumnLeft,
-            niri_ipc::Action::MoveColumnRight {} => Self::MoveColumnRight,
-            niri_ipc::Action::MoveColumnToFirst {} => Self::MoveColumnToFirst,
-            niri_ipc::Action::MoveColumnToLast {} => Self::MoveColumnToLast,
-            niri_ipc::Action::MoveColumnToIndex { index } => Self::MoveColumnToIndex(index),
-            niri_ipc::Action::MoveColumnLeftOrToMonitorLeft {} => {
+            sauce_compositor_ipc::Action::FocusWindow { id } => Self::FocusWindow(id),
+            sauce_compositor_ipc::Action::FocusWindowInColumn { index } => Self::FocusWindowInColumn(index),
+            sauce_compositor_ipc::Action::FocusWindowPrevious {} => Self::FocusWindowPrevious,
+            sauce_compositor_ipc::Action::FocusColumnLeft {} => Self::FocusColumnLeft,
+            sauce_compositor_ipc::Action::FocusColumnRight {} => Self::FocusColumnRight,
+            sauce_compositor_ipc::Action::FocusColumnFirst {} => Self::FocusColumnFirst,
+            sauce_compositor_ipc::Action::FocusColumnLast {} => Self::FocusColumnLast,
+            sauce_compositor_ipc::Action::FocusColumnRightOrFirst {} => Self::FocusColumnRightOrFirst,
+            sauce_compositor_ipc::Action::FocusColumnLeftOrLast {} => Self::FocusColumnLeftOrLast,
+            sauce_compositor_ipc::Action::FocusColumn { index } => Self::FocusColumn(index),
+            sauce_compositor_ipc::Action::FocusWindowOrMonitorUp {} => Self::FocusWindowOrMonitorUp,
+            sauce_compositor_ipc::Action::FocusWindowOrMonitorDown {} => Self::FocusWindowOrMonitorDown,
+            sauce_compositor_ipc::Action::FocusColumnOrMonitorLeft {} => Self::FocusColumnOrMonitorLeft,
+            sauce_compositor_ipc::Action::FocusColumnOrMonitorRight {} => Self::FocusColumnOrMonitorRight,
+            sauce_compositor_ipc::Action::FocusWindowDown {} => Self::FocusWindowDown,
+            sauce_compositor_ipc::Action::FocusWindowUp {} => Self::FocusWindowUp,
+            sauce_compositor_ipc::Action::FocusWindowDownOrColumnLeft {} => Self::FocusWindowDownOrColumnLeft,
+            sauce_compositor_ipc::Action::FocusWindowDownOrColumnRight {} => Self::FocusWindowDownOrColumnRight,
+            sauce_compositor_ipc::Action::FocusWindowUpOrColumnLeft {} => Self::FocusWindowUpOrColumnLeft,
+            sauce_compositor_ipc::Action::FocusWindowUpOrColumnRight {} => Self::FocusWindowUpOrColumnRight,
+            sauce_compositor_ipc::Action::FocusWindowOrWorkspaceDown {} => Self::FocusWindowOrWorkspaceDown,
+            sauce_compositor_ipc::Action::FocusWindowOrWorkspaceUp {} => Self::FocusWindowOrWorkspaceUp,
+            sauce_compositor_ipc::Action::FocusWindowTop {} => Self::FocusWindowTop,
+            sauce_compositor_ipc::Action::FocusWindowBottom {} => Self::FocusWindowBottom,
+            sauce_compositor_ipc::Action::FocusWindowDownOrTop {} => Self::FocusWindowDownOrTop,
+            sauce_compositor_ipc::Action::FocusWindowUpOrBottom {} => Self::FocusWindowUpOrBottom,
+            sauce_compositor_ipc::Action::MoveColumnLeft {} => Self::MoveColumnLeft,
+            sauce_compositor_ipc::Action::MoveColumnRight {} => Self::MoveColumnRight,
+            sauce_compositor_ipc::Action::MoveColumnToFirst {} => Self::MoveColumnToFirst,
+            sauce_compositor_ipc::Action::MoveColumnToLast {} => Self::MoveColumnToLast,
+            sauce_compositor_ipc::Action::MoveColumnToIndex { index } => Self::MoveColumnToIndex(index),
+            sauce_compositor_ipc::Action::MoveColumnLeftOrToMonitorLeft {} => {
                 Self::MoveColumnLeftOrToMonitorLeft
             }
-            niri_ipc::Action::MoveColumnRightOrToMonitorRight {} => {
+            sauce_compositor_ipc::Action::MoveColumnRightOrToMonitorRight {} => {
                 Self::MoveColumnRightOrToMonitorRight
             }
-            niri_ipc::Action::MoveWindowDown {} => Self::MoveWindowDown,
-            niri_ipc::Action::MoveWindowUp {} => Self::MoveWindowUp,
-            niri_ipc::Action::MoveWindowDownOrToWorkspaceDown {} => {
+            sauce_compositor_ipc::Action::MoveWindowDown {} => Self::MoveWindowDown,
+            sauce_compositor_ipc::Action::MoveWindowUp {} => Self::MoveWindowUp,
+            sauce_compositor_ipc::Action::MoveWindowDownOrToWorkspaceDown {} => {
                 Self::MoveWindowDownOrToWorkspaceDown
             }
-            niri_ipc::Action::MoveWindowUpOrToWorkspaceUp {} => Self::MoveWindowUpOrToWorkspaceUp,
-            niri_ipc::Action::ConsumeOrExpelWindowLeft { id: None } => {
+            sauce_compositor_ipc::Action::MoveWindowUpOrToWorkspaceUp {} => Self::MoveWindowUpOrToWorkspaceUp,
+            sauce_compositor_ipc::Action::ConsumeOrExpelWindowLeft { id: None } => {
                 Self::ConsumeOrExpelWindowLeft
             }
-            niri_ipc::Action::ConsumeOrExpelWindowLeft { id: Some(id) } => {
+            sauce_compositor_ipc::Action::ConsumeOrExpelWindowLeft { id: Some(id) } => {
                 Self::ConsumeOrExpelWindowLeftById(id)
             }
-            niri_ipc::Action::ConsumeOrExpelWindowRight { id: None } => {
+            sauce_compositor_ipc::Action::ConsumeOrExpelWindowRight { id: None } => {
                 Self::ConsumeOrExpelWindowRight
             }
-            niri_ipc::Action::ConsumeOrExpelWindowRight { id: Some(id) } => {
+            sauce_compositor_ipc::Action::ConsumeOrExpelWindowRight { id: Some(id) } => {
                 Self::ConsumeOrExpelWindowRightById(id)
             }
-            niri_ipc::Action::ConsumeWindowIntoColumn {} => Self::ConsumeWindowIntoColumn,
-            niri_ipc::Action::ExpelWindowFromColumn {} => Self::ExpelWindowFromColumn,
-            niri_ipc::Action::SwapWindowRight {} => Self::SwapWindowRight,
-            niri_ipc::Action::SwapWindowLeft {} => Self::SwapWindowLeft,
-            niri_ipc::Action::ToggleColumnTabbedDisplay {} => Self::ToggleColumnTabbedDisplay,
-            niri_ipc::Action::SetColumnDisplay { display } => Self::SetColumnDisplay(display),
-            niri_ipc::Action::CenterColumn {} => Self::CenterColumn,
-            niri_ipc::Action::CenterWindow { id: None } => Self::CenterWindow,
-            niri_ipc::Action::CenterWindow { id: Some(id) } => Self::CenterWindowById(id),
-            niri_ipc::Action::CenterVisibleColumns {} => Self::CenterVisibleColumns,
-            niri_ipc::Action::FocusWorkspaceDown {} => Self::FocusWorkspaceDown,
-            niri_ipc::Action::FocusWorkspaceUp {} => Self::FocusWorkspaceUp,
-            niri_ipc::Action::FocusWorkspace { reference } => {
+            sauce_compositor_ipc::Action::ConsumeWindowIntoColumn {} => Self::ConsumeWindowIntoColumn,
+            sauce_compositor_ipc::Action::ExpelWindowFromColumn {} => Self::ExpelWindowFromColumn,
+            sauce_compositor_ipc::Action::SwapWindowRight {} => Self::SwapWindowRight,
+            sauce_compositor_ipc::Action::SwapWindowLeft {} => Self::SwapWindowLeft,
+            sauce_compositor_ipc::Action::ToggleColumnTabbedDisplay {} => Self::ToggleColumnTabbedDisplay,
+            sauce_compositor_ipc::Action::SetColumnDisplay { display } => Self::SetColumnDisplay(display),
+            sauce_compositor_ipc::Action::CenterColumn {} => Self::CenterColumn,
+            sauce_compositor_ipc::Action::CenterWindow { id: None } => Self::CenterWindow,
+            sauce_compositor_ipc::Action::CenterWindow { id: Some(id) } => Self::CenterWindowById(id),
+            sauce_compositor_ipc::Action::CenterVisibleColumns {} => Self::CenterVisibleColumns,
+            sauce_compositor_ipc::Action::FocusWorkspaceDown {} => Self::FocusWorkspaceDown,
+            sauce_compositor_ipc::Action::FocusWorkspaceUp {} => Self::FocusWorkspaceUp,
+            sauce_compositor_ipc::Action::FocusWorkspace { reference } => {
                 Self::FocusWorkspace(WorkspaceReference::from(reference))
             }
-            niri_ipc::Action::FocusWorkspacePrevious {} => Self::FocusWorkspacePrevious,
-            niri_ipc::Action::MoveWindowToWorkspaceDown { focus } => {
+            sauce_compositor_ipc::Action::FocusWorkspacePrevious {} => Self::FocusWorkspacePrevious,
+            sauce_compositor_ipc::Action::MoveWindowToWorkspaceDown { focus } => {
                 Self::MoveWindowToWorkspaceDown(focus)
             }
-            niri_ipc::Action::MoveWindowToWorkspaceUp { focus } => {
+            sauce_compositor_ipc::Action::MoveWindowToWorkspaceUp { focus } => {
                 Self::MoveWindowToWorkspaceUp(focus)
             }
-            niri_ipc::Action::MoveWindowToWorkspace {
+            sauce_compositor_ipc::Action::MoveWindowToWorkspace {
                 window_id: None,
                 reference,
                 focus,
             } => Self::MoveWindowToWorkspace(WorkspaceReference::from(reference), focus),
-            niri_ipc::Action::MoveWindowToWorkspace {
+            sauce_compositor_ipc::Action::MoveWindowToWorkspace {
                 window_id: Some(window_id),
                 reference,
                 focus,
@@ -722,178 +722,178 @@ impl From<niri_ipc::Action> for Action {
                 reference: WorkspaceReference::from(reference),
                 focus,
             },
-            niri_ipc::Action::MoveColumnToWorkspaceDown { focus } => {
+            sauce_compositor_ipc::Action::MoveColumnToWorkspaceDown { focus } => {
                 Self::MoveColumnToWorkspaceDown(focus)
             }
-            niri_ipc::Action::MoveColumnToWorkspaceUp { focus } => {
+            sauce_compositor_ipc::Action::MoveColumnToWorkspaceUp { focus } => {
                 Self::MoveColumnToWorkspaceUp(focus)
             }
-            niri_ipc::Action::MoveColumnToWorkspace { reference, focus } => {
+            sauce_compositor_ipc::Action::MoveColumnToWorkspace { reference, focus } => {
                 Self::MoveColumnToWorkspace(WorkspaceReference::from(reference), focus)
             }
-            niri_ipc::Action::MoveWorkspaceDown {} => Self::MoveWorkspaceDown,
-            niri_ipc::Action::MoveWorkspaceUp {} => Self::MoveWorkspaceUp,
-            niri_ipc::Action::SetWorkspaceName {
+            sauce_compositor_ipc::Action::MoveWorkspaceDown {} => Self::MoveWorkspaceDown,
+            sauce_compositor_ipc::Action::MoveWorkspaceUp {} => Self::MoveWorkspaceUp,
+            sauce_compositor_ipc::Action::SetWorkspaceName {
                 name,
                 workspace: None,
             } => Self::SetWorkspaceName(name),
-            niri_ipc::Action::SetWorkspaceName {
+            sauce_compositor_ipc::Action::SetWorkspaceName {
                 name,
                 workspace: Some(reference),
             } => Self::SetWorkspaceNameByRef {
                 name,
                 reference: WorkspaceReference::from(reference),
             },
-            niri_ipc::Action::UnsetWorkspaceName { reference: None } => Self::UnsetWorkspaceName,
-            niri_ipc::Action::UnsetWorkspaceName {
+            sauce_compositor_ipc::Action::UnsetWorkspaceName { reference: None } => Self::UnsetWorkspaceName,
+            sauce_compositor_ipc::Action::UnsetWorkspaceName {
                 reference: Some(reference),
             } => Self::UnsetWorkSpaceNameByRef(WorkspaceReference::from(reference)),
-            niri_ipc::Action::FocusMonitorLeft {} => Self::FocusMonitorLeft,
-            niri_ipc::Action::FocusMonitorRight {} => Self::FocusMonitorRight,
-            niri_ipc::Action::FocusMonitorDown {} => Self::FocusMonitorDown,
-            niri_ipc::Action::FocusMonitorUp {} => Self::FocusMonitorUp,
-            niri_ipc::Action::FocusMonitorPrevious {} => Self::FocusMonitorPrevious,
-            niri_ipc::Action::FocusMonitorNext {} => Self::FocusMonitorNext,
-            niri_ipc::Action::FocusMonitor { output } => Self::FocusMonitor(output),
-            niri_ipc::Action::MoveWindowToMonitorLeft {} => Self::MoveWindowToMonitorLeft,
-            niri_ipc::Action::MoveWindowToMonitorRight {} => Self::MoveWindowToMonitorRight,
-            niri_ipc::Action::MoveWindowToMonitorDown {} => Self::MoveWindowToMonitorDown,
-            niri_ipc::Action::MoveWindowToMonitorUp {} => Self::MoveWindowToMonitorUp,
-            niri_ipc::Action::MoveWindowToMonitorPrevious {} => Self::MoveWindowToMonitorPrevious,
-            niri_ipc::Action::MoveWindowToMonitorNext {} => Self::MoveWindowToMonitorNext,
-            niri_ipc::Action::MoveWindowToMonitor { id: None, output } => {
+            sauce_compositor_ipc::Action::FocusMonitorLeft {} => Self::FocusMonitorLeft,
+            sauce_compositor_ipc::Action::FocusMonitorRight {} => Self::FocusMonitorRight,
+            sauce_compositor_ipc::Action::FocusMonitorDown {} => Self::FocusMonitorDown,
+            sauce_compositor_ipc::Action::FocusMonitorUp {} => Self::FocusMonitorUp,
+            sauce_compositor_ipc::Action::FocusMonitorPrevious {} => Self::FocusMonitorPrevious,
+            sauce_compositor_ipc::Action::FocusMonitorNext {} => Self::FocusMonitorNext,
+            sauce_compositor_ipc::Action::FocusMonitor { output } => Self::FocusMonitor(output),
+            sauce_compositor_ipc::Action::MoveWindowToMonitorLeft {} => Self::MoveWindowToMonitorLeft,
+            sauce_compositor_ipc::Action::MoveWindowToMonitorRight {} => Self::MoveWindowToMonitorRight,
+            sauce_compositor_ipc::Action::MoveWindowToMonitorDown {} => Self::MoveWindowToMonitorDown,
+            sauce_compositor_ipc::Action::MoveWindowToMonitorUp {} => Self::MoveWindowToMonitorUp,
+            sauce_compositor_ipc::Action::MoveWindowToMonitorPrevious {} => Self::MoveWindowToMonitorPrevious,
+            sauce_compositor_ipc::Action::MoveWindowToMonitorNext {} => Self::MoveWindowToMonitorNext,
+            sauce_compositor_ipc::Action::MoveWindowToMonitor { id: None, output } => {
                 Self::MoveWindowToMonitor(output)
             }
-            niri_ipc::Action::MoveWindowToMonitor {
+            sauce_compositor_ipc::Action::MoveWindowToMonitor {
                 id: Some(id),
                 output,
             } => Self::MoveWindowToMonitorById { id, output },
-            niri_ipc::Action::MoveColumnToMonitorLeft {} => Self::MoveColumnToMonitorLeft,
-            niri_ipc::Action::MoveColumnToMonitorRight {} => Self::MoveColumnToMonitorRight,
-            niri_ipc::Action::MoveColumnToMonitorDown {} => Self::MoveColumnToMonitorDown,
-            niri_ipc::Action::MoveColumnToMonitorUp {} => Self::MoveColumnToMonitorUp,
-            niri_ipc::Action::MoveColumnToMonitorPrevious {} => Self::MoveColumnToMonitorPrevious,
-            niri_ipc::Action::MoveColumnToMonitorNext {} => Self::MoveColumnToMonitorNext,
-            niri_ipc::Action::MoveColumnToMonitor { output } => Self::MoveColumnToMonitor(output),
-            niri_ipc::Action::SetWindowWidth { id: None, change } => Self::SetWindowWidth(change),
-            niri_ipc::Action::SetWindowWidth {
+            sauce_compositor_ipc::Action::MoveColumnToMonitorLeft {} => Self::MoveColumnToMonitorLeft,
+            sauce_compositor_ipc::Action::MoveColumnToMonitorRight {} => Self::MoveColumnToMonitorRight,
+            sauce_compositor_ipc::Action::MoveColumnToMonitorDown {} => Self::MoveColumnToMonitorDown,
+            sauce_compositor_ipc::Action::MoveColumnToMonitorUp {} => Self::MoveColumnToMonitorUp,
+            sauce_compositor_ipc::Action::MoveColumnToMonitorPrevious {} => Self::MoveColumnToMonitorPrevious,
+            sauce_compositor_ipc::Action::MoveColumnToMonitorNext {} => Self::MoveColumnToMonitorNext,
+            sauce_compositor_ipc::Action::MoveColumnToMonitor { output } => Self::MoveColumnToMonitor(output),
+            sauce_compositor_ipc::Action::SetWindowWidth { id: None, change } => Self::SetWindowWidth(change),
+            sauce_compositor_ipc::Action::SetWindowWidth {
                 id: Some(id),
                 change,
             } => Self::SetWindowWidthById { id, change },
-            niri_ipc::Action::SetWindowHeight { id: None, change } => Self::SetWindowHeight(change),
-            niri_ipc::Action::SetWindowHeight {
+            sauce_compositor_ipc::Action::SetWindowHeight { id: None, change } => Self::SetWindowHeight(change),
+            sauce_compositor_ipc::Action::SetWindowHeight {
                 id: Some(id),
                 change,
             } => Self::SetWindowHeightById { id, change },
-            niri_ipc::Action::ResetWindowHeight { id: None } => Self::ResetWindowHeight,
-            niri_ipc::Action::ResetWindowHeight { id: Some(id) } => Self::ResetWindowHeightById(id),
-            niri_ipc::Action::SwitchPresetColumnWidth {} => Self::SwitchPresetColumnWidth,
-            niri_ipc::Action::SwitchPresetColumnWidthBack {} => Self::SwitchPresetColumnWidthBack,
-            niri_ipc::Action::SwitchPresetWindowWidth { id: None } => Self::SwitchPresetWindowWidth,
-            niri_ipc::Action::SwitchPresetWindowWidthBack { id: None } => {
+            sauce_compositor_ipc::Action::ResetWindowHeight { id: None } => Self::ResetWindowHeight,
+            sauce_compositor_ipc::Action::ResetWindowHeight { id: Some(id) } => Self::ResetWindowHeightById(id),
+            sauce_compositor_ipc::Action::SwitchPresetColumnWidth {} => Self::SwitchPresetColumnWidth,
+            sauce_compositor_ipc::Action::SwitchPresetColumnWidthBack {} => Self::SwitchPresetColumnWidthBack,
+            sauce_compositor_ipc::Action::SwitchPresetWindowWidth { id: None } => Self::SwitchPresetWindowWidth,
+            sauce_compositor_ipc::Action::SwitchPresetWindowWidthBack { id: None } => {
                 Self::SwitchPresetWindowWidthBack
             }
-            niri_ipc::Action::SwitchPresetWindowWidth { id: Some(id) } => {
+            sauce_compositor_ipc::Action::SwitchPresetWindowWidth { id: Some(id) } => {
                 Self::SwitchPresetWindowWidthById(id)
             }
-            niri_ipc::Action::SwitchPresetWindowWidthBack { id: Some(id) } => {
+            sauce_compositor_ipc::Action::SwitchPresetWindowWidthBack { id: Some(id) } => {
                 Self::SwitchPresetWindowWidthBackById(id)
             }
-            niri_ipc::Action::SwitchPresetWindowHeight { id: None } => {
+            sauce_compositor_ipc::Action::SwitchPresetWindowHeight { id: None } => {
                 Self::SwitchPresetWindowHeight
             }
-            niri_ipc::Action::SwitchPresetWindowHeightBack { id: None } => {
+            sauce_compositor_ipc::Action::SwitchPresetWindowHeightBack { id: None } => {
                 Self::SwitchPresetWindowHeightBack
             }
-            niri_ipc::Action::SwitchPresetWindowHeight { id: Some(id) } => {
+            sauce_compositor_ipc::Action::SwitchPresetWindowHeight { id: Some(id) } => {
                 Self::SwitchPresetWindowHeightById(id)
             }
-            niri_ipc::Action::SwitchPresetWindowHeightBack { id: Some(id) } => {
+            sauce_compositor_ipc::Action::SwitchPresetWindowHeightBack { id: Some(id) } => {
                 Self::SwitchPresetWindowHeightBackById(id)
             }
-            niri_ipc::Action::MaximizeColumn {} => Self::MaximizeColumn,
-            niri_ipc::Action::MaximizeWindowToEdges { id: None } => Self::MaximizeWindowToEdges,
-            niri_ipc::Action::MaximizeWindowToEdges { id: Some(id) } => {
+            sauce_compositor_ipc::Action::MaximizeColumn {} => Self::MaximizeColumn,
+            sauce_compositor_ipc::Action::MaximizeWindowToEdges { id: None } => Self::MaximizeWindowToEdges,
+            sauce_compositor_ipc::Action::MaximizeWindowToEdges { id: Some(id) } => {
                 Self::MaximizeWindowToEdgesById(id)
             }
-            niri_ipc::Action::SetColumnWidth { change } => Self::SetColumnWidth(change),
-            niri_ipc::Action::ExpandColumnToAvailableWidth {} => Self::ExpandColumnToAvailableWidth,
-            niri_ipc::Action::SwitchLayout { layout } => Self::SwitchLayout(layout),
-            niri_ipc::Action::ShowHotkeyOverlay {} => Self::ShowHotkeyOverlay,
-            niri_ipc::Action::MoveWorkspaceToMonitorLeft {} => Self::MoveWorkspaceToMonitorLeft,
-            niri_ipc::Action::MoveWorkspaceToMonitorRight {} => Self::MoveWorkspaceToMonitorRight,
-            niri_ipc::Action::MoveWorkspaceToMonitorDown {} => Self::MoveWorkspaceToMonitorDown,
-            niri_ipc::Action::MoveWorkspaceToMonitorUp {} => Self::MoveWorkspaceToMonitorUp,
-            niri_ipc::Action::MoveWorkspaceToMonitorPrevious {} => {
+            sauce_compositor_ipc::Action::SetColumnWidth { change } => Self::SetColumnWidth(change),
+            sauce_compositor_ipc::Action::ExpandColumnToAvailableWidth {} => Self::ExpandColumnToAvailableWidth,
+            sauce_compositor_ipc::Action::SwitchLayout { layout } => Self::SwitchLayout(layout),
+            sauce_compositor_ipc::Action::ShowHotkeyOverlay {} => Self::ShowHotkeyOverlay,
+            sauce_compositor_ipc::Action::MoveWorkspaceToMonitorLeft {} => Self::MoveWorkspaceToMonitorLeft,
+            sauce_compositor_ipc::Action::MoveWorkspaceToMonitorRight {} => Self::MoveWorkspaceToMonitorRight,
+            sauce_compositor_ipc::Action::MoveWorkspaceToMonitorDown {} => Self::MoveWorkspaceToMonitorDown,
+            sauce_compositor_ipc::Action::MoveWorkspaceToMonitorUp {} => Self::MoveWorkspaceToMonitorUp,
+            sauce_compositor_ipc::Action::MoveWorkspaceToMonitorPrevious {} => {
                 Self::MoveWorkspaceToMonitorPrevious
             }
-            niri_ipc::Action::MoveWorkspaceToIndex {
+            sauce_compositor_ipc::Action::MoveWorkspaceToIndex {
                 index,
                 reference: Some(reference),
             } => Self::MoveWorkspaceToIndexByRef {
                 new_idx: index,
                 reference: WorkspaceReference::from(reference),
             },
-            niri_ipc::Action::MoveWorkspaceToIndex {
+            sauce_compositor_ipc::Action::MoveWorkspaceToIndex {
                 index,
                 reference: None,
             } => Self::MoveWorkspaceToIndex(index),
-            niri_ipc::Action::MoveWorkspaceToMonitor {
+            sauce_compositor_ipc::Action::MoveWorkspaceToMonitor {
                 output,
                 reference: Some(reference),
             } => Self::MoveWorkspaceToMonitorByRef {
                 output_name: output,
                 reference: WorkspaceReference::from(reference),
             },
-            niri_ipc::Action::MoveWorkspaceToMonitor {
+            sauce_compositor_ipc::Action::MoveWorkspaceToMonitor {
                 output,
                 reference: None,
             } => Self::MoveWorkspaceToMonitor(output),
-            niri_ipc::Action::MoveWorkspaceToMonitorNext {} => Self::MoveWorkspaceToMonitorNext,
-            niri_ipc::Action::ToggleDebugTint {} => Self::ToggleDebugTint,
-            niri_ipc::Action::DebugToggleOpaqueRegions {} => Self::DebugToggleOpaqueRegions,
-            niri_ipc::Action::DebugToggleDamage {} => Self::DebugToggleDamage,
-            niri_ipc::Action::ToggleTouchpad {} => Self::ToggleTouchpad,
-            niri_ipc::Action::ToggleWindowFloating { id: None } => Self::ToggleWindowFloating,
-            niri_ipc::Action::ToggleWindowFloating { id: Some(id) } => {
+            sauce_compositor_ipc::Action::MoveWorkspaceToMonitorNext {} => Self::MoveWorkspaceToMonitorNext,
+            sauce_compositor_ipc::Action::ToggleDebugTint {} => Self::ToggleDebugTint,
+            sauce_compositor_ipc::Action::DebugToggleOpaqueRegions {} => Self::DebugToggleOpaqueRegions,
+            sauce_compositor_ipc::Action::DebugToggleDamage {} => Self::DebugToggleDamage,
+            sauce_compositor_ipc::Action::ToggleTouchpad {} => Self::ToggleTouchpad,
+            sauce_compositor_ipc::Action::ToggleWindowFloating { id: None } => Self::ToggleWindowFloating,
+            sauce_compositor_ipc::Action::ToggleWindowFloating { id: Some(id) } => {
                 Self::ToggleWindowFloatingById(id)
             }
-            niri_ipc::Action::MoveWindowToFloating { id: None } => Self::MoveWindowToFloating,
-            niri_ipc::Action::MoveWindowToFloating { id: Some(id) } => {
+            sauce_compositor_ipc::Action::MoveWindowToFloating { id: None } => Self::MoveWindowToFloating,
+            sauce_compositor_ipc::Action::MoveWindowToFloating { id: Some(id) } => {
                 Self::MoveWindowToFloatingById(id)
             }
-            niri_ipc::Action::MoveWindowToTiling { id: None } => Self::MoveWindowToTiling,
-            niri_ipc::Action::MoveWindowToTiling { id: Some(id) } => {
+            sauce_compositor_ipc::Action::MoveWindowToTiling { id: None } => Self::MoveWindowToTiling,
+            sauce_compositor_ipc::Action::MoveWindowToTiling { id: Some(id) } => {
                 Self::MoveWindowToTilingById(id)
             }
-            niri_ipc::Action::FocusFloating {} => Self::FocusFloating,
-            niri_ipc::Action::FocusTiling {} => Self::FocusTiling,
-            niri_ipc::Action::SwitchFocusBetweenFloatingAndTiling {} => {
+            sauce_compositor_ipc::Action::FocusFloating {} => Self::FocusFloating,
+            sauce_compositor_ipc::Action::FocusTiling {} => Self::FocusTiling,
+            sauce_compositor_ipc::Action::SwitchFocusBetweenFloatingAndTiling {} => {
                 Self::SwitchFocusBetweenFloatingAndTiling
             }
-            niri_ipc::Action::MoveFloatingWindow { id, x, y } => {
+            sauce_compositor_ipc::Action::MoveFloatingWindow { id, x, y } => {
                 Self::MoveFloatingWindowById { id, x, y }
             }
-            niri_ipc::Action::ToggleWindowRuleOpacity { id: None } => Self::ToggleWindowRuleOpacity,
-            niri_ipc::Action::ToggleWindowRuleOpacity { id: Some(id) } => {
+            sauce_compositor_ipc::Action::ToggleWindowRuleOpacity { id: None } => Self::ToggleWindowRuleOpacity,
+            sauce_compositor_ipc::Action::ToggleWindowRuleOpacity { id: Some(id) } => {
                 Self::ToggleWindowRuleOpacityById(id)
             }
-            niri_ipc::Action::SetDynamicCastWindow { id: None } => Self::SetDynamicCastWindow,
-            niri_ipc::Action::SetDynamicCastWindow { id: Some(id) } => {
+            sauce_compositor_ipc::Action::SetDynamicCastWindow { id: None } => Self::SetDynamicCastWindow,
+            sauce_compositor_ipc::Action::SetDynamicCastWindow { id: Some(id) } => {
                 Self::SetDynamicCastWindowById(id)
             }
-            niri_ipc::Action::SetDynamicCastMonitor { output } => {
+            sauce_compositor_ipc::Action::SetDynamicCastMonitor { output } => {
                 Self::SetDynamicCastMonitor(output)
             }
-            niri_ipc::Action::ClearDynamicCastTarget {} => Self::ClearDynamicCastTarget,
-            niri_ipc::Action::StopCast { session_id } => Self::StopCast(session_id),
-            niri_ipc::Action::ToggleOverview {} => Self::ToggleOverview,
-            niri_ipc::Action::OpenOverview {} => Self::OpenOverview,
-            niri_ipc::Action::CloseOverview {} => Self::CloseOverview,
-            niri_ipc::Action::ToggleWindowUrgent { id } => Self::ToggleWindowUrgent(id),
-            niri_ipc::Action::SetWindowUrgent { id } => Self::SetWindowUrgent(id),
-            niri_ipc::Action::UnsetWindowUrgent { id } => Self::UnsetWindowUrgent(id),
-            niri_ipc::Action::LoadConfigFile { path } => Self::LoadConfigFile(path),
+            sauce_compositor_ipc::Action::ClearDynamicCastTarget {} => Self::ClearDynamicCastTarget,
+            sauce_compositor_ipc::Action::StopCast { session_id } => Self::StopCast(session_id),
+            sauce_compositor_ipc::Action::ToggleOverview {} => Self::ToggleOverview,
+            sauce_compositor_ipc::Action::OpenOverview {} => Self::OpenOverview,
+            sauce_compositor_ipc::Action::CloseOverview {} => Self::CloseOverview,
+            sauce_compositor_ipc::Action::ToggleWindowUrgent { id } => Self::ToggleWindowUrgent(id),
+            sauce_compositor_ipc::Action::SetWindowUrgent { id } => Self::SetWindowUrgent(id),
+            sauce_compositor_ipc::Action::UnsetWindowUrgent { id } => Self::UnsetWindowUrgent(id),
+            sauce_compositor_ipc::Action::LoadConfigFile { path } => Self::LoadConfigFile(path),
         }
     }
 }

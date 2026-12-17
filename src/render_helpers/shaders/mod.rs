@@ -3,7 +3,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 
 use glam::Mat3;
-use niri_config::{Config, CustomShaderEffect, CustomShaderRule, ShaderParam, ShaderParamValue};
+use sauce_compositor_config::{Config, CustomShaderEffect, CustomShaderRule, ShaderParam, ShaderParamValue};
 use smithay::backend::renderer::gles::{
     GlesError, GlesFrame, GlesRenderer, GlesTexProgram, Uniform, UniformName, UniformType,
     UniformValue,

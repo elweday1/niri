@@ -15,18 +15,18 @@ use clap::{CommandFactory, Parser};
 use clap_complete::Shell;
 use clap_complete_nushell::Nushell;
 use directories::ProjectDirs;
-use niri::cli::{Cli, CompletionShell, Sub};
+use sauce_compositor::cli::{Cli, CompletionShell, Sub};
 #[cfg(feature = "dbus")]
-use niri::dbus;
-use niri::ipc::client::handle_msg;
-use niri::niri::State;
-use niri::utils::spawning::{
+use sauce_compositor::dbus;
+use sauce_compositor::ipc::client::handle_msg;
+use sauce_compositor::niri::State;
+use sauce_compositor::utils::spawning::{
     spawn, spawn_sh, store_and_increase_nofile_rlimit, CHILD_DISPLAY, CHILD_ENV,
     REMOVE_ENV_RUST_BACKTRACE, REMOVE_ENV_RUST_LIB_BACKTRACE,
 };
-use niri::utils::{cause_panic, version, watcher, xwayland, IS_SYSTEMD_SERVICE};
-use niri_config::{Config, ConfigPath};
-use niri_ipc::socket::SOCKET_PATH_ENV;
+use sauce_compositor::utils::{cause_panic, version, watcher, xwayland, IS_SYSTEMD_SERVICE};
+use sauce_compositor_config::{Config, ConfigPath};
+use sauce_compositor_ipc::socket::SOCKET_PATH_ENV;
 use sd_notify::NotifyState;
 use smithay::reexports::wayland_server::Display;
 use tracing_subscriber::EnvFilter;
@@ -141,7 +141,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     // Needs to be done before starting Tracy, so that it applies to Tracy's threads.
-    niri::utils::signals::block_early().unwrap();
+    sauce_compositor::utils::signals::block_early().unwrap();
 
     // Avoid starting Tracy for the `niri msg` code path since starting/stopping Tracy is a bit
     // slow.
@@ -175,7 +175,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut event_loop = EventLoop::<State>::try_new().unwrap();
 
     // Handle Ctrl+C and other signals.
-    niri::utils::signals::listen(&event_loop.handle());
+    sauce_compositor::utils::signals::listen(&event_loop.handle());
 
     // Create the compositor.
     let display = Display::new().unwrap();
@@ -266,13 +266,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         spawn_sh(elem.command, None);
     }
 
-    // Show the config error notification right away if needed.
+    // Emit config load status on IPC.
     if config_errored {
-        state.niri.config_error_notification.show();
         state.ipc_config_loaded(true);
-    } else if let Some(path) = config_created_at {
-        state.niri.config_error_notification.show_created(path);
+        state.ipc_emit_event(sauce_compositor_ipc::Event::CompositorError {
+            message: String::from("Failed to parse configuration at startup"),
+            code: String::from("CONFIG_PARSE_ERROR"),
+        });
     }
+    let _ = config_created_at;
 
     // Run the compositor.
     event_loop

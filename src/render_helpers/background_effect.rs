@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex};
 
-use niri_config::{CornerRadius, CustomShaderEffect};
+use sauce_compositor_config::{CornerRadius, CustomShaderEffect};
 use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::utils::{Logical, Point, Rectangle, Scale};
 use smithay::wayland::alpha_modifier::AlphaModifierSurfaceCachedState;
@@ -27,7 +27,7 @@ pub struct BackgroundEffect {
     /// Stored here in addition to `RenderParams` to damage when it changes.
     // FIXME: would be good to remove this duplication of radius.
     corner_radius: CornerRadius,
-    blur_config: niri_config::Blur,
+    blur_config: sauce_compositor_config::Blur,
     options: Options,
 }
 
@@ -94,7 +94,7 @@ impl BackgroundEffect {
             nonxray: FramebufferEffect::new(),
             damage: ExtraDamage::new(),
             corner_radius: CornerRadius::default(),
-            blur_config: niri_config::Blur::default(),
+            blur_config: sauce_compositor_config::Blur::default(),
             options: Options::default(),
         }
     }
@@ -105,7 +105,7 @@ impl BackgroundEffect {
         self.nonxray.damage();
     }
 
-    pub fn update_config(&mut self, config: niri_config::Blur) {
+    pub fn update_config(&mut self, config: sauce_compositor_config::Blur) {
         if self.blur_config == config {
             return;
         }
@@ -118,7 +118,7 @@ impl BackgroundEffect {
     pub fn update_render_elements(
         &mut self,
         corner_radius: CornerRadius,
-        effect: &niri_config::BackgroundEffect,
+        effect: &sauce_compositor_config::BackgroundEffect,
         has_blur_region: bool,
     ) {
         // If the surface explicitly requests a blur region, default blur to true.
@@ -314,7 +314,7 @@ pub struct BackdropSnapshot {
     pub blur_capsules: Option<Arc<Vec<GlassCapsule>>>,
     pub surface_geo: Rectangle<f64, Logical>,
     pub corner_radius: CornerRadius,
-    pub effect: niri_config::BackgroundEffect,
+    pub effect: sauce_compositor_config::BackgroundEffect,
     pub background_effect: BackgroundEffect,
 }
 
@@ -322,9 +322,9 @@ impl BackdropSnapshot {
     pub fn capture(
         surface: &WlSurface,
         surface_off: Point<f64, Logical>,
-        blur_config: niri_config::Blur,
+        blur_config: sauce_compositor_config::Blur,
         corner_radius: CornerRadius,
-        effect: niri_config::BackgroundEffect,
+        effect: sauce_compositor_config::BackgroundEffect,
     ) -> Option<Self> {
         with_states(surface, |states| {
             let (blur_region, blur_capsules) = get_cached_blur_region_with_capsules(states);
@@ -398,9 +398,9 @@ pub fn render_for_tile(
     surface: &WlSurface,
     surface_off: Point<f64, Logical>,
     surface_anim_scale: Scale<f64>,
-    blur_config: niri_config::Blur,
+    blur_config: sauce_compositor_config::Blur,
     radius: CornerRadius,
-    effect: &niri_config::BackgroundEffect,
+    effect: &sauce_compositor_config::BackgroundEffect,
     should_block_out: bool,
     alpha: f32,
     time: f32,

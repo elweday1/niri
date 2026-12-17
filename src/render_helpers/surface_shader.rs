@@ -1,5 +1,5 @@
 use glam::{Mat3, Vec2, Vec3, Vec3Swizzles};
-use niri_config::{CornerRadius, CustomShaderEffect};
+use sauce_compositor_config::{CornerRadius, CustomShaderEffect};
 use smithay::backend::renderer::buffer_y_inverted;
 use smithay::backend::renderer::element::surface::WaylandSurfaceRenderElement;
 use smithay::backend::renderer::element::{Element, Id, Kind, RenderElement, UnderlyingStorage};

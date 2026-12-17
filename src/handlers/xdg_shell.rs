@@ -1,7 +1,7 @@
 use std::cell::Cell;
 
 use calloop::Interest;
-use niri_config::PresetSize;
+use sauce_compositor_config::PresetSize;
 use smithay::backend::input::InputTime;
 use smithay::desktop::{
     find_popup_root_surface, get_popup_toplevel_coords, layer_map_for_output, utils, LayerSurface,
@@ -333,20 +333,12 @@ impl XdgShellHandler for State {
         // We need to hand out the grab in a way consistent with what update_keyboard_focus()
         // thinks the current focus is, otherwise it will desync and cause weird issues with
         // keyboard focus being at the wrong place.
-        if self.niri.exit_confirm_dialog.is_open() {
-            trace!("ignoring popup grab because the exit confirm dialog is open");
-            let _ = PopupManager::dismiss_popup(&root, &popup);
-            return;
-        } else if self.niri.is_locked() {
+        if self.niri.is_locked() {
             if Some(&root) != self.niri.lock_surface_focus().as_ref() {
                 trace!("ignoring popup grab because the session is locked");
                 let _ = PopupManager::dismiss_popup(&root, &popup);
                 return;
             }
-        } else if self.niri.screenshot_ui.is_open() {
-            trace!("ignoring popup grab because the screenshot UI is open");
-            let _ = PopupManager::dismiss_popup(&root, &popup);
-            return;
         } else if let Some(output) = self.niri.layout.active_output() {
             let layers = layer_map_for_output(output);
 

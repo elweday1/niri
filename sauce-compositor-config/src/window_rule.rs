@@ -1,5 +1,5 @@
 use knuffel::errors::DecodeError;
-use niri_ipc::ColumnDisplay;
+use sauce_compositor_ipc::ColumnDisplay;
 
 use crate::appearance::{
     BackgroundEffect, BackgroundEffectRule, BlockOutFrom, BorderRule, CornerRadius,

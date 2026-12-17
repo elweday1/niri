@@ -1857,6 +1857,32 @@ pub enum Event {
         /// disabled in hardware, or via `input { touchpad { off; } }`—this is not reflected here.
         on: bool,
     },
+    /// User requested the hotkey overlay (rendered by external shell/client).
+    HotkeyOverlayRequested,
+    /// User requested compositor exit confirmation (rendered by external shell/client).
+    ExitRequested,
+    /// User requested interactive screenshot UI (rendered by external shell/client).
+    ScreenshotRequested {
+        /// Whether to include the pointer in the screenshot.
+        show_pointer: bool,
+    },
+    /// A compositor/configuration error occurred (rendered by external shell/client).
+    CompositorError {
+        /// Human-readable error message.
+        message: String,
+        /// Machine-readable error code.
+        code: String,
+    },
+    /// A custom event-emitting keybind (`BindAction::Emit(topic)`) was triggered.
+    CustomBindTriggered {
+        /// Arbitrary topic string configured on the keybind.
+        topic: String,
+    },
+    /// The live compositor state was updated via IPC (`patch`, `apply`, or `revert`).
+    StateChanged {
+        /// Whether the change is an ephemeral preview (not committed to state).
+        ephemeral: bool,
+    },
 }
 
 impl From<Duration> for Timestamp {

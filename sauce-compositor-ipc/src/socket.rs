@@ -69,8 +69,8 @@ impl Socket {
     /// # Examples
     ///
     /// ```no_run
-    /// use niri_ipc::{Request, Response};
-    /// use niri_ipc::socket::Socket;
+    /// use sauce_compositor_ipc::{Request, Response};
+    /// use sauce_compositor_ipc::socket::Socket;
     ///
     /// fn main() -> std::io::Result<()> {
     ///     let mut socket = Socket::connect()?;

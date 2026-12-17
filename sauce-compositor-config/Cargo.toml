@@ -1,5 +1,5 @@
 [package]
-name = "niri-config"
+name = "sauce-compositor-config"
 version.workspace = true
 description.workspace = true
 authors.workspace = true
@@ -12,7 +12,7 @@ bitflags.workspace = true
 csscolorparser = "0.8"
 knuffel = "3.2.0"
 miette = { version = "5.10.0", features = ["fancy-no-backtrace"] }
-niri-ipc = { version = "26.4.0", path = "../niri-ipc" }
+sauce-compositor-ipc = { version = "26.4.0", path = "../sauce-compositor-ipc" }
 regex = "1.13.1"
 smithay = { workspace = true, features = ["backend_libinput"] }
 tracing.workspace = true

@@ -1,18 +1,13 @@
 use std::cell::RefCell;
-use std::cmp::min;
 use std::collections::HashMap;
 use std::mem;
 use std::rc::Rc;
 use std::time::Duration;
 
-use anyhow::ensure;
-use niri_config::{
+use sauce_compositor_config::{
     Action, Bind, BoundAction, Color, Config, CornerRadius, GradientInterpolation, Key, Modifiers,
     MruDirection, MruFilter, MruScope, Trigger,
 };
-use pango::FontDescription;
-use pangocairo::cairo::{self, ImageSurface};
-use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::element::utils::{
     Relocate, RelocateRenderElement, RescaleRenderElement,
 };
@@ -21,7 +16,7 @@ use smithay::backend::renderer::gles::{GlesRenderer, GlesTexture};
 use smithay::backend::renderer::Color32F;
 use smithay::input::keyboard::Keysym;
 use smithay::output::Output;
-use smithay::utils::{Logical, Point, Rectangle, Scale, Size, Transform};
+use smithay::utils::{Logical, Point, Rectangle, Scale, Size};
 
 use crate::animation::{Animation, Clock};
 use crate::layout::focus_ring::{FocusRing, FocusRingRenderElement};
@@ -221,7 +216,7 @@ struct Thumbnail {
     size: Size<i32, Logical>,
 
     clock: Clock,
-    config: niri_config::MruPreviews,
+    config: sauce_compositor_config::MruPreviews,
     open_animation: Option<Animation>,
     move_animation: Option<MoveAnimation>,
     title_texture: RefCell<TitleTexture>,
@@ -230,16 +225,16 @@ struct Thumbnail {
 }
 
 impl Thumbnail {
-    fn from_mapped(mapped: &Mapped, clock: Clock, config: niri_config::MruPreviews) -> Self {
+    fn from_mapped(mapped: &Mapped, clock: Clock, config: sauce_compositor_config::MruPreviews) -> Self {
         let app_id = with_toplevel_role(mapped.toplevel(), |role| role.app_id.clone());
 
-        let background = FocusRing::new(niri_config::FocusRing {
+        let background = FocusRing::new(sauce_compositor_config::FocusRing {
             off: false,
             width: 0.,
             active_gradient: None,
             ..Default::default()
         });
-        let border = FocusRing::new(niri_config::FocusRing {
+        let border = FocusRing::new(sauce_compositor_config::FocusRing {
             off: false,
             active_gradient: None,
             ..Default::default()
@@ -272,7 +267,7 @@ impl Thumbnail {
     }
 
     /// Animate thumbnail motion from given location.
-    fn animate_move_from_with_config(&mut self, from: f64, config: niri_config::Animation) {
+    fn animate_move_from_with_config(&mut self, from: f64, config: sauce_compositor_config::Animation) {
         let current_offset = self.render_offset();
 
         // Preserve the previous config if ongoing.
@@ -287,7 +282,7 @@ impl Thumbnail {
         });
     }
 
-    fn animate_open_with_config(&mut self, config: niri_config::Animation) {
+    fn animate_open_with_config(&mut self, config: sauce_compositor_config::Animation) {
         self.open_animation = Some(Animation::new(self.clock.clone(), 0., 1., 0., config));
     }
 
@@ -339,7 +334,7 @@ impl Thumbnail {
     fn render<R: NiriRenderer>(
         &self,
         mut ctx: RenderCtx<R>,
-        config: &niri_config::RecentWindows,
+        config: &sauce_compositor_config::RecentWindows,
         mapped: &Mapped,
         preview_geo: Rectangle<f64, Logical>,
         scale: f64,
@@ -884,7 +879,7 @@ impl ViewPos {
     fn animate_from_with_config(
         &mut self,
         from: f64,
-        config: niri_config::Animation,
+        config: sauce_compositor_config::Animation,
         clock: Clock,
     ) {
         // FIXME: also compute and use current velocity.
@@ -1639,16 +1634,13 @@ impl Inner {
 }
 
 impl TitleTexture {
-    fn get(&mut self, renderer: &mut GlesRenderer, title: &str, scale: f64) -> Option<MruTexture> {
+    fn get(&mut self, _renderer: &mut GlesRenderer, title: &str, scale: f64) -> Option<MruTexture> {
         if self.title != title || self.scale != scale {
             self.texture = None;
             self.title = title.to_owned();
             self.scale = scale;
         }
-
-        self.texture
-            .get_or_insert_with(|| generate_title_texture(renderer, title, scale).ok())
-            .clone()
+        None
     }
 
     fn get_stale(&self) -> Option<&MruTexture> {
@@ -1660,174 +1652,19 @@ impl TitleTexture {
     }
 }
 
-fn generate_title_texture(
-    renderer: &mut GlesRenderer,
-    title: &str,
-    scale: f64,
-) -> anyhow::Result<MruTexture> {
-    let _span = tracy_client::span!("mru::generate_title_texture");
-
-    let mut font = FontDescription::from_string(FONT);
-    font.set_absolute_size(to_physical_precise_round(scale, font.size()));
-
-    let surface = ImageSurface::create(cairo::Format::ARgb32, 0, 0)?;
-    let cr = cairo::Context::new(&surface)?;
-    let layout = pangocairo::functions::create_layout(&cr);
-    layout.context().set_round_glyph_positions(false);
-    // On Window CSD, line breaks are either stripped or replaced with the linebreak symbol anyway.
-    // No use rendering it as multiple lines.
-    layout.set_single_paragraph_mode(true);
-    layout.set_font_description(Some(&font));
-    layout.set_text(title);
-
-    let (width, height) = layout.pixel_size();
-    ensure!(width > 0 && height > 0);
-
-    // Guard against overly long window titles.
-    let width = min(width, 16383);
-    let height = min(height, 16383);
-
-    let surface = ImageSurface::create(cairo::Format::ARgb32, width, height)?;
-    let cr = cairo::Context::new(&surface)?;
-    cr.set_source_rgb(1., 1., 1.);
-    pangocairo::functions::show_layout(&cr, &layout);
-
-    drop(cr);
-    let data = surface.take_data().unwrap();
-    let buffer = TextureBuffer::from_memory(
-        renderer,
-        &data,
-        Fourcc::Argb8888,
-        (width, height),
-        false,
-        scale,
-        Transform::Normal,
-        Vec::new(),
-    )?;
-
-    Ok(buffer)
-}
-
 impl ScopePanel {
     fn get(
         &mut self,
-        renderer: &mut GlesRenderer,
+        _renderer: &mut GlesRenderer,
         scale: f64,
-        scope: MruScope,
+        _scope: MruScope,
     ) -> Option<MruTexture> {
         if self.scale != scale {
             self.textures = None;
             self.scale = scale;
         }
-
-        self.textures
-            .get_or_insert_with(|| generate_scope_panels(renderer, scale).ok())
-            .as_ref()
-            .map(|x| x[scope as usize].clone())
+        None
     }
-}
-
-fn generate_scope_panels(
-    renderer: &mut GlesRenderer,
-    scale: f64,
-) -> anyhow::Result<[MruTexture; 3]> {
-    fn make_panel_text(idx: usize) -> String {
-        let span_unselected = "<span fgcolor='#999999'>";
-        let span_end = "</span>";
-        let span_shortcut = "<span face='mono' bgcolor='#2C2C2C' letter_spacing='5000'><b>";
-        let span_shortcut_end = "</b></span>";
-
-        // Starts with a zero-width space to make letter_spacing work on the left.
-        let mut buf =
-            format!("\u{200B}{span_unselected}{span_shortcut}S{span_shortcut_end}cope:{span_end}");
-
-        for scope in SCOPE_CYCLE {
-            buf.push_str("  ");
-            if scope as usize != idx {
-                buf.push_str(span_unselected);
-            }
-            let text = match scope {
-                MruScope::All => format!("{span_shortcut}A{span_shortcut_end}ll"),
-                MruScope::Output => format!("{span_shortcut}O{span_shortcut_end}utput"),
-                MruScope::Workspace => format!("{span_shortcut}W{span_shortcut_end}orkspace"),
-            };
-            buf.push_str(&text);
-            if scope as usize != idx {
-                buf.push_str(span_end);
-            }
-        }
-
-        buf
-    }
-
-    // Can't wait for array::try_map()
-    Ok([
-        render_panel(renderer, scale, &make_panel_text(0))?,
-        render_panel(renderer, scale, &make_panel_text(1))?,
-        render_panel(renderer, scale, &make_panel_text(2))?,
-    ])
-}
-
-fn render_panel(renderer: &mut GlesRenderer, scale: f64, text: &str) -> anyhow::Result<MruTexture> {
-    let _span = tracy_client::span!("mru::render_panel");
-
-    let mut font = FontDescription::from_string(FONT);
-    font.set_absolute_size(to_physical_precise_round(scale, font.size()));
-
-    let padding: i32 = to_physical_precise_round(scale, PANEL_PADDING);
-    // Keep the border width even to avoid blurry edges.
-    // Render to a dummy surface to determine the size.
-    let surface = ImageSurface::create(cairo::Format::ARgb32, 0, 0)?;
-    let cr = cairo::Context::new(&surface)?;
-    let layout = pangocairo::functions::create_layout(&cr);
-    layout.context().set_round_glyph_positions(false);
-    layout.set_font_description(Some(&font));
-    layout.set_markup(text);
-    let (mut width, mut height) = layout.pixel_size();
-
-    width += padding * 2;
-    height += padding * 2;
-
-    let surface = ImageSurface::create(cairo::Format::ARgb32, width, height)?;
-    let cr = cairo::Context::new(&surface)?;
-    cr.set_source_rgb(0.1, 0.1, 0.1);
-    cr.paint()?;
-
-    let padding = f64::from(padding);
-
-    cr.move_to(padding, padding);
-
-    let layout = pangocairo::functions::create_layout(&cr);
-    layout.context().set_round_glyph_positions(false);
-    layout.set_font_description(Some(&font));
-    layout.set_markup(text);
-
-    cr.set_source_rgb(1., 1., 1.);
-    pangocairo::functions::show_layout(&cr, &layout);
-
-    cr.move_to(0., 0.);
-    cr.line_to(width.into(), 0.);
-    cr.line_to(width.into(), height.into());
-    cr.line_to(0., height.into());
-    cr.line_to(0., 0.);
-    cr.set_source_rgb(0.5, 0.5, 0.5);
-    cr.set_line_width((f64::from(PANEL_BORDER) / 2. * scale).round() * 2.);
-    cr.stroke()?;
-
-    drop(cr);
-    let data = surface.take_data().unwrap();
-    let buffer = TextureBuffer::from_memory(
-        renderer,
-        &data,
-        Fourcc::Argb8888,
-        (width, height),
-        false,
-        scale,
-        Transform::Normal,
-        Vec::new(),
-    )?;
-
-    Ok(buffer)
 }
 
 /// Returns key bindings available when the MRU UI is open.

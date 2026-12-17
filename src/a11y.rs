@@ -7,7 +7,7 @@ use accesskit::{
 };
 use accesskit_unix::Adapter;
 use calloop::LoopHandle;
-use niri_config::MruScope;
+use sauce_compositor_config::MruScope;
 
 use crate::layout::workspace::WorkspaceId;
 use crate::niri::{KeyboardFocus, Niri, State};
@@ -16,8 +16,6 @@ use crate::window::mapped::MappedId;
 
 const ID_ROOT: NodeId = NodeId(0);
 const ID_ANNOUNCEMENT: NodeId = NodeId(1);
-const ID_SCREENSHOT_UI: NodeId = NodeId(2);
-const ID_EXIT_CONFIRM_DIALOG: NodeId = NodeId(3);
 const ID_OVERVIEW: NodeId = NodeId(4);
 const ID_MRU: NodeId = NodeId(5);
 
@@ -259,21 +257,11 @@ impl Niri {
             return;
         }
 
-        self.a11y_announce(crate::ui::config_error_notification::error_text(false));
-    }
-
-    pub fn a11y_announce_hotkey_overlay(&mut self) {
-        if self.a11y.to_accesskit.is_none() {
-            return;
-        }
-
-        self.a11y_announce(self.hotkey_overlay.a11y_text());
+        self.a11y_announce(String::from("Failed to parse configuration."));
     }
 
     fn a11y_focus(&self) -> NodeId {
         match self.keyboard_focus {
-            KeyboardFocus::ScreenshotUi => ID_SCREENSHOT_UI,
-            KeyboardFocus::ExitConfirmDialog => ID_EXIT_CONFIRM_DIALOG,
             KeyboardFocus::Overview => ID_OVERVIEW,
             KeyboardFocus::Mru => ID_MRU,
             _ => ID_ROOT,
@@ -300,11 +288,6 @@ impl Niri {
         let mut node = Node::new(Role::Label);
         node.set_live(Live::Polite);
 
-        let mut screenshot_ui = Node::new(Role::Group);
-        screenshot_ui.set_label("Screenshot UI");
-
-        let exit_confirm_dialog = crate::ui::exit_confirm_dialog::a11y_node();
-
         let mut overview = Node::new(Role::Group);
         overview.set_label("Overview");
 
@@ -312,17 +295,11 @@ impl Niri {
         mru.set_label("Recent windows");
 
         let mut root = Node::new(Role::Window);
-        root.set_children(vec![
-            ID_ANNOUNCEMENT,
-            ID_SCREENSHOT_UI,
-            ID_EXIT_CONFIRM_DIALOG,
-            ID_OVERVIEW,
-            ID_MRU,
-        ]);
+        root.set_children(vec![ID_ANNOUNCEMENT, ID_OVERVIEW, ID_MRU]);
 
         let tree = TreeInfo {
             root: ID_ROOT,
-            toolkit_name: Some(String::from("niri")),
+            toolkit_name: Some(String::from("sauce-compositor")),
             toolkit_version: None,
         };
 
@@ -335,8 +312,6 @@ impl Niri {
             nodes: vec![
                 (ID_ROOT, root),
                 (ID_ANNOUNCEMENT, node),
-                (ID_SCREENSHOT_UI, screenshot_ui),
-                (ID_EXIT_CONFIRM_DIALOG, exit_confirm_dialog),
                 (ID_OVERVIEW, overview),
                 (ID_MRU, mru),
             ],

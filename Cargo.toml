@@ -1,17 +1,16 @@
 [workspace]
 members = [
-    "niri-config",
-    "niri-ipc",
-    "niri-visual-tests",
+    "sauce-compositor-config",
+    "sauce-compositor-ipc",
 ]
 
 [workspace.package]
 version = "26.4.0"
-description = "A scrollable-tiling Wayland compositor"
-authors = ["Ivan Molodetskikh <yalterz@gmail.com>"]
+description = "Sauce Compositor — a zero-UI, JSON-RPC-driven scrollable-tiling Wayland compositor"
+authors = ["Ivan Molodetskikh <yalterz@gmail.com>", "Sauce Compositor Contributors"]
 license = "GPL-3.0-or-later"
 edition = "2021"
-repository = "https://github.com/niri-wm/niri"
+repository = "https://github.com/elweday1/niri"
 rust-version = "1.87"
 
 [workspace.dependencies]
@@ -38,7 +37,7 @@ rev = "65aa86fa5236e41775c313408102a5d5c2d1e2ca"
 # path = "../smithay/smithay-drm-extras"
 
 [package]
-name = "niri"
+name = "sauce-compositor"
 version.workspace = true
 description.workspace = true
 authors.workspace = true
@@ -49,6 +48,14 @@ rust-version.workspace = true
 
 readme = "README.md"
 keywords = ["wayland", "compositor", "tiling", "smithay", "wm"]
+
+[lib]
+name = "sauce_compositor"
+path = "src/lib.rs"
+
+[[bin]]
+name = "sauce-compositor"
+path = "src/main.rs"
 
 [dependencies]
 accesskit = { version = "0.25", optional = true }
@@ -75,11 +82,9 @@ keyframe = { version = "1.1.1", default-features = false }
 libc = "0.2.189"
 libdisplay-info = "0.3.0"
 log = { version = "0.4", features = ["max_level_trace", "release_max_level_debug"] }
-niri-config = { version = "26.4.0", path = "niri-config" }
-niri-ipc = { version = "26.4.0", path = "niri-ipc", features = ["clap"] }
+sauce-compositor-config = { version = "26.4.0", path = "sauce-compositor-config" }
+sauce-compositor-ipc = { version = "26.4.0", path = "sauce-compositor-ipc", features = ["clap"] }
 ordered-float = "5"
-pango = { version = "0.21.5", features = ["v1_44"] }
-pangocairo = "0.21.5"
 pipewire = { version = "0.10", optional = true, features = ["v0_3_33"] }
 png = "0.18.1"
 portable-atomic = "1"
@@ -153,10 +158,6 @@ collapsible_match = "allow"
 debug = "line-tables-only"
 overflow-checks = true
 lto = "thin"
-
-[profile.release.package.niri-config]
-# knuffel with chomsky generates a metric ton of debuginfo.
-debug = false
 
 [profile.dev.package]
 insta.opt-level = 3

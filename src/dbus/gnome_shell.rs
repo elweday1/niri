@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use anyhow::Context as _;
 use futures_util::StreamExt as _;
-use niri_config::{Action, Bind, BoundAction, Key};
+use sauce_compositor_config::{Action, Bind, BoundAction, Key};
 use serde::Deserialize;
 use smithay::backend::input::InputTime;
 use smithay::wayland::xdg_activation::XdgActivationState;
@@ -591,7 +591,7 @@ fn convert_gnome_modifiers(input: &str) -> Result<Cow<'_, str>, &str> {
 
 #[cfg(test)]
 mod tests {
-    use niri_config::{ModKey, Modifiers, Trigger};
+    use sauce_compositor_config::{ModKey, Modifiers, Trigger};
     use smithay::input::keyboard::Keysym;
 
     use super::*;

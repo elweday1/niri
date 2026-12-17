@@ -188,8 +188,8 @@ fn unfullscreen_with_large_border() {
     ];
 
     let options = Options {
-        layout: niri_config::Layout {
-            border: niri_config::Border {
+        layout: sauce_compositor_config::Layout {
+            border: sauce_compositor_config::Border {
                 off: false,
                 width: 10000.,
                 ..Default::default()

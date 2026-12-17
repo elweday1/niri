@@ -2,7 +2,7 @@ use std::cell::{Cell, RefCell};
 use std::sync::Once;
 
 use glam::{Mat3, Vec2, Vec3, Vec3Swizzles};
-use niri_config::{CornerRadius, CustomShaderEffect};
+use sauce_compositor_config::{CornerRadius, CustomShaderEffect};
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::element::{Element, Id, RenderElement};
 use smithay::backend::renderer::gles::{
