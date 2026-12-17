@@ -902,13 +902,11 @@ fn floating_doesnt_store_maximized_size() {
 
 #[test]
 fn floating_respects_non_fixed_min_max_rule() {
-    let config = r##"
-window-rule {
-    min-width 200
-    max-width 300
-}
-"##;
-    let config = Config::parse_mem(config).unwrap();
+    let mut config = Config::default();
+    let mut rule = sauce_compositor_config::WindowRule::default();
+    rule.min_width = Some(200);
+    rule.max_width = Some(300);
+    config.window_rules.push(rule);
     let (mut f, id, surface) = set_up_with_config(config);
 
     // Commit to the Activated state configure.
@@ -1204,12 +1202,8 @@ fn unmaximize_to_same_size_windowed_fullscreen_floating() {
 
 #[test]
 fn unfullscreen_to_same_size_same_bounds_floating() {
-    let config = r##"
-layout {
-    gaps 0
-}
-"##;
-    let config = Config::parse_mem(config).unwrap();
+    let mut config = Config::default();
+    config.layout.gaps = 0.0;
     let (mut f, id, surface) = set_up_with_config(config);
 
     // Make it floating.
@@ -1248,12 +1242,8 @@ layout {
 
 #[test]
 fn unmaximize_to_same_size_same_bounds_floating() {
-    let config = r##"
-layout {
-    gaps 0
-}
-"##;
-    let config = Config::parse_mem(config).unwrap();
+    let mut config = Config::default();
+    config.layout.gaps = 0.0;
     let (mut f, id, surface) = set_up_with_config(config);
 
     // Make it floating.

@@ -377,21 +377,12 @@ fn keyboard_interactivity_exclusive_to_on_demand() {
 
 #[test]
 fn focus_on_type_in_overview() {
-    let config = r#"
-    input {
-        keyboard {
-            xkb {
-                layout "us,ru"
-                options "grp:lalt_toggle"
-            }
-        }
-    }
-
-    layer-rule {
-        focus-on-type-in-overview true
-    }
-    "#;
-    let config = Config::parse_mem(config).unwrap();
+    let mut config = Config::default();
+    config.input.keyboard.xkb.layout = String::from("us,ru");
+    config.input.keyboard.xkb.options = Some(String::from("grp:lalt_toggle"));
+    let mut lr = sauce_compositor_config::LayerRule::default();
+    lr.focus_on_type_in_overview = Some(true);
+    config.layer_rules.push(lr);
     let mut f = Fixture::with_config(config);
     f.add_output(1, (1920, 1080));
     let id = f.add_client();

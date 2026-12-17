@@ -1,5 +1,4 @@
-use std::str::FromStr;
-use sauce_compositor_ipc::{ConfiguredMode, HSyncPolarity, Transform, VSyncPolarity};
+use sauce_compositor_ipc::{ConfiguredMode, Transform};
 
 use crate::gestures::HotCorners;
 use crate::{Color, FloatOrInt, LayoutPart};

@@ -1,13 +1,9 @@
-use std::cell::RefCell;
-use std::fs;
-use std::path::PathBuf;
-use std::rc::Rc;
 use std::str::FromStr;
 use smithay::input::keyboard::{keysyms, Keysym, XkbConfig};
 use smithay::reexports::input;
 
 use crate::binds::Modifiers;
-use crate::utils::{expand_home_path, Flag, MergeWith, Percent};
+use crate::utils::{Flag, MergeWith, Percent};
 use crate::FloatOrInt;
 
 #[derive(Debug, Default, PartialEq)]

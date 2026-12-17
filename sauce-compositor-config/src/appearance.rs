@@ -1,14 +1,11 @@
-use std::cell::RefCell;
 use std::collections::hash_map::DefaultHasher;
-use std::fs;
 use std::hash::{Hash, Hasher};
 use std::ops::{Mul, MulAssign};
-use std::rc::Rc;
 use std::str::FromStr;
 use std::sync::Arc;
 use smithay::backend::renderer::Color32F;
 
-use crate::utils::{expand_home_path, Flag, MergeWith};
+use crate::utils::{Flag, MergeWith};
 use crate::FloatOrInt;
 
 pub const DEFAULT_BACKGROUND_COLOR: Color = Color::from_array_unpremul([0.25, 0.25, 0.25, 1.]);
@@ -1018,6 +1015,7 @@ impl CustomShaderRule {
     }
 }
 
+#[allow(dead_code)]
 fn is_valid_glsl_param_name(name: &str) -> bool {
     let mut chars = name.chars();
     let Some(first) = chars.next() else {

@@ -4,9 +4,6 @@
 //! [`sauce_compositor_ipc::CompositorState`] (JSON-RPC or `$XDG_CONFIG_HOME/sauce-compositor/state.json`)
 //! with rescue defaults for zero-lockout standalone boot.
 
-#[macro_use]
-extern crate tracing;
-
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};

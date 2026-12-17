@@ -33,7 +33,7 @@ use crate::render_helpers::solid_color::{SolidColorBuffer, SolidColorRenderEleme
 use crate::render_helpers::texture::{TextureBuffer, TextureRenderElement};
 use crate::render_helpers::RenderCtx;
 use crate::utils::{
-    baba_is_float_offset, output_size, round_logical_in_physical, to_physical_precise_round,
+    baba_is_float_offset, output_size, round_logical_in_physical,
     with_toplevel_role,
 };
 use crate::window::mapped::MappedId;
@@ -60,14 +60,8 @@ const STRUT: f64 = 192.;
 /// Padding in the scope indication panel.
 const PANEL_PADDING: i32 = 12;
 
-/// Border size of the scope indication panel.
-const PANEL_BORDER: i32 = 4;
-
 /// Backdrop color behind the previews.
 const BACKDROP_COLOR: Color32F = Color32F::new(0., 0., 0., 0.8);
-
-/// Font used to render the window titles.
-const FONT: &str = "sans 14px";
 
 /// Scopes in the order they are cycled through.
 ///
