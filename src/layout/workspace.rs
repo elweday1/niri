@@ -392,6 +392,97 @@ impl<W: LayoutElement> Workspace<W> {
         &mut self.split_tree
     }
 
+    pub fn floating_mut(&mut self) -> &mut FloatingSpace<W> {
+        &mut self.floating
+    }
+
+    /// Apply the active hybrid [`sauce_compositor_ipc::WorkspaceLayoutMode`] to real tiles on this
+    /// workspace (`SplitTree` BSP geometry, `ScrollVertical` strip geometry, or `Floating` stage).
+    pub fn apply_hybrid_layout(&mut self, id_to_u64: impl Fn(&W) -> u64) {
+        use sauce_compositor_ipc::{Rect, WorkspaceLayoutMode};
+
+        let gaps = self.options.layout.gaps;
+        let bounds = Rect {
+            x: self.working_area.loc.x,
+            y: self.working_area.loc.y,
+            width: self.working_area.size.w,
+            height: self.working_area.size.h,
+        };
+
+        match self.layout_mode {
+            WorkspaceLayoutMode::ScrollHorizontal => {
+                // Default Niri horizontal scrollable tiling.
+            }
+            WorkspaceLayoutMode::Floating => {
+                let tiled_ids: Vec<W::Id> = self
+                    .scrolling
+                    .tiles()
+                    .map(|t| t.window().id().clone())
+                    .collect();
+                for wid in tiled_ids {
+                    self.set_window_floating(Some(&wid), true);
+                }
+            }
+            WorkspaceLayoutMode::SplitTree => {
+                let tiled_ids: Vec<W::Id> = self
+                    .scrolling
+                    .tiles()
+                    .map(|t| t.window().id().clone())
+                    .collect();
+                for wid in tiled_ids {
+                    self.set_window_floating(Some(&wid), true);
+                }
+
+                let entries: Vec<(u64, W::Id)> = self
+                    .floating
+                    .tiles()
+                    .filter(|t| !t.window().is_minimized())
+                    .map(|t| (id_to_u64(t.window()), t.window().id().clone()))
+                    .collect();
+
+                for &(num_id, _) in &entries {
+                    self.split_tree
+                        .insert(num_id, super::hybrid::SplitAxis::Horizontal);
+                }
+
+                let rects = self.split_tree.compute_rects(bounds, gaps);
+                for (num_id, rect) in rects {
+                    if let Some((_, wid)) = entries.iter().find(|(n, _)| *n == num_id) {
+                        self.floating.set_tile_rect_by_id(wid, rect);
+                    }
+                }
+            }
+            WorkspaceLayoutMode::ScrollVertical => {
+                let tiled_ids: Vec<W::Id> = self
+                    .scrolling
+                    .tiles()
+                    .map(|t| t.window().id().clone())
+                    .collect();
+                for wid in tiled_ids {
+                    self.set_window_floating(Some(&wid), true);
+                }
+
+                let entries: Vec<(u64, W::Id)> = self
+                    .floating
+                    .tiles()
+                    .filter(|t| !t.window().is_minimized())
+                    .map(|t| (id_to_u64(t.window()), t.window().id().clone()))
+                    .collect();
+                let count = entries.len().max(1) as f64;
+                let prop = (1.0 / count).clamp(0.25, 1.0);
+                let items: Vec<(u64, f64)> = entries.iter().map(|(n, _)| (*n, prop)).collect();
+
+                let rects =
+                    super::hybrid::compute_vertical_scroll_rects(&items, bounds, gaps, 0.0);
+                for (num_id, rect) in rects {
+                    if let Some((_, wid)) = entries.iter().find(|(n, _)| *n == num_id) {
+                        self.floating.set_tile_rect_by_id(wid, rect);
+                    }
+                }
+            }
+        }
+    }
+
     pub fn new_no_outputs(clock: Clock, options: Rc<Options>) -> Self {
         Self::new_with_config_no_outputs(None, clock, options)
     }
@@ -1733,7 +1824,13 @@ impl<W: LayoutElement> Workspace<W> {
         layer: RenderLayer,
         push: &mut dyn FnMut(WorkspaceRenderElement<R>),
     ) {
-        if !self.is_floating_visible() && layer.is_normal() {
+        let only_above_fullscreen = !self.is_floating_visible() && layer.is_normal();
+        if only_above_fullscreen
+            && !self
+                .floating
+                .tiles()
+                .any(|t| t.window().above_fullscreen() && !t.window().is_minimized())
+        {
             return;
         }
 
@@ -1745,6 +1842,7 @@ impl<W: LayoutElement> Workspace<W> {
             view_rect,
             floating_focus_ring,
             layer,
+            only_above_fullscreen,
             &mut |elem| push(elem.into()),
         );
     }

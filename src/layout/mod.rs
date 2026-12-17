@@ -268,6 +268,18 @@ pub trait LayoutElement {
         false
     }
 
+    fn is_sticky(&self) -> bool {
+        false
+    }
+
+    fn above_fullscreen(&self) -> bool {
+        false
+    }
+
+    fn is_minimized(&self) -> bool {
+        false
+    }
+
     fn configure_intent(&self) -> ConfigureIntent;
     fn send_pending_configure(&mut self);
 

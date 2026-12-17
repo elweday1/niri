@@ -1,13 +1,6 @@
-// Reference ClipMask Shader: G2 Curvature-Continuous Superellipse (Squircle) SDF
+// Reference ClipMask Surface Shader: G2 Curvature-Continuous Superellipse (Squircle) SDF
+// Compiled by `src/render_helpers/shaders/mod.rs` with `surface_prelude.frag` + `surface_epilogue.frag`.
 // Loaded externally via `sauce-compositor ctl shader set clip-mask --file shaders/squircle-mask.frag`
-precision highp float;
-
-varying vec2 v_uv;
-
-uniform vec2 u_size;
-uniform float u_radius;     // corner radius in logical px
-uniform float u_exponent;   // superellipse exponent (e.g. 4.0-5.0 for Apple-style G2 squircle)
-uniform float u_aa_width;   // antialiasing feather width in px (default ~1.0)
 
 float sd_squircle(vec2 p, vec2 half_size, float r, float n) {
     vec2 q = abs(p) - (half_size - vec2(r));
@@ -17,13 +10,13 @@ float sd_squircle(vec2 p, vec2 half_size, float r, float n) {
     return outside + inside - r;
 }
 
-void main() {
-    vec2 half_size = u_size * 0.5;
-    vec2 p = (v_uv - 0.5) * u_size;
-    float r = min(u_radius, min(half_size.x, half_size.y));
-    float n = max(u_exponent, 2.0);
-    float d = sd_squircle(p, half_size, r, n);
-    float aa = max(u_aa_width, 0.5);
-    float alpha = 1.0 - smoothstep(-aa * 0.5, aa * 0.5, d);
-    gl_FragColor = vec4(1.0, 1.0, 1.0, alpha);
+vec4 surface_color(vec4 color, vec2 coords_geo, vec2 size_geo) {
+    vec2 half_size = size_geo * 0.5;
+    vec2 p = (coords_geo - 0.5) * size_geo;
+    float r = max(niri_corner_radius.x, 12.0);
+    r = min(r, min(half_size.x, half_size.y));
+    float d = sd_squircle(p, half_size, r, 4.5);
+    float px = 1.0 / max(niri_scale, 0.5);
+    float mask = 1.0 - smoothstep(-0.6 * px, 0.6 * px, d);
+    return color * mask;
 }

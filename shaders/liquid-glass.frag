@@ -1,49 +1,28 @@
 // Reference Backdrop Shader: Liquid Glass (Dual-Kawase vibrancy + chromatic edge refraction + specular rim + noise)
+// Compiled by `src/render_helpers/shaders/mod.rs` with `backdrop_prelude.frag` + `backdrop_epilogue.frag`.
 // Loaded externally via `sauce-compositor ctl shader set backdrop --file shaders/liquid-glass.frag`
-precision highp float;
 
-varying vec2 v_uv;
+vec4 backdrop_color(vec2 coords_geo, vec2 size_geo) {
+    float mask = niri_clip_alpha(coords_geo, size_geo, niri_corner_radius);
+    if (mask <= 0.001) {
+        return vec4(0.0);
+    }
 
-uniform sampler2D u_backdrop;
-uniform vec2 u_resolution;
-uniform float u_opacity;
-uniform float u_blur_progress;
-uniform float u_refraction;    // default ~0.008
-uniform float u_vibrancy;      // default ~1.25
-uniform float u_rim_strength;  // default ~0.22
-uniform float u_noise_amount;  // default ~0.015
-uniform vec4 u_tint;           // default vec4(1.0, 1.0, 1.0, 0.08)
-
-float hash12(vec2 p) {
-    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-    p3 += dot(p3, p3.yzx + 33.33);
-    return fract((p3.x + p3.y) * p3.z);
-}
-
-void main() {
-    vec2 centered = v_uv - 0.5;
+    vec2 centered = coords_geo - 0.5;
     float edge_dist = length(centered) * 2.0;
     vec2 dir = normalize(centered + vec2(1e-5));
 
-    // Subtle chromatic edge refraction scaled by spring blur progress
-    float refr = u_refraction * u_blur_progress * smoothstep(0.35, 1.0, edge_dist);
-    float r = texture2D(u_backdrop, v_uv + dir * refr * 1.15).r;
-    float g = texture2D(u_backdrop, v_uv + dir * refr * 0.65).g;
-    float b = texture2D(u_backdrop, v_uv - dir * refr * 0.90).b;
-    vec3 col = vec3(r, g, b);
+    // Subtle chromatic edge refraction near capsule perimeter (in logical px)
+    float refr_px = 4.0 * smoothstep(0.4, 1.0, edge_dist);
+    float r = niri_sample_blur(dir * refr_px * 1.15).r;
+    float g = niri_sample_blur(dir * refr_px * 0.65).g;
+    float b = niri_sample_blur(-dir * refr_px * 0.90).b;
+    vec3 col = niri_saturate(vec3(r, g, b), max(niri_saturation, 1.2));
 
-    // Saturation / vibrancy boost
-    float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-    col = mix(vec3(luma), col, mix(1.0, u_vibrancy, u_blur_progress));
+    // Specular rim highlight along glass edge + subtle film grain
+    float rim = smoothstep(0.80, 1.0, edge_dist) * 0.18;
+    float grain = (niri_hash12(coords_geo * size_geo) - 0.5) * max(niri_noise, 0.012);
+    col = clamp(col + vec3(rim + grain), 0.0, 1.0);
 
-    // Specular rim along outer glass edge
-    float rim = smoothstep(0.78, 1.0, edge_dist) * u_rim_strength * u_blur_progress;
-    col += vec3(rim);
-
-    // Surface tint + subtle film grain to prevent banding
-    col = mix(col, u_tint.rgb, u_tint.a * u_blur_progress);
-    float grain = (hash12(v_uv * u_resolution) - 0.5) * u_noise_amount;
-    col = clamp(col + vec3(grain), 0.0, 1.0);
-
-    gl_FragColor = vec4(col, u_opacity);
+    return vec4(col * mask, mask);
 }

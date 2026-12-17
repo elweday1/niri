@@ -458,6 +458,22 @@ impl<W: LayoutElement> Monitor<W> {
         let prev_active_idx = self.active_workspace_idx;
         self.active_workspace_idx = idx;
 
+        // Migrate sticky/pinned floating windows from the previous workspace onto the newly
+        // activated workspace so they follow workspace switches seamlessly.
+        if prev_active_idx != idx {
+            let sticky_ids: Vec<W::Id> = self.workspaces[prev_active_idx]
+                .floating()
+                .tiles()
+                .filter(|t| t.window().is_sticky() && !t.window().is_minimized())
+                .map(|t| t.window().id().clone())
+                .collect();
+            for wid in sticky_ids {
+                let removed = self.workspaces[prev_active_idx]
+                    .remove_tile(&wid, crate::utils::transaction::Transaction::new());
+                self.workspaces[idx].floating_mut().add_tile(removed.tile, false);
+            }
+        }
+
         let config = config.unwrap_or(self.options.animations.workspace_switch.0);
 
         match &mut self.workspace_switch {
@@ -972,7 +988,7 @@ impl<W: LayoutElement> Monitor<W> {
     }
 
     pub fn switch_workspace_up(&mut self) {
-        let new_idx = match &self.workspace_switch {
+        let mut new_idx = match &self.workspace_switch {
             // During a DnD scroll, select the prev apparent workspace.
             Some(WorkspaceSwitch::Gesture(gesture)) if gesture.dnd_last_event_time.is_some() => {
                 let current = gesture.current_idx;
@@ -982,19 +998,36 @@ impl<W: LayoutElement> Monitor<W> {
             _ => self.active_workspace_idx.saturating_sub(1),
         };
 
+        // Skip hidden workspaces during sequential navigation.
+        while new_idx > 0 && self.workspaces[new_idx].is_hidden() {
+            new_idx -= 1;
+        }
+        if self.workspaces[new_idx].is_hidden() {
+            return;
+        }
+
         self.activate_workspace(new_idx);
     }
 
     pub fn switch_workspace_down(&mut self) {
-        let new_idx = match &self.workspace_switch {
+        let last = self.workspaces.len() - 1;
+        let mut new_idx = match &self.workspace_switch {
             // During a DnD scroll, select the next apparent workspace.
             Some(WorkspaceSwitch::Gesture(gesture)) if gesture.dnd_last_event_time.is_some() => {
                 let current = gesture.current_idx;
                 let new = current.floor() + 1.;
-                new.clamp(0., (self.workspaces.len() - 1) as f64) as usize
+                new.clamp(0., last as f64) as usize
             }
-            _ => min(self.active_workspace_idx + 1, self.workspaces.len() - 1),
+            _ => min(self.active_workspace_idx + 1, last),
         };
+
+        // Skip hidden workspaces during sequential navigation.
+        while new_idx < last && self.workspaces[new_idx].is_hidden() {
+            new_idx += 1;
+        }
+        if self.workspaces[new_idx].is_hidden() {
+            return;
+        }
 
         self.activate_workspace(new_idx);
     }

@@ -926,13 +926,45 @@ impl<W: LayoutElement> FloatingSpace<W> {
     }
 
     fn move_to(&mut self, idx: usize, new_pos: Point<f64, Logical>, animate: bool) {
+        let tile_size = self.tiles[idx].tile_size();
+        let snap_px = self.options.layout.magnetic_snap_px;
+        let (snapped_x, snapped_y) = crate::layout::hybrid::compute_magnetic_snap(
+            sauce_compositor_ipc::Rect {
+                x: new_pos.x,
+                y: new_pos.y,
+                width: tile_size.w,
+                height: tile_size.h,
+            },
+            sauce_compositor_ipc::Rect {
+                x: self.working_area.loc.x,
+                y: self.working_area.loc.y,
+                width: self.working_area.size.w,
+                height: self.working_area.size.h,
+            },
+            snap_px,
+        );
+        let snapped = Point::from((snapped_x, snapped_y));
+
         if animate {
-            self.move_and_animate(idx, new_pos);
+            self.move_and_animate(idx, snapped);
         } else {
-            self.data[idx].set_logical_pos(new_pos);
+            self.data[idx].set_logical_pos(snapped);
         }
 
         self.interactive_resize_end(None);
+    }
+
+    /// Directly position and size a floating tile to an exact logical rect (used by hybrid
+    /// `SplitTree` and `ScrollVertical` layouts).
+    pub fn set_tile_rect_by_id(&mut self, id: &W::Id, rect: sauce_compositor_ipc::Rect) -> bool {
+        let Some(idx) = self.idx_of(id) else {
+            return false;
+        };
+        let pos = Point::from((rect.x, rect.y));
+        self.data[idx].set_logical_pos(pos);
+        let size = Size::from((rect.width.max(1.0), rect.height.max(1.0)));
+        self.tiles[idx].request_tile_size(size, true, None);
+        true
     }
 
     fn move_by(&mut self, amount: Point<f64, Logical>) {
@@ -1072,6 +1104,7 @@ impl<W: LayoutElement> FloatingSpace<W> {
         view_rect: Rectangle<f64, Logical>,
         focus_ring: bool,
         layer: RenderLayer,
+        only_above_fullscreen: bool,
         push: &mut dyn FnMut(FloatingSpaceRenderElement<R>),
     ) {
         let scale = Scale::from(self.scale);
@@ -1079,7 +1112,7 @@ impl<W: LayoutElement> FloatingSpace<W> {
         // Draw the closing windows on top of the other windows.
         //
         // FIXME: I guess this should rather preserve the stacking order when the window is closed.
-        if layer.is_normal() {
+        if layer.is_normal() && !only_above_fullscreen {
             for closing in self.closing_windows.iter().rev() {
                 if let Some(elem) = closing.render(ctx.as_gles(), view_rect, scale) {
                     push(elem.into());
@@ -1089,6 +1122,16 @@ impl<W: LayoutElement> FloatingSpace<W> {
 
         let active = self.active_window_id.clone();
         for (tile, tile_pos) in self.tiles_with_render_positions() {
+            // Skip minimized windows from rendering.
+            if tile.window().is_minimized() {
+                continue;
+            }
+
+            // When a fullscreen window is active, render only `above_fullscreen` floating windows.
+            if only_above_fullscreen && !tile.window().above_fullscreen() {
+                continue;
+            }
+
             // Skip tiles belonging to a different render layer.
             if layer.is_normal() == tile.is_moving_between_workspaces() {
                 continue;

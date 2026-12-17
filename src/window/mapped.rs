@@ -1521,6 +1521,18 @@ impl LayoutElement for Mapped {
         self.is_focused
     }
 
+    fn is_sticky(&self) -> bool {
+        self.is_sticky
+    }
+
+    fn above_fullscreen(&self) -> bool {
+        self.above_fullscreen
+    }
+
+    fn is_minimized(&self) -> bool {
+        self.is_minimized
+    }
+
     fn set_activated(&mut self, active: bool) {
         let changed = self.toplevel().with_pending_state(|state| {
             if active {

@@ -1,20 +1,12 @@
-// Reference FocusRing Shader: Animated Rotating Gradient Glow
+// Reference FocusRing Surface Shader: Animated Rotating Gradient Glow
+// Compiled by `src/render_helpers/shaders/mod.rs` with `surface_prelude.frag` + `surface_epilogue.frag`.
 // Loaded externally via `sauce-compositor ctl shader set focus-ring --file shaders/focus-ring-glow.frag`
-precision highp float;
 
-varying vec2 v_uv;
-
-uniform float u_time;
-uniform float u_speed;      // rotation speed (rad/s)
-uniform vec4 u_color_a;     // primary accent RGBA
-uniform vec4 u_color_b;     // secondary accent RGBA
-uniform float u_pulse;      // subtle breathing amplitude (0.0..0.3)
-
-void main() {
-    vec2 p = v_uv - 0.5;
-    float angle = atan(p.y, p.x) + u_time * u_speed;
-    float wave = 0.5 + 0.5 * sin(angle);
-    vec4 grad = mix(u_color_a, u_color_b, wave);
-    float breath = 1.0 + u_pulse * sin(u_time * 2.0);
-    gl_FragColor = vec4(clamp(grad.rgb * breath, 0.0, 1.0), grad.a);
+vec4 surface_color(vec4 color, vec2 coords_geo, vec2 size_geo) {
+    vec2 p = coords_geo - 0.5;
+    float edge = max(abs(p.x), abs(p.y)) * 2.0;
+    float ring = smoothstep(0.94, 1.0, edge) * clamp(niri_is_focused, 0.0, 1.0);
+    float angle = atan(p.y, p.x) + niri_time * 1.5;
+    vec3 glow = mix(vec3(0.49, 0.78, 1.0), vec3(0.85, 0.45, 1.0), 0.5 + 0.5 * sin(angle));
+    return vec4(mix(color.rgb, glow, ring * 0.75), color.a);
 }

@@ -1908,13 +1908,7 @@ impl State {
         for ws in self.niri.layout.workspaces_mut() {
             if ws.id().get() == ws_id {
                 ws.set_layout_mode(mode);
-                if mode == sauce_compositor_ipc::WorkspaceLayoutMode::SplitTree {
-                    let ids: Vec<u64> = ws.windows().map(|w| w.id().get()).collect();
-                    let tree = ws.split_tree_mut();
-                    for wid in ids {
-                        tree.insert(wid, crate::layout::hybrid::SplitAxis::Horizontal);
-                    }
-                }
+                ws.apply_hybrid_layout(|w| w.id().get());
                 break;
             }
         }
@@ -2062,6 +2056,10 @@ impl State {
             .map(|m| m.id().get());
         let cfg = self.niri.config.borrow().gaming_mode.clone();
         if let Some((active, window_id)) = self.niri.gaming_mode.recompute(&cfg, active_fs) {
+            // Wire `gaming_mode.bypass_blur` directly into the live render pass config.
+            let base_blur_off = !self.current_compositor_state().glass.enabled;
+            self.niri.config.borrow_mut().blur.off =
+                base_blur_off || self.niri.gaming_mode.should_bypass_blur(&cfg);
             self.ipc_emit_event(sauce_compositor_ipc::Event::GamingModeChanged {
                 active,
                 window_id,
@@ -2078,13 +2076,18 @@ impl State {
         let enabled = spec.enabled;
         match self.niri.shader_pipeline.set_slot(slot, spec.clone()) {
             Ok(revision) => {
-                self.niri.committed_state.shaders.slots.insert(slot, spec);
+                let mut next_state = self.niri.committed_state.clone();
+                next_state.shaders.slots.insert(slot, spec);
+                let config = Config::from_compositor_state(&next_state).map_err(|e| e.0)?;
+                self.niri.committed_state = next_state;
+                // Reload config so `shaders::sync_custom_effect_programs(renderer, &config)`
+                // compiles the GLSL program directly on the live GlesRenderer!
+                self.reload_config(Ok(config));
                 self.ipc_emit_event(sauce_compositor_ipc::Event::ShaderUpdated {
                     slot,
                     enabled,
                     revision,
                 });
-                self.niri.queue_redraw_all();
                 Ok(())
             }
             Err(err) => {
@@ -2100,12 +2103,14 @@ impl State {
     pub fn clear_shader_slot(&mut self, slot: sauce_compositor_ipc::ShaderSlot) {
         let revision = self.niri.shader_pipeline.clear_slot(slot);
         self.niri.committed_state.shaders.slots.remove(&slot);
+        if let Ok(config) = Config::from_compositor_state(&self.niri.committed_state) {
+            self.reload_config(Ok(config));
+        }
         self.ipc_emit_event(sauce_compositor_ipc::Event::ShaderUpdated {
             slot,
             enabled: false,
             revision,
         });
-        self.niri.queue_redraw_all();
     }
 
     pub fn list_shaders(&self) -> Vec<sauce_compositor_ipc::ShaderSlotInfo> {
@@ -2157,8 +2162,14 @@ impl State {
             }
         };
 
-        // Sync scratchpad definitions & gaming mode on config reload.
+        // Sync scratchpad definitions, runtime DWT override, and gaming mode blur bypass.
         self.niri.scratchpads.sync_configs(&config.scratchpads);
+        if let Some(dwt) = self.niri.dwt_override {
+            config.input.touchpad.dwt = dwt;
+        }
+        if self.niri.gaming_mode.should_bypass_blur(&config.gaming_mode) {
+            config.blur.off = true;
+        }
 
         // Find & orphan removed named workspaces.
         let mut removed_workspaces: Vec<String> = vec![];

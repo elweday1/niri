@@ -1,13 +1,6 @@
-// Reference PostProcess Shader: Night Light (Kelvin color temperature + gamma CTM)
+// Reference Surface/PostProcess Shader: Night Light (Kelvin color temperature + gamma CTM)
+// Compiled by `src/render_helpers/shaders/mod.rs` with `surface_prelude.frag` + `surface_epilogue.frag`.
 // Loaded externally via `sauce-compositor ctl shader set post-process --file shaders/night-light.frag`
-precision highp float;
-
-varying vec2 v_uv;
-
-uniform sampler2D u_scene;
-uniform float u_temperature; // Kelvin (e.g. 3400.0 warm .. 6500.0 neutral)
-uniform float u_strength;    // 0.0..1.0 blend strength
-uniform float u_gamma;       // display gamma adjustment (default 1.0)
 
 vec3 kelvin_to_rgb(float k) {
     float t = clamp(k, 1500.0, 12000.0) / 100.0;
@@ -21,11 +14,8 @@ vec3 kelvin_to_rgb(float k) {
     return vec3(r, g, b);
 }
 
-void main() {
-    vec4 src = texture2D(u_scene, v_uv);
-    vec3 warm = src.rgb * kelvin_to_rgb(u_temperature);
-    vec3 col = mix(src.rgb, warm, clamp(u_strength, 0.0, 1.0));
-    float g = max(u_gamma, 0.2);
-    col = pow(max(col, vec3(0.0)), vec3(1.0 / g));
-    gl_FragColor = vec4(col, src.a);
+vec4 surface_color(vec4 color, vec2 coords_geo, vec2 size_geo) {
+    vec3 warm = color.rgb * kelvin_to_rgb(3800.0);
+    vec3 col = mix(color.rgb, warm, 0.65);
+    return vec4(col, color.a);
 }

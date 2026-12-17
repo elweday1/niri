@@ -1,14 +1,18 @@
 //! Validated conversion from [`sauce_compositor_ipc::CompositorState`] to runtime [`Config`].
 
 use std::str::FromStr;
+use std::sync::Arc;
 use std::time::Duration;
 
 use sauce_compositor_ipc::{
     BindAction, BindSpec, CompositorState, LayerRule as IpcLayerRule, OutputConfig,
-    WindowRule as IpcWindowRule,
+    ShaderProgramSpec, ShaderSlot, UniformValue, WindowRule as IpcWindowRule,
 };
 
-use crate::appearance::{BlockOutFrom, BlockOutKind, BlockOutTarget, Color, CornerRadius, FocusRing};
+use crate::appearance::{
+    BlockOutFrom, BlockOutKind, BlockOutTarget, Color, CornerRadius, CustomShaderEffect,
+    CustomShaderRule, FocusRing, ShaderParam, ShaderParamValue,
+};
 use crate::binds::{Action, Bind, Binds, BoundAction, Key};
 use crate::error::ConfigError;
 use crate::input::{FocusFollowsMouse, ModKey, WarpMouseToFocus};
@@ -294,6 +298,43 @@ pub fn convert_state_to_config(state: &CompositorState) -> Result<Config, Config
     config.animations.window_close.custom_shader = state.shaders.window_close.clone();
     config.animations.window_resize.custom_shader = state.shaders.window_resize.clone();
 
+    // Wire programmable GLSL shader slots directly into real CustomShaderEffect rules so
+    // `shaders::sync_custom_effect_programs(renderer, &config)` compiles and renders them on GPU!
+    for (&slot, spec) in &state.shaders.slots {
+        if !spec.enabled {
+            continue;
+        }
+        let Some(effect) = convert_shader_slot_to_effect(spec)? else {
+            continue;
+        };
+        match slot {
+            ShaderSlot::Backdrop => {
+                let mut wr = WindowRule::default();
+                wr.background_effect.blur = Some(true);
+                wr.background_effect.shader = CustomShaderRule::Set(effect.clone());
+                config.window_rules.push(wr);
+
+                let mut lr = LayerRule::default();
+                lr.background_effect.blur = Some(true);
+                lr.background_effect.shader = CustomShaderRule::Set(effect);
+                config.layer_rules.push(lr);
+            }
+            ShaderSlot::Window | ShaderSlot::ClipMask | ShaderSlot::PostProcess | ShaderSlot::FocusRing => {
+                let mut wr = WindowRule::default();
+                wr.surface_shader = CustomShaderRule::Set(effect);
+                config.window_rules.push(wr);
+            }
+            ShaderSlot::UnfocusedWindow => {
+                let mut wr = WindowRule::default();
+                let mut m = WindowMatch::default();
+                m.is_focused = Some(false);
+                wr.matches.push(m);
+                wr.surface_shader = CustomShaderRule::Set(effect);
+                config.window_rules.push(wr);
+            }
+        }
+    }
+
     // Glass / blur
     config.blur.off = !state.glass.enabled;
     config.blur.passes = state.glass.passes;
@@ -321,4 +362,45 @@ pub fn convert_state_to_config(state: &CompositorState) -> Result<Config, Config
         .collect();
 
     Ok(config)
+}
+
+fn convert_shader_slot_to_effect(
+    spec: &ShaderProgramSpec,
+) -> Result<Option<CustomShaderEffect>, ConfigError> {
+    spec.validate().map_err(ConfigError)?;
+    let source = if let Some(ref src) = spec.source {
+        src.clone()
+    } else if let Some(ref path) = spec.path {
+        std::fs::read_to_string(path)
+            .map_err(|e| ConfigError(format!("failed to read shader '{path}': {e}")))?
+    } else {
+        return Ok(None);
+    };
+
+    let params: Vec<ShaderParam> = spec
+        .uniforms
+        .iter()
+        .map(|(name, val)| {
+            let pv = match *val {
+                UniformValue::Float(v) => ShaderParamValue::Float(v),
+                UniformValue::Vec2(v) => ShaderParamValue::Vec2(v),
+                UniformValue::Vec3(v) => ShaderParamValue::Vec3(v),
+                UniformValue::Vec4(v) => ShaderParamValue::Vec4(v),
+                UniformValue::Int(v) => ShaderParamValue::Float(v as f32),
+            };
+            ShaderParam {
+                name: name.clone(),
+                value: pv,
+            }
+        })
+        .collect();
+
+    let animated = source.contains("niri_time");
+    Ok(Some(CustomShaderEffect {
+        source: Arc::new(source),
+        pad: 0.0,
+        animated,
+        preserves_alpha: false,
+        params: Arc::new(params),
+    }))
 }
