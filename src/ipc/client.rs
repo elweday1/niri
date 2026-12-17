@@ -8,8 +8,8 @@ use sauce_compositor_config::OutputName;
 use sauce_compositor_ipc::socket::Socket;
 use sauce_compositor_ipc::{
     Action, BindAction, BindSpec, Cast, CastKind, CastTarget, CompositorState, Event,
-    KeyboardLayouts, LayerRule, LogicalOutput, Mode, Output, OutputConfigChanged, Overview,
-    Request, Response, StatePatch, Transform, Window, WindowLayout, WindowRule,
+    KeyboardLayouts, LayerRule, LogicalOutput, Mode, OriginRect, Output, OutputConfigChanged,
+    Overview, Request, Response, StatePatch, Transform, Window, WindowLayout, WindowRule,
 };
 use serde_json::json;
 
@@ -198,6 +198,48 @@ pub fn handle_msg(mut msg: Msg, json: bool, print_request: bool) -> anyhow::Resu
         Msg::RequestError => Request::ReturnError,
         Msg::OverviewState => Request::OverviewState,
         Msg::Casts => Request::Casts,
+        Msg::RegisterLaunchOrigin {
+            token,
+            app_id,
+            output,
+            x,
+            y,
+            width,
+            height,
+            ttl_ms,
+        } => Request::RegisterLaunchOrigin {
+            token: token.clone(),
+            app_id: app_id.clone(),
+            output: output.clone(),
+            rect: OriginRect {
+                x: *x,
+                y: *y,
+                width: *width,
+                height: *height,
+            },
+            ttl_ms: *ttl_ms,
+        },
+        Msg::SetAppOrigin {
+            app_id,
+            output,
+            x,
+            y,
+            width,
+            height,
+        } => Request::SetAppOrigin {
+            app_id: app_id.clone(),
+            output: output.clone(),
+            rect: OriginRect {
+                x: *x,
+                y: *y,
+                width: *width,
+                height: *height,
+            },
+        },
+        Msg::ClearAppOrigin { app_id, output } => Request::ClearAppOrigin {
+            app_id: app_id.clone(),
+            output: output.clone(),
+        },
         Msg::RawRequest => {
             let mut buf = Vec::new();
             let mut stdin = std::io::stdin().lock();
@@ -598,7 +640,10 @@ pub fn handle_msg(mut msg: Msg, json: bool, print_request: bool) -> anyhow::Resu
         | Msg::LuminanceProbe { .. }
         | Msg::Shader {
             cmd: ShaderCmd::Set { .. } | ShaderCmd::Clear { .. },
-        } => {
+        }
+        | Msg::RegisterLaunchOrigin { .. }
+        | Msg::SetAppOrigin { .. }
+        | Msg::ClearAppOrigin { .. } => {
             let Response::Handled = response else {
                 bail!("unexpected response: expected Handled, got {response:?}");
             };
@@ -1051,6 +1096,7 @@ fn print_window(window: &Window) {
         window_size,
         tile_pos_in_workspace_view,
         window_offset_in_tile,
+        ..
     } = window.layout;
 
     println!("  Layout:");

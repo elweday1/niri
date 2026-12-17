@@ -2,7 +2,7 @@ use std::sync::{Arc, Mutex};
 
 use sauce_compositor_config::{CornerRadius, CustomShaderEffect};
 use smithay::backend::renderer::gles::GlesRenderer;
-use smithay::utils::{Logical, Point, Rectangle, Scale};
+use smithay::utils::{Logical, Physical, Point, Rectangle, Scale};
 use smithay::wayland::alpha_modifier::AlphaModifierSurfaceCachedState;
 use smithay::wayland::compositor::{with_states, SurfaceData};
 use wayland_server::protocol::wl_surface::WlSurface;
@@ -257,20 +257,70 @@ pub fn render_params_for_tile(
             if block_out {
                 clip = true;
             } else {
-                let mut surface_geo = surface_geo.upscale(surface_anim_scale);
-                surface_geo.loc += geometry.loc;
+                // Compute the tight union bounding box of `rects` in local surface coordinates,
+                // clamped against the surface's logical bounds so oversized client regions cannot
+                // inflate framebuffer capture beyond the surface itself.
+                let mut min_x = f64::INFINITY;
+                let mut min_y = f64::INFINITY;
+                let mut max_x = f64::NEG_INFINITY;
+                let mut max_y = f64::NEG_INFINITY;
+                for r in rects.iter() {
+                    if r.size.w <= 0 || r.size.h <= 0 {
+                        continue;
+                    }
+                    let x1 = r.loc.x as f64;
+                    let y1 = r.loc.y as f64;
+                    let x2 = x1 + (r.size.w as f64);
+                    let y2 = y1 + (r.size.h as f64);
+                    min_x = min_x.min(x1);
+                    min_y = min_y.min(y1);
+                    max_x = max_x.max(x2);
+                    max_y = max_y.max(y2);
+                }
+
+                let surf_w = surface_geo.size.w.max(0.0);
+                let surf_h = surface_geo.size.h.max(0.0);
+                let min_x = min_x.max(0.0);
+                let min_y = min_y.max(0.0);
+                let max_x = max_x.min(surf_w);
+                let max_y = max_y.min(surf_h);
+                if !(max_x > min_x && max_y > min_y) {
+                    return None;
+                }
+
+                let mut surface_offset = surface_geo.loc.upscale(surface_anim_scale);
+                surface_offset += geometry.loc;
 
                 subregion = Some(TransformedRegion {
                     rects,
                     capsules: blur_capsules,
                     scale: surface_anim_scale,
-                    offset: surface_geo.loc,
+                    offset: surface_offset,
                 });
 
-                surface_geo = surface_geo
-                    .to_physical_precise_round(scale)
-                    .to_logical(scale);
-                effect_geometry = surface_geo;
+                let local_bbox = Rectangle::from_extremities((min_x, min_y), (max_x, max_y));
+                let mut bbox = local_bbox.upscale(surface_anim_scale);
+                bbox.loc += surface_offset;
+
+                // Snap to encapsulating physical pixels (with a tiny epsilon so exact
+                // physical-aligned edges never inflate by 1px from float error), ensuring
+                // `rects` and `capsules` keep exact screen positions with zero AA clipping.
+                let safe_scale = if scale.is_finite() && scale > 0.0 {
+                    scale
+                } else {
+                    1.0
+                };
+                const EPS: f64 = 1e-6;
+                let phys_min_x = (bbox.loc.x * safe_scale + EPS).floor() as i32;
+                let phys_min_y = (bbox.loc.y * safe_scale + EPS).floor() as i32;
+                let phys_max_x = ((bbox.loc.x + bbox.size.w) * safe_scale - EPS).ceil() as i32;
+                let phys_max_y = ((bbox.loc.y + bbox.size.h) * safe_scale - EPS).ceil() as i32;
+                effect_geometry = Rectangle::<i32, Physical>::from_extremities(
+                    (phys_min_x, phys_min_y),
+                    (phys_max_x.max(phys_min_x), phys_max_y.max(phys_min_y)),
+                )
+                .to_f64()
+                .to_logical(safe_scale);
             }
         }
     }
@@ -458,4 +508,161 @@ pub fn render_for_tile(
         let xray_pos = xray_pos.offset(params.geometry.loc - geometry.loc);
         background_effect.render(ctx, ns, params, xray_pos, push);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use smithay::utils::Size;
+
+    use super::*;
+
+    #[test]
+    fn render_params_for_tile_uses_tight_blur_region_bbox() {
+        // Simulates a dock stage with 58px top popout headroom and 26px horizontal padding,
+        // where only the pill itself requests backdrop blur.
+        let geometry = Rectangle::new(Point::new(500.0, 800.0), Size::new(472.0, 122.0));
+        let surface_geo = Rectangle::new(Point::new(0.0, 0.0), Size::new(472.0, 122.0));
+        let pill_rect = Rectangle::new(Point::new(26, 58), Size::new(420, 60));
+        let blur_region = Some(Arc::new(vec![pill_rect]));
+        let blur_capsules = Some(Arc::new(vec![GlassCapsule {
+            rect: pill_rect,
+            corner_radius: CornerRadius::from(18.0),
+        }]));
+
+        let params = render_params_for_tile(
+            geometry,
+            1.5,
+            false,
+            false,
+            blur_region,
+            blur_capsules,
+            surface_geo,
+            Scale::from(1.0),
+            1.0,
+            0.0,
+        )
+        .expect("non-empty blur region should produce RenderParams");
+
+        // `effect_geometry` shrinks strictly to the pill bbox, shedding all popout headroom.
+        assert_eq!(
+            params.geometry,
+            Rectangle::new(Point::new(526.0, 858.0), Size::new(420.0, 60.0))
+        );
+        assert!(params.clip.is_none());
+
+        let subregion = params.subregion.expect("subregion should be populated");
+        assert_eq!(subregion.offset, Point::new(500.0, 800.0));
+
+        let rects: Vec<_> = subregion.iter().collect();
+        assert_eq!(
+            rects,
+            vec![(Point::new(526.0, 858.0), Point::new(946.0, 918.0))]
+        );
+
+        let capsules: Vec<_> = subregion.iter_capsules().collect();
+        assert_eq!(
+            capsules,
+            vec![(
+                Rectangle::new(Point::new(526.0, 858.0), Size::new(420.0, 60.0)),
+                CornerRadius::from(18.0),
+            )]
+        );
+    }
+
+    #[test]
+    fn render_params_for_tile_clamps_oversized_and_preserves_fractional_encapsulation() {
+        // Multi-rect region with one oversized rect, non-zero surface offset, animation scale,
+        // and fractional 1.5x display scale.
+        let geometry = Rectangle::new(Point::new(100.0, 200.0), Size::new(400.0, 300.0));
+        let surface_geo = Rectangle::new(Point::new(-20.0, -10.0), Size::new(440.0, 320.0));
+        let r1 = Rectangle::new(Point::new(27, 15), Size::new(100, 40));
+        let r2 = Rectangle::new(Point::new(300, 250), Size::new(500, 200));
+        let blur_region = Some(Arc::new(vec![r1, r2]));
+
+        let anim_scale = Scale::from(0.5);
+        let scale = 1.5;
+        let params = render_params_for_tile(
+            geometry,
+            scale,
+            true,
+            false,
+            blur_region,
+            None,
+            surface_geo,
+            anim_scale,
+            0.9,
+            1.2,
+        )
+        .expect("clamped non-empty region should produce RenderParams");
+
+        // Clamped local bbox is [27, 440] x [15, 320].
+        // surface_offset = (-20, -10) * 0.5 + (100, 200) = (90, 195).
+        // Output bbox = (90 + 13.5, 195 + 7.5, 413 * 0.5, 305 * 0.5)
+        //             = (103.5, 202.5, 206.5, 152.5) -> [103.5, 310.0] x [202.5, 355.0].
+        // At 1.5x: [155.25, 465.0] x [303.75, 532.5] -> encapsulating physical [155, 465] x [303, 533].
+        let subregion = params.subregion.expect("subregion should be populated");
+        assert_eq!(subregion.offset, Point::new(90.0, 195.0));
+
+        assert!(params.geometry.loc.x <= 103.5 + 1e-9);
+        assert!(params.geometry.loc.y <= 202.5 + 1e-9);
+        assert!(params.geometry.loc.x + params.geometry.size.w >= 310.0 - 1e-9);
+        assert!(params.geometry.loc.y + params.geometry.size.h >= 355.0 - 1e-9);
+        // Must still be strictly smaller than uncropped full surface when rects start at (27, 15).
+        assert!(params.geometry.loc.x > 90.0);
+        assert!(params.geometry.loc.y > 195.0);
+        assert_eq!(
+            params.clip,
+            Some((geometry, CornerRadius::default()))
+        );
+    }
+
+    #[test]
+    fn render_params_for_tile_empty_or_outside_returns_none() {
+        let geometry = Rectangle::new(Point::new(0.0, 0.0), Size::new(200.0, 100.0));
+        let surface_geo = geometry;
+
+        assert!(render_params_for_tile(
+            geometry,
+            1.0,
+            false,
+            false,
+            Some(Arc::new(Vec::new())),
+            None,
+            surface_geo,
+            Scale::from(1.0),
+            1.0,
+            0.0,
+        )
+        .is_none());
+
+        assert!(render_params_for_tile(
+            geometry,
+            1.0,
+            false,
+            false,
+            Some(Arc::new(vec![Rectangle::new(Point::new(300, 300), Size::new(50, 50))])),
+            None,
+            surface_geo,
+            Scale::from(1.0),
+            1.0,
+            0.0,
+        )
+        .is_none());
+
+        let blocked = render_params_for_tile(
+            geometry,
+            1.0,
+            false,
+            true,
+            Some(Arc::new(vec![Rectangle::new(Point::new(10, 10), Size::new(50, 50))])),
+            None,
+            surface_geo,
+            Scale::from(1.0),
+            1.0,
+            0.0,
+        )
+        .expect("block_out should keep geometry-shaped blur");
+        assert_eq!(blocked.geometry, geometry);
+        assert!(blocked.subregion.is_none());
+    }
 }

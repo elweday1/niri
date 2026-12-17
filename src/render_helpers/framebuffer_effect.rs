@@ -52,6 +52,8 @@ struct Inner {
     framebuffer: Option<GlesTexture>,
     blur: Option<Blur>,
     intermediate: Option<GlesTexture>,
+    ambient: Option<GlesTexture>,
+    ambient_is_linear: bool,
     /// Transformed physical rect captured into `framebuffer` (may include custom shader bleed margin).
     capture_rect_t: Rectangle<i32, Physical>,
     /// Transformed physical rect of `clamped_dst` inside `capture_rect_t`.
@@ -367,6 +369,8 @@ impl RenderElement<GlesRenderer> for FramebufferEffectElement {
             // If blur is off, use the unblurred texture.
             if self.blur_options.is_none() {
                 inner.intermediate = Some(framebuffer.clone());
+                inner.ambient = Some(framebuffer.clone());
+                inner.ambient_is_linear = false;
                 return Ok(());
             }
 
@@ -374,7 +378,11 @@ impl RenderElement<GlesRenderer> for FramebufferEffectElement {
                 let mut guard = frame.renderer();
                 let renderer = guard.as_mut();
                 match blur.render(renderer, framebuffer, options) {
-                    Ok(blurred) => inner.intermediate = Some(blurred),
+                    Ok(blurred) => {
+                        inner.intermediate = Some(blurred);
+                        inner.ambient = blur.ambient_texture();
+                        inner.ambient_is_linear = blur.uses_fp16();
+                    }
                     Err(err) => {
                         warn!("error rendering blur: {err:?}");
                     }
@@ -500,8 +508,14 @@ impl RenderElement<GlesRenderer> for FramebufferEffectElement {
                 }
 
                 let cap_damage = &mut inner.capsule_damage;
+                let tex_ambient = inner.ambient.clone().unwrap_or_else(|| texture.clone());
+                let ambient_is_linear = if inner.ambient_is_linear {
+                    1.0f32
+                } else {
+                    0.0f32
+                };
                 let mut uniforms: Vec<Uniform<'static>> =
-                    Vec::with_capacity(11 + custom.params.len());
+                    Vec::with_capacity(12 + custom.params.len());
                 for (cap_geo, cap_radius) in capsules_buf {
                     if cap_geo.size.w <= 0.5 || cap_geo.size.h <= 0.5 {
                         continue;
@@ -557,6 +571,7 @@ impl RenderElement<GlesRenderer> for FramebufferEffectElement {
                     uniforms.push(Uniform::new("niri_time", self.time));
                     uniforms.push(Uniform::new("niri_noise", self.noise));
                     uniforms.push(Uniform::new("niri_saturation", self.saturation));
+                    uniforms.push(Uniform::new("niri_ambient_is_linear", ambient_is_linear));
                     for param in custom.params.iter() {
                         uniforms.push(shader_param_to_uniform(param));
                     }
@@ -569,7 +584,11 @@ impl RenderElement<GlesRenderer> for FramebufferEffectElement {
                         self.scale,
                         self.alpha,
                         &uniforms,
-                        &[("niri_tex_blur", &texture), ("niri_tex_sharp", &tex_sharp)],
+                        &[
+                            ("niri_tex_blur", &texture),
+                            ("niri_tex_sharp", &tex_sharp),
+                            ("niri_tex_ambient", &tex_ambient),
+                        ],
                     )?;
                 }
 
@@ -673,6 +692,8 @@ impl Inner {
             framebuffer: None,
             blur: Blur::new(renderer),
             intermediate: None,
+            ambient: None,
+            ambient_is_linear: false,
             capture_rect_t: Rectangle::default(),
             dst_rect_t: Rectangle::default(),
             subregion_damage: Vec::new(),

@@ -608,14 +608,17 @@ impl<W: LayoutElement> Tile<W> {
         offset
     }
 
-    pub fn start_open_animation(&mut self) {
-        self.open_animation = Some(OpenAnimation::new(Animation::new(
-            self.clock.clone(),
-            0.,
-            1.,
-            0.,
-            self.options.animations.window_open.anim,
-        )));
+    pub fn start_open_animation(&mut self, origin_rect: Option<Rectangle<f64, Logical>>) {
+        self.open_animation = Some(OpenAnimation::new(
+            Animation::new(
+                self.clock.clone(),
+                0.,
+                1.,
+                0.,
+                self.options.animations.window_open.anim,
+            ),
+            origin_rect,
+        ));
     }
 
     pub fn resize_animation(&self) -> Option<&Animation> {
@@ -942,6 +945,12 @@ impl<W: LayoutElement> Tile<W> {
             window_size: self.window().size().into(),
             tile_pos_in_workspace_view: None,
             window_offset_in_tile: self.window_loc().into(),
+            column_id: None,
+            is_tabbed: false,
+            tab_count: 0,
+            is_tab_pinned: false,
+            is_column_tab_locked: false,
+            tab_group: None,
         }
     }
 

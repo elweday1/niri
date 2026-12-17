@@ -556,6 +556,7 @@ impl<W: LayoutElement> FloatingSpace<W> {
         renderer: &mut GlesRenderer,
         id: &W::Id,
         blocker: TransactionBlocker,
+        origin_rect: Option<Rectangle<f64, Logical>>,
     ) {
         let (tile, tile_pos) = self
             .tiles_with_render_positions_mut(false)
@@ -568,7 +569,14 @@ impl<W: LayoutElement> FloatingSpace<W> {
 
         let tile_size = tile.tile_size();
 
-        self.start_close_animation_for_tile(renderer, snapshot, tile_size, tile_pos, blocker);
+        self.start_close_animation_for_tile(
+            renderer,
+            snapshot,
+            tile_size,
+            tile_pos,
+            blocker,
+            origin_rect,
+        );
     }
 
     pub fn activate_window_without_raising(&mut self, id: &W::Id) -> bool {
@@ -601,6 +609,7 @@ impl<W: LayoutElement> FloatingSpace<W> {
         self.data.insert(to_idx, data);
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn start_close_animation_for_tile(
         &mut self,
         renderer: &mut GlesRenderer,
@@ -608,6 +617,7 @@ impl<W: LayoutElement> FloatingSpace<W> {
         tile_size: Size<f64, Logical>,
         tile_pos: Point<f64, Logical>,
         blocker: TransactionBlocker,
+        origin_rect: Option<Rectangle<f64, Logical>>,
     ) {
         let anim = Animation::new(
             self.clock.clone(),
@@ -625,7 +635,14 @@ impl<W: LayoutElement> FloatingSpace<W> {
 
         let scale = Scale::from(self.scale);
         let res = ClosingWindow::new(
-            renderer, snapshot, scale, tile_size, tile_pos, blocker, anim,
+            renderer,
+            snapshot,
+            scale,
+            tile_size,
+            tile_pos,
+            blocker,
+            anim,
+            origin_rect,
         );
         match res {
             Ok(closing) => {
@@ -689,12 +706,16 @@ impl<W: LayoutElement> FloatingSpace<W> {
         self.interactive_resize_end(Some(&id));
     }
 
-    pub fn start_open_animation(&mut self, id: &W::Id) -> bool {
+    pub fn start_open_animation(
+        &mut self,
+        id: &W::Id,
+        origin_rect: Option<Rectangle<f64, Logical>>,
+    ) -> bool {
         let Some(idx) = self.idx_of(id) else {
             return false;
         };
 
-        self.tiles[idx].start_open_animation();
+        self.tiles[idx].start_open_animation(origin_rect);
         true
     }
 

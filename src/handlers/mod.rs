@@ -802,8 +802,13 @@ impl XdgActivationHandler for State {
                         }
                     }
                 }
-            } else if let Some(unmapped) = self.niri.unmapped_windows.get_mut(&surface) {
+            } else if self.niri.unmapped_windows.contains_key(&surface) {
+                let origin = self.niri.take_launch_origin_for_token(token.as_str());
+                let unmapped = self.niri.unmapped_windows.get_mut(&surface).unwrap();
                 unmapped.activation_token_data = Some(token_data);
+                if origin.is_some() {
+                    unmapped.launch_origin = origin;
+                }
             }
         }
 

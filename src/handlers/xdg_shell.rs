@@ -43,7 +43,8 @@ use crate::layout::ActivateWindow;
 use crate::niri::{CastTarget, PopupGrabState, State};
 use crate::utils::transaction::Transaction;
 use crate::utils::{
-    get_monotonic_time, output_matches_name, send_scale_transform, update_tiled_state, ResizeEdge,
+    get_monotonic_time, output_matches_name, send_scale_transform, update_tiled_state,
+    with_toplevel_role, ResizeEdge,
 };
 use crate::window::{InitialConfigureState, ResolvedWindowRules, Unmapped, WindowRef};
 
@@ -906,10 +907,20 @@ impl XdgShellHandler for State {
 
         let transaction = Transaction::new();
         let blocker = transaction.blocker();
+        let app_id = window
+            .toplevel()
+            .and_then(|t| with_toplevel_role(t, |role| role.app_id.clone()));
+        let out_name = output.as_ref().map(|o| o.name());
+        let origin_rect = self
+            .niri
+            .lookup_app_origin(app_id.as_deref(), out_name.as_deref());
         self.backend.with_primary_renderer(|renderer| {
-            self.niri
-                .layout
-                .start_close_animation_for_window(renderer, &window, blocker);
+            self.niri.layout.start_close_animation_for_window(
+                renderer,
+                &window,
+                blocker,
+                origin_rect,
+            );
         });
 
         let active_window = self.niri.layout.focus().map(|m| &m.window);

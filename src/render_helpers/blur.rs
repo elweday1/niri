@@ -1,4 +1,5 @@
 use std::cmp::max;
+use std::ffi::CStr;
 use std::iter::{once, zip};
 use std::rc::Rc;
 
@@ -20,6 +21,8 @@ pub struct Blur {
     ///
     /// Created lazily and stored here to avoid recreating blur textures frequently.
     textures: Vec<GlesTexture>,
+    /// Whether intermediate pyramid levels use linear-light FP16 (`RGBA16F`) textures.
+    use_fp16: bool,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
@@ -52,10 +55,15 @@ struct BlurProgramInternal {
     uniform_tex: ffi::types::GLint,
     uniform_half_pixel: ffi::types::GLint,
     uniform_offset: ffi::types::GLint,
+    uniform_pass_flag: ffi::types::GLint,
     attrib_vert: ffi::types::GLint,
 }
 
-unsafe fn compile_program(gl: &ffi::Gles2, src: &str) -> Result<BlurProgramInternal, GlesError> {
+unsafe fn compile_program(
+    gl: &ffi::Gles2,
+    src: &str,
+    pass_flag_name: &CStr,
+) -> Result<BlurProgramInternal, GlesError> {
     let program = unsafe { link_program(gl, include_str!("shaders/blur.vert"), src)? };
 
     let vert = c"vert";
@@ -68,6 +76,7 @@ unsafe fn compile_program(gl: &ffi::Gles2, src: &str) -> Result<BlurProgramInter
         uniform_tex: gl.GetUniformLocation(program, tex.as_ptr()),
         uniform_half_pixel: gl.GetUniformLocation(program, half_pixel.as_ptr()),
         uniform_offset: gl.GetUniformLocation(program, offset.as_ptr()),
+        uniform_pass_flag: gl.GetUniformLocation(program, pass_flag_name.as_ptr()),
         attrib_vert: gl.GetAttribLocation(program, vert.as_ptr()),
     })
 }
@@ -76,10 +85,18 @@ impl BlurProgram {
     pub fn compile(renderer: &mut GlesRenderer) -> anyhow::Result<Self> {
         renderer
             .with_context(move |gl| unsafe {
-                let down = compile_program(gl, include_str!("shaders/blur_down.frag"))
-                    .context("error compiling blur_down shader")?;
-                let up = compile_program(gl, include_str!("shaders/blur_up.frag"))
-                    .context("error compiling blur_up shader")?;
+                let down = compile_program(
+                    gl,
+                    include_str!("shaders/blur_down.frag"),
+                    c"is_first_pass",
+                )
+                .context("error compiling blur_down shader")?;
+                let up = compile_program(
+                    gl,
+                    include_str!("shaders/blur_up.frag"),
+                    c"is_last_pass",
+                )
+                .context("error compiling blur_up shader")?;
                 Ok(Self(Rc::new(BlurProgramInner { down, up })))
             })
             .context("error making GL context current")?
@@ -95,12 +112,23 @@ impl BlurProgram {
 
 impl Blur {
     pub fn new(renderer: &mut GlesRenderer) -> Option<Self> {
-        let program = Shaders::get(renderer).blur.clone()?;
+        let shaders = Shaders::get(renderer);
+        let program = shaders.blur.clone()?;
+        let use_fp16 = shaders.supports_fp16_blur;
         Some(Self {
             program,
             renderer_context_id: renderer.context_id(),
             textures: Vec::new(),
+            use_fp16,
         })
+    }
+
+    pub fn uses_fp16(&self) -> bool {
+        self.use_fp16
+    }
+
+    pub fn ambient_texture(&self) -> Option<GlesTexture> {
+        self.textures.last().cloned()
     }
 
     pub fn context_id(&self) -> ContextId<GlesTexture> {
@@ -137,11 +165,12 @@ impl Blur {
             }
         }
 
-        // Create any missing textures.
+        // Create any missing textures. Level 0 stays 8-bit sRGB; intermediate mip levels use FP16
+        // linear optical light when supported so bright highlights never fringe or band.
         let mut w = size.w;
         let mut h = size.h;
         for i in 0..=passes {
-            let size = Size::new(w, h);
+            let level_size = Size::new(w, h);
             w = max(1, w / 2);
             h = max(1, h / 2);
 
@@ -150,16 +179,50 @@ impl Blur {
                 continue;
             }
 
-            // debug!("creating texture for step {i} sized {w} × {h}");
+            let format = if i > 0 && self.use_fp16 {
+                Fourcc::Abgr16161616f
+            } else {
+                Fourcc::Abgr8888
+            };
 
-            let texture: GlesTexture =
-                create_texture(Fourcc::Abgr8888, size).context("error creating texture")?;
+            let texture: GlesTexture = match create_texture(format, level_size) {
+                Ok(tex) => tex,
+                Err(err) if i > 0 && self.use_fp16 => {
+                    warn!(
+                        "FP16 blur texture creation failed ({err:?}), falling back to 8-bit sRGB"
+                    );
+                    self.use_fp16 = false;
+                    // Rebuild all intermediate mip levels cleanly in 8-bit sRGB.
+                    return self.prepare_textures_8bit(create_texture, size, passes);
+                }
+                Err(err) => return Err(err).context("error creating texture")?,
+            };
             self.textures.push(texture);
         }
 
         // Drop any no longer needed textures.
         self.textures.drain(passes + 1..);
 
+        Ok(())
+    }
+
+    fn prepare_textures_8bit(
+        &mut self,
+        mut create_texture: impl FnMut(Fourcc, Size<i32, Buffer>) -> Result<GlesTexture, GlesError>,
+        size: Size<i32, Buffer>,
+        passes: usize,
+    ) -> anyhow::Result<()> {
+        self.textures.clear();
+        let mut w = size.w;
+        let mut h = size.h;
+        for _ in 0..=passes {
+            let level_size = Size::new(w, h);
+            w = max(1, w / 2);
+            h = max(1, h / 2);
+            let texture =
+                create_texture(Fourcc::Abgr8888, level_size).context("error creating texture")?;
+            self.textures.push(texture);
+        }
         Ok(())
     }
 
@@ -199,6 +262,14 @@ impl Blur {
             "output texture has a non-unique reference"
         );
 
+        let (cached_fbo, cached_vbo) = {
+            let shaders = Shaders::get(renderer);
+            (shaders.blur_fbo.get(), shaders.blur_vbo.get())
+        };
+        let mut allocated_fbo = cached_fbo;
+        let mut allocated_vbo = cached_vbo;
+        let linear_pipeline = self.use_fp16;
+
         renderer.with_profiled_context(gpu_span_location!("Blur::render"), |gl| unsafe {
             while gl.GetError() != ffi::NO_ERROR {}
 
@@ -207,30 +278,44 @@ impl Blur {
 
             gl.ActiveTexture(ffi::TEXTURE0);
 
-            let mut fbos = [0; 2];
-            gl.GenFramebuffers(fbos.len() as _, fbos.as_mut_ptr());
-            gl.BindFramebuffer(ffi::FRAMEBUFFER, fbos[0]);
+            if allocated_fbo == 0 {
+                gl.GenFramebuffers(1, &mut allocated_fbo as *mut _);
+            }
+            gl.BindFramebuffer(ffi::FRAMEBUFFER, allocated_fbo);
+
+            if allocated_vbo == 0 {
+                let vertices: [f32; 12] =
+                    [0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0];
+                gl.GenBuffers(1, &mut allocated_vbo as *mut _);
+                gl.BindBuffer(ffi::ARRAY_BUFFER, allocated_vbo);
+                gl.BufferData(
+                    ffi::ARRAY_BUFFER,
+                    std::mem::size_of_val(&vertices) as _,
+                    vertices.as_ptr().cast(),
+                    ffi::STATIC_DRAW,
+                );
+            } else {
+                gl.BindBuffer(ffi::ARRAY_BUFFER, allocated_vbo);
+            }
 
             let program = &self.program.0.down;
             gl.UseProgram(program.program);
             gl.Uniform1i(program.uniform_tex, 0);
             gl.Uniform1f(program.uniform_offset, options.offset as f32);
 
-            let vertices: [f32; 12] = [0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0];
             gl.EnableVertexAttribArray(program.attrib_vert as u32);
-            gl.BindBuffer(ffi::ARRAY_BUFFER, 0);
             gl.VertexAttribPointer(
                 program.attrib_vert as u32,
                 2,
                 ffi::FLOAT,
                 ffi::FALSE,
                 0,
-                vertices.as_ptr().cast(),
+                std::ptr::null(),
             );
 
             let src = once(source).chain(&self.textures[1..]);
             let dst = &self.textures[1..];
-            for (src, dst) in zip(src, dst) {
+            for (idx, (src, dst)) in zip(src, dst).enumerate() {
                 let dst_size = dst.size();
                 let w = dst_size.w;
                 let h = dst_size.h;
@@ -238,6 +323,10 @@ impl Blur {
 
                 // During downsampling, half_pixel is half of the destination pixel.
                 gl.Uniform2f(program.uniform_half_pixel, 0.5 / w as f32, 0.5 / h as f32);
+                gl.Uniform1f(
+                    program.uniform_pass_flag,
+                    if idx == 0 && linear_pipeline { 1.0 } else { 0.0 },
+                );
 
                 let src = src.tex_id();
                 let dst = dst.tex_id();
@@ -276,21 +365,20 @@ impl Blur {
             gl.Uniform1i(program.uniform_tex, 0);
             gl.Uniform1f(program.uniform_offset, options.offset as f32);
 
-            let vertices: [f32; 12] = [0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0];
             gl.EnableVertexAttribArray(program.attrib_vert as u32);
-            gl.BindBuffer(ffi::ARRAY_BUFFER, 0);
             gl.VertexAttribPointer(
                 program.attrib_vert as u32,
                 2,
                 ffi::FLOAT,
                 ffi::FALSE,
                 0,
-                vertices.as_ptr().cast(),
+                std::ptr::null(),
             );
 
+            let last_up = self.textures.len().saturating_sub(2);
             let src = self.textures.iter().rev();
             let dst = self.textures.iter().rev().skip(1);
-            for (src, dst) in zip(src, dst) {
+            for (idx, (src, dst)) in zip(src, dst).enumerate() {
                 let dst_size = dst.size();
                 let w = dst_size.w;
                 let h = dst_size.h;
@@ -301,6 +389,14 @@ impl Blur {
                 let src_w = src_size.w as f32;
                 let src_h = src_size.h as f32;
                 gl.Uniform2f(program.uniform_half_pixel, 0.5 / src_w, 0.5 / src_h);
+                gl.Uniform1f(
+                    program.uniform_pass_flag,
+                    if idx == last_up && linear_pipeline {
+                        1.0
+                    } else {
+                        0.0
+                    },
+                );
 
                 let src = src.tex_id();
                 let dst = dst.tex_id();
@@ -332,10 +428,18 @@ impl Blur {
             }
 
             gl.DisableVertexAttribArray(program.attrib_vert as u32);
-
+            gl.FramebufferTexture2D(ffi::FRAMEBUFFER, ffi::COLOR_ATTACHMENT0, ffi::TEXTURE_2D, 0, 0);
+            gl.BindBuffer(ffi::ARRAY_BUFFER, 0);
             gl.BindFramebuffer(ffi::FRAMEBUFFER, 0);
-            gl.DeleteFramebuffers(fbos.len() as _, fbos.as_ptr());
         })?;
+
+        let shaders = Shaders::get(renderer);
+        if cached_fbo == 0 && allocated_fbo != 0 {
+            shaders.blur_fbo.set(allocated_fbo);
+        }
+        if cached_vbo == 0 && allocated_vbo != 0 {
+            shaders.blur_vbo.set(allocated_vbo);
+        }
 
         Ok(self.textures[0].clone())
     }

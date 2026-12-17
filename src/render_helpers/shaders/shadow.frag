@@ -72,6 +72,13 @@ float roundedBoxShadow(vec2 lower, vec2 upper, vec2 point, float sigma, float co
   return value;
 }
 
+float shadow_sd_rounded_box(vec2 p, vec2 b, vec4 r) {
+    vec2 r_side = (p.x > 0.0) ? vec2(r.y, r.z) : vec2(r.x, r.w);
+    float rad = (p.y > 0.0) ? r_side.y : r_side.x;
+    vec2 q = abs(p) - b + vec2(rad);
+    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - rad;
+}
+
 float niri_rounding_alpha(vec2 coords, vec2 size, vec4 corner_radius);
 
 void main() {
@@ -85,7 +92,7 @@ void main() {
         // With low enough sigma just draw a rounded rectangle.
         shadow_value = niri_rounding_alpha(coords_geo.xy, geo_size, corner_radius);
     } else {
-        shadow_value = roundedBoxShadow(
+        float penumbra = roundedBoxShadow(
             vec2(0.0, 0.0),
             geo_size,
             coords_geo.xy,
@@ -96,6 +103,16 @@ void main() {
             // https://gitlab.gnome.org/GNOME/gtk/-/blob/gtk-4-16/gsk/gpu/shaders/gskgpuboxshadow.glsl
             corner_radius.x
         );
+
+        // Tight physical contact ambient occlusion lobe slightly weighted below the caster.
+        vec2 half_size = geo_size * 0.5;
+        vec2 contact_p = coords_geo.xy - half_size - vec2(0.0, clamp(sigma * 0.06, 0.5, 2.0));
+        vec4 contact_r = min(corner_radius, vec4(min(half_size.x, half_size.y)));
+        float d_contact = shadow_sd_rounded_box(contact_p, half_size, contact_r);
+        float contact_sigma = clamp(sigma * 0.22, 1.5, 7.5);
+        float contact = exp(-max(d_contact, 0.0) / contact_sigma)
+            * smoothstep(-2.0, 0.5, d_contact + 2.0);
+        shadow_value = 1.0 - (1.0 - penumbra) * (1.0 - contact * 0.38);
     }
     color = color * shadow_value;
 

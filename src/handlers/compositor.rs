@@ -22,7 +22,7 @@ use crate::handlers::XDG_ACTIVATION_TOKEN_TIMEOUT;
 use crate::layout::{ActivateWindow, AddWindowTarget, LayoutElement as _};
 use crate::niri::{CastTarget, ClientState, LockState, State};
 use crate::utils::transaction::Transaction;
-use crate::utils::{is_mapped, send_scale_transform};
+use crate::utils::{is_mapped, send_scale_transform, with_toplevel_role};
 use crate::window::{InitialConfigureState, Mapped, ResolvedWindowRules, Unmapped};
 
 impl CompositorHandler for State {
@@ -84,6 +84,7 @@ impl CompositorHandler for State {
                         window,
                         state,
                         activation_token_data,
+                        launch_origin,
                     } = entry.remove();
 
                     window.on_commit();
@@ -234,7 +235,32 @@ impl CompositorHandler for State {
                     }
 
                     if let Some(output) = output {
-                        self.niri.layout.start_open_animation_for_window(&window);
+                        let app_id = window
+                            .toplevel()
+                            .and_then(|t| with_toplevel_role(t, |role| role.app_id.clone()));
+                        let out_name = output.name();
+                        let origin_rect = launch_origin
+                            .and_then(|(rect, origin_out)| {
+                                if origin_out.is_none()
+                                    || origin_out.as_deref() == Some(out_name.as_str())
+                                {
+                                    Some(rect)
+                                } else {
+                                    None
+                                }
+                            })
+                            .or_else(|| {
+                                self.niri
+                                    .resolve_launch_origin(app_id.as_deref(), Some(out_name.as_str()))
+                            })
+                            .or_else(|| {
+                                parent
+                                    .as_ref()
+                                    .and_then(|p| self.niri.layout.window_center_origin_rect(p))
+                            });
+                        self.niri
+                            .layout
+                            .start_open_animation_for_window(&window, origin_rect);
 
                         let new_focus = self.niri.layout.focus().map(|m| &m.window);
                         if new_focus == Some(&window) {
@@ -272,10 +298,20 @@ impl CompositorHandler for State {
                 let transaction = Transaction::new();
                 if !is_mapped {
                     let blocker = transaction.blocker();
+                    let app_id = window
+                        .toplevel()
+                        .and_then(|t| with_toplevel_role(t, |role| role.app_id.clone()));
+                    let out_name = output.as_ref().map(|o| o.name());
+                    let origin_rect = self
+                        .niri
+                        .lookup_app_origin(app_id.as_deref(), out_name.as_deref());
                     self.backend.with_primary_renderer(|renderer| {
-                        self.niri
-                            .layout
-                            .start_close_animation_for_window(renderer, &window, blocker);
+                        self.niri.layout.start_close_animation_for_window(
+                            renderer,
+                            &window,
+                            blocker,
+                            origin_rect,
+                        );
                     });
                 }
 

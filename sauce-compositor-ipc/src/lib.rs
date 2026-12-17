@@ -130,6 +130,37 @@ pub enum Request {
     OverviewState,
     /// Request information about screencasts.
     Casts,
+    /// Register a temporary origin rectangle (in output-local logical coordinates)
+    /// associated with an upcoming launch (`xdg-activation-v1` token and/or `app_id`).
+    RegisterLaunchOrigin {
+        /// Optional `xdg-activation-v1` token string associated with this launch.
+        token: Option<String>,
+        /// Optional application ID (`app_id`) fallback if the launched app ignores activation tokens.
+        app_id: Option<String>,
+        /// Optional output connector name; defaults to the active output if unset.
+        output: Option<String>,
+        /// Origin rectangle in output-local logical coordinates.
+        rect: OriginRect,
+        /// Optional time-to-live in milliseconds before the hint expires (defaults to 5000 ms).
+        ttl_ms: Option<u32>,
+    },
+    /// Set a persistent origin rectangle (in output-local logical coordinates) for an `app_id`
+    /// (for example a dock icon position used for open/close animations).
+    SetAppOrigin {
+        /// Application ID (`app_id`) whose origin rectangle is being set.
+        app_id: String,
+        /// Optional output connector name; if unset, applies across all outputs as a fallback.
+        output: Option<String>,
+        /// Origin rectangle in output-local logical coordinates.
+        rect: OriginRect,
+    },
+    /// Clear a persistent origin rectangle previously registered with [`Request::SetAppOrigin`].
+    ClearAppOrigin {
+        /// Application ID (`app_id`) whose origin rectangle should be cleared.
+        app_id: String,
+        /// Optional output connector name matching the prior [`Request::SetAppOrigin`] call.
+        output: Option<String>,
+    },
     /// Return the full live compositor configuration state as JSON.
     GetState,
     /// Atomically validate and apply a partial state update (ephemeral or committed).
@@ -187,6 +218,20 @@ pub enum Request {
         /// Probe identifier.
         id: String,
     },
+}
+
+/// Output-local logical rectangle representing a visual launch or minimize/close origin.
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct OriginRect {
+    /// Logical X coordinate relative to the output's top-left corner.
+    pub x: f64,
+    /// Logical Y coordinate relative to the output's top-left corner.
+    pub y: f64,
+    /// Logical width of the origin rectangle.
+    pub width: f64,
+    /// Logical height of the origin rectangle.
+    pub height: f64,
 }
 
 /// Reply from niri to client.
@@ -617,6 +662,32 @@ pub enum Action {
     SwapWindowLeft {},
     /// Toggle the focused column between normal and tabbed display.
     ToggleColumnTabbedDisplay {},
+    /// Focus a tab in the focused column by 1-based index.
+    FocusTab {
+        /// 1-based tab index within the focused column.
+        #[cfg_attr(feature = "clap", arg())]
+        index: usize,
+    },
+    /// Bounce focus to the previously active tab in the focused column.
+    FocusLastTab {},
+    /// Focus the next tab in the column, or advance to the next column's first tab.
+    FocusTabNext {},
+    /// Focus the previous tab in the column, or step back to the previous column's last tab.
+    FocusTabPrev {},
+    /// Reorder the active tab left (or expel left at edge).
+    MoveTabLeft {},
+    /// Reorder the active tab right (or expel right at edge).
+    MoveTabRight {},
+    /// Toggle tab-lock on the focused column (new windows auto-tab into it while locked).
+    ToggleColumnTabLock {},
+    /// Pin or unpin the focused window's tab in its column.
+    ToggleWindowTabPin {},
+    /// Close all non-pinned tabs in the focused column except the active tab.
+    CloseOtherTabs {},
+    /// Expel all tabs in the focused column into separate side-by-side columns.
+    ExpelAllTabs {},
+    /// Collapse all columns on the active workspace into a single tabbed column.
+    ConsumeAllIntoTabs {},
     /// Set the display mode of the focused column.
     SetColumnDisplay {
         /// Display mode to set.
@@ -1634,6 +1705,9 @@ pub struct Window {
     /// Whether this window is currently minimized (stashed out of active layout).
     #[serde(default)]
     pub minimized: bool,
+    /// Resolved icon theme name (from `xdg_toplevel_icon_v1` or `.desktop`), if known.
+    #[serde(default)]
+    pub icon_name: Option<String>,
 }
 
 /// A moment in time.
@@ -1690,6 +1764,24 @@ pub struct WindowLayout {
     /// the distance from the corner of the black backdrop to the corner of the (centered) window
     /// contents.
     pub window_offset_in_tile: (f64, f64),
+    /// Stable compositor ID of this window's scrolling column (`None` for floating windows).
+    #[serde(default)]
+    pub column_id: Option<u64>,
+    /// Whether this window's column is in tabbed display mode.
+    #[serde(default)]
+    pub is_tabbed: bool,
+    /// Number of tiles in this window's column (0 for floating windows).
+    #[serde(default)]
+    pub tab_count: usize,
+    /// Whether this window's tab is pinned in its column.
+    #[serde(default)]
+    pub is_tab_pinned: bool,
+    /// Whether this window's column is tab-locked.
+    #[serde(default)]
+    pub is_column_tab_locked: bool,
+    /// Optional named tab group of this window's column.
+    #[serde(default)]
+    pub tab_group: Option<String>,
 }
 
 /// Output configuration change result.

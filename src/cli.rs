@@ -195,6 +195,63 @@ pub enum Msg {
     OverviewState,
     /// List screencasts.
     Casts,
+    /// Register a temporary launch-origin rectangle for an upcoming window open.
+    RegisterLaunchOrigin {
+        /// Optional xdg-activation-v1 token string.
+        #[arg(long)]
+        token: Option<String>,
+        /// Optional application ID fallback.
+        #[arg(long)]
+        app_id: Option<String>,
+        /// Optional output connector name.
+        #[arg(long)]
+        output: Option<String>,
+        /// Logical X coordinate relative to the output.
+        #[arg(long, allow_hyphen_values = true)]
+        x: f64,
+        /// Logical Y coordinate relative to the output.
+        #[arg(long, allow_hyphen_values = true)]
+        y: f64,
+        /// Logical width of the origin rectangle.
+        #[arg(long)]
+        width: f64,
+        /// Logical height of the origin rectangle.
+        #[arg(long)]
+        height: f64,
+        /// Time-to-live in milliseconds before the hint expires (default: 5000).
+        #[arg(long)]
+        ttl_ms: Option<u32>,
+    },
+    /// Set a persistent origin rectangle for an app_id (e.g., dock icon bounds).
+    SetAppOrigin {
+        /// Application ID.
+        #[arg(long)]
+        app_id: String,
+        /// Optional output connector name.
+        #[arg(long)]
+        output: Option<String>,
+        /// Logical X coordinate relative to the output.
+        #[arg(long, allow_hyphen_values = true)]
+        x: f64,
+        /// Logical Y coordinate relative to the output.
+        #[arg(long, allow_hyphen_values = true)]
+        y: f64,
+        /// Logical width of the origin rectangle.
+        #[arg(long)]
+        width: f64,
+        /// Logical height of the origin rectangle.
+        #[arg(long)]
+        height: f64,
+    },
+    /// Clear a persistent origin rectangle for an app_id.
+    ClearAppOrigin {
+        /// Application ID.
+        #[arg(long)]
+        app_id: String,
+        /// Optional output connector name.
+        #[arg(long)]
+        output: Option<String>,
+    },
     /// Send a raw JSON request to the compositor, reading from stdin.
     RawRequest,
 }

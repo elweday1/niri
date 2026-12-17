@@ -58,6 +58,9 @@ pub struct ClosingWindow {
 
     /// Random seed for the shader.
     random_seed: f32,
+
+    /// Optional origin rectangle (in output-local logical coordinates) for Magic Lamp / dock close effects.
+    origin_rect: Option<Rectangle<f64, Logical>>,
 }
 
 niri_render_elements! {
@@ -91,6 +94,7 @@ impl AnimationState {
 }
 
 impl ClosingWindow {
+    #[allow(clippy::too_many_arguments)]
     pub fn new<E: RenderElement<GlesRenderer>>(
         renderer: &mut GlesRenderer,
         snapshot: RenderSnapshot<E, E>,
@@ -99,6 +103,7 @@ impl ClosingWindow {
         pos: Point<f64, Logical>,
         blocker: TransactionBlocker,
         anim: Animation,
+        origin_rect: Option<Rectangle<f64, Logical>>,
     ) -> anyhow::Result<Self> {
         let _span = tracy_client::span!("ClosingWindow::new");
 
@@ -152,6 +157,7 @@ impl ClosingWindow {
             buffer_with_blocked_out_bg_offset,
             anim_state: AnimationState::new(blocker, anim),
             random_seed: fastrand::f32(),
+            origin_rect,
         })
     }
 
@@ -249,6 +255,23 @@ impl ClosingWindow {
             let geo_to_tex =
                 Mat3::from_translation(-tex_loc / tex_size) * Mat3::from_scale(geo_size / tex_size);
 
+            let screen_pos = pos - view_rect.loc;
+            let (origin_rect_uniform, has_origin_uniform) = if let Some(origin) = self.origin_rect {
+                let gw = self.geo_size.w.max(1.0);
+                let gh = self.geo_size.h.max(1.0);
+                (
+                    [
+                        ((origin.loc.x - screen_pos.x) / gw) as f32,
+                        ((origin.loc.y - screen_pos.y) / gh) as f32,
+                        (origin.size.w / gw) as f32,
+                        (origin.size.h / gh) as f32,
+                    ],
+                    1.0f32,
+                )
+            } else {
+                ([0.0f32; 4], 0.0f32)
+            };
+
             let elem = ShaderRenderElement::new(
                 ProgramType::Close,
                 view_rect.size,
@@ -264,6 +287,8 @@ impl ClosingWindow {
                     Uniform::new("niri_random_seed", self.random_seed),
                     Uniform::new("niri_popup_pivot", [0.5f32, 0.0]),
                     Uniform::new("niri_popup_dir", [0.0f32, -1.0]),
+                    Uniform::new("niri_origin_rect", origin_rect_uniform),
+                    Uniform::new("niri_has_origin", has_origin_uniform),
                 ]),
                 HashMap::from([(String::from("niri_tex"), buffer.texture().clone())]),
                 Kind::Unspecified,

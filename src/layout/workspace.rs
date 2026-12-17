@@ -1916,16 +1916,18 @@ impl<W: LayoutElement> Workspace<W> {
         renderer: &mut GlesRenderer,
         window: &W::Id,
         blocker: TransactionBlocker,
+        origin_rect: Option<Rectangle<f64, Logical>>,
     ) {
         if self.floating.has_window(window) {
             self.floating
-                .start_close_animation_for_window(renderer, window, blocker);
+                .start_close_animation_for_window(renderer, window, blocker, origin_rect);
         } else {
             self.scrolling
-                .start_close_animation_for_window(renderer, window, blocker);
+                .start_close_animation_for_window(renderer, window, blocker, origin_rect);
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn start_close_animation_for_tile(
         &mut self,
         renderer: &mut GlesRenderer,
@@ -1933,13 +1935,25 @@ impl<W: LayoutElement> Workspace<W> {
         tile_size: Size<f64, Logical>,
         tile_pos: Point<f64, Logical>,
         blocker: TransactionBlocker,
+        origin_rect: Option<Rectangle<f64, Logical>>,
     ) {
-        self.floating
-            .start_close_animation_for_tile(renderer, snapshot, tile_size, tile_pos, blocker);
+        self.floating.start_close_animation_for_tile(
+            renderer,
+            snapshot,
+            tile_size,
+            tile_pos,
+            blocker,
+            origin_rect,
+        );
     }
 
-    pub fn start_open_animation(&mut self, id: &W::Id) -> bool {
-        self.scrolling.start_open_animation(id) || self.floating.start_open_animation(id)
+    pub fn start_open_animation(
+        &mut self,
+        id: &W::Id,
+        origin_rect: Option<Rectangle<f64, Logical>>,
+    ) -> bool {
+        self.scrolling.start_open_animation(id, origin_rect)
+            || self.floating.start_open_animation(id, origin_rect)
     }
 
     pub fn window_under(&self, pos: Point<f64, Logical>) -> Option<(&W, HitType)> {

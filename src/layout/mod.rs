@@ -4741,7 +4741,29 @@ impl<W: LayoutElement> Layout<W> {
         self.toggle_overview();
     }
 
-    pub fn start_open_animation_for_window(&mut self, window: &W::Id) {
+    pub fn window_center_origin_rect(&self, window: &W::Id) -> Option<Rectangle<f64, Logical>> {
+        for (_mon, _ws_idx, ws) in self.workspaces() {
+            for (tile, pos, _visible) in ws.tiles_with_render_positions() {
+                if tile.window().id() == window {
+                    let size = tile.tile_size();
+                    let cx = pos.x + size.w * 0.5;
+                    let cy = pos.y + size.h * 0.5;
+                    let rect_size = 48.0;
+                    return Some(Rectangle::new(
+                        Point::from((cx - rect_size * 0.5, cy - rect_size * 0.5)),
+                        Size::from((rect_size, rect_size)),
+                    ));
+                }
+            }
+        }
+        None
+    }
+
+    pub fn start_open_animation_for_window(
+        &mut self,
+        window: &W::Id,
+        origin_rect: Option<Rectangle<f64, Logical>>,
+    ) {
         if let Some(InteractiveMoveState::Moving(move_)) = &self.interactive_move {
             if move_.tile.window().id() == window {
                 return;
@@ -4749,7 +4771,7 @@ impl<W: LayoutElement> Layout<W> {
         }
 
         for ws in self.workspaces_mut() {
-            if ws.start_open_animation(window) {
+            if ws.start_open_animation(window, origin_rect) {
                 return;
             }
         }
@@ -4855,6 +4877,7 @@ impl<W: LayoutElement> Layout<W> {
         renderer: &mut GlesRenderer,
         window: &W::Id,
         blocker: TransactionBlocker,
+        origin_rect: Option<Rectangle<f64, Logical>>,
     ) {
         let _span = tracy_client::span!("Layout::start_close_animation_for_window");
 
@@ -4880,7 +4903,14 @@ impl<W: LayoutElement> Layout<W> {
                 let ws = &mut mon.workspaces[idx];
 
                 let tile_pos = tile_pos - ws_geo.loc;
-                ws.start_close_animation_for_tile(renderer, snapshot, tile_size, tile_pos, blocker);
+                ws.start_close_animation_for_tile(
+                    renderer,
+                    snapshot,
+                    tile_size,
+                    tile_pos,
+                    blocker,
+                    origin_rect,
+                );
                 return;
             }
         }
@@ -4890,7 +4920,12 @@ impl<W: LayoutElement> Layout<W> {
                 for mon in monitors {
                     for ws in &mut mon.workspaces {
                         if ws.has_window(window) {
-                            ws.start_close_animation_for_window(renderer, window, blocker);
+                            ws.start_close_animation_for_window(
+                                renderer,
+                                window,
+                                blocker,
+                                origin_rect,
+                            );
                             return;
                         }
                     }
@@ -4899,7 +4934,12 @@ impl<W: LayoutElement> Layout<W> {
             MonitorSet::NoOutputs { workspaces, .. } => {
                 for ws in workspaces {
                     if ws.has_window(window) {
-                        ws.start_close_animation_for_window(renderer, window, blocker);
+                        ws.start_close_animation_for_window(
+                            renderer,
+                            window,
+                            blocker,
+                            origin_rect,
+                        );
                         return;
                     }
                 }

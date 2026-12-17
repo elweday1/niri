@@ -22,6 +22,7 @@ pub struct OpenAnimation {
     anim: Animation,
     random_seed: f32,
     buffer: OffscreenBuffer,
+    origin_rect: Option<Rectangle<f64, Logical>>,
 }
 
 niri_render_elements! {
@@ -32,11 +33,12 @@ niri_render_elements! {
 }
 
 impl OpenAnimation {
-    pub fn new(anim: Animation) -> Self {
+    pub fn new(anim: Animation, origin_rect: Option<Rectangle<f64, Logical>>) -> Self {
         Self {
             anim,
             random_seed: fastrand::f32(),
             buffer: OffscreenBuffer::default(),
+            origin_rect,
         }
     }
 
@@ -81,6 +83,35 @@ impl OpenAnimation {
             area.loc -= diff;
             area.size += diff.upscale(2.).to_size();
 
+            let (origin_rect_uniform, has_origin_uniform) = if let Some(origin) = self.origin_rect {
+                // Ensure the shader quad encompasses the entire funnel between window and origin.
+                let pad = 64.0;
+                let min_x = area.loc.x.min(origin.loc.x - pad);
+                let min_y = area.loc.y.min(origin.loc.y - pad);
+                let max_x = (area.loc.x + area.size.w).max(origin.loc.x + origin.size.w + pad);
+                let max_y = (area.loc.y + area.size.h).max(origin.loc.y + origin.size.h + pad);
+                area = Rectangle::new(
+                    Point::from((min_x, min_y)),
+                    Size::from((max_x - min_x, max_y - min_y)),
+                )
+                .to_physical_precise_up(scale)
+                .to_logical(scale);
+
+                let gw = geo_size.w.max(1.0);
+                let gh = geo_size.h.max(1.0);
+                (
+                    [
+                        ((origin.loc.x - location.x) / gw) as f32,
+                        ((origin.loc.y - location.y) / gh) as f32,
+                        (origin.size.w / gw) as f32,
+                        (origin.size.h / gh) as f32,
+                    ],
+                    1.0f32,
+                )
+            } else {
+                ([0.0f32; 4], 0.0f32)
+            };
+
             let area_loc = Vec2::new(area.loc.x as f32, area.loc.y as f32);
             let area_size = Vec2::new(area.size.w as f32, area.size.h as f32);
 
@@ -112,6 +143,8 @@ impl OpenAnimation {
                     Uniform::new("niri_random_seed", self.random_seed),
                     Uniform::new("niri_popup_pivot", [0.5f32, 0.0]),
                     Uniform::new("niri_popup_dir", [0.0f32, -1.0]),
+                    Uniform::new("niri_origin_rect", origin_rect_uniform),
+                    Uniform::new("niri_has_origin", has_origin_uniform),
                 ]),
                 HashMap::from([(String::from("niri_tex"), texture.clone())]),
                 Kind::Unspecified,

@@ -1897,6 +1897,19 @@ impl State {
                 // FIXME: granular
                 self.niri.queue_redraw_all();
             }
+            Action::FocusTab(_)
+            | Action::FocusLastTab
+            | Action::FocusTabNext
+            | Action::FocusTabPrev
+            | Action::MoveTabLeft
+            | Action::MoveTabRight
+            | Action::ToggleColumnTabLock
+            | Action::ToggleWindowTabPin
+            | Action::CloseOtherTabs
+            | Action::ExpelAllTabs
+            | Action::ConsumeAllIntoTabs => {
+                // Wired cleanly in Stage 2B.
+            }
             Action::SetColumnDisplay(display) => {
                 self.niri.layout.set_column_display(display);
                 self.maybe_warp_cursor_to_focus();

@@ -210,6 +210,15 @@ pub struct SavedKeyboardState {
     pub num_lock: Option<bool>,
 }
 
+#[derive(Debug, Clone)]
+pub struct PendingLaunchOrigin {
+    pub token: Option<String>,
+    pub app_id: Option<String>,
+    pub output: Option<String>,
+    pub rect: Rectangle<f64, Logical>,
+    pub expires_at: Instant,
+}
+
 pub struct Niri {
     pub config: Rc<RefCell<Config>>,
 
@@ -341,6 +350,8 @@ pub struct Niri {
     pub security_context_state: SecurityContextState,
     pub gamma_control_manager_state: GammaControlManagerState,
     pub activation_state: XdgActivationState,
+    pub pending_launch_origins: Vec<PendingLaunchOrigin>,
+    pub app_origins: HashMap<(String, Option<String>), Rectangle<f64, Logical>>,
     pub mutter_x11_interop_state: MutterX11InteropManagerState,
 
     // This will not work as is outside of tests, so it is gated with #[cfg(test)] for now. In
@@ -3336,6 +3347,8 @@ impl Niri {
             security_context_state,
             gamma_control_manager_state,
             activation_state,
+            pending_launch_origins: Vec::new(),
+            app_origins: HashMap::new(),
             mutter_x11_interop_state,
             #[cfg(test)]
             single_pixel_buffer_state,
@@ -4897,6 +4910,110 @@ impl Niri {
                 }
             }
         }
+    }
+
+    pub fn prune_expired_launch_origins(&mut self) {
+        let now = Instant::now();
+        self.pending_launch_origins
+            .retain(|entry| entry.expires_at > now);
+    }
+
+    pub fn register_launch_origin(
+        &mut self,
+        token: Option<String>,
+        app_id: Option<String>,
+        output: Option<String>,
+        rect: Rectangle<f64, Logical>,
+        ttl_ms: Option<u32>,
+    ) {
+        self.prune_expired_launch_origins();
+        let app_id_norm = app_id.map(|id| id.to_ascii_lowercase());
+        if let Some(tok) = token.as_deref() {
+            self.pending_launch_origins
+                .retain(|entry| entry.token.as_deref() != Some(tok));
+        } else if let Some(app) = app_id_norm.as_deref() {
+            self.pending_launch_origins.retain(|entry| {
+                !(entry.token.is_none()
+                    && entry.app_id.as_deref() == Some(app)
+                    && entry.output.as_deref() == output.as_deref())
+            });
+        }
+        let ttl = Duration::from_millis(u64::from(ttl_ms.unwrap_or(5000).clamp(50, 60_000)));
+        if self.pending_launch_origins.len() >= 64 {
+            self.pending_launch_origins.remove(0);
+        }
+        self.pending_launch_origins.push(PendingLaunchOrigin {
+            token,
+            app_id: app_id_norm,
+            output,
+            rect,
+            expires_at: Instant::now() + ttl,
+        });
+    }
+
+    pub fn set_app_origin(
+        &mut self,
+        app_id: String,
+        output: Option<String>,
+        rect: Rectangle<f64, Logical>,
+    ) {
+        self.app_origins
+            .insert((app_id.to_ascii_lowercase(), output), rect);
+    }
+
+    pub fn clear_app_origin(&mut self, app_id: &str, output: Option<&str>) {
+        let key = app_id.to_ascii_lowercase();
+        if let Some(out) = output {
+            self.app_origins.remove(&(key, Some(out.to_owned())));
+        } else {
+            self.app_origins.retain(|(id, _), _| id != &key);
+        }
+    }
+
+    pub fn take_launch_origin_for_token(
+        &mut self,
+        token: &str,
+    ) -> Option<(Rectangle<f64, Logical>, Option<String>)> {
+        self.prune_expired_launch_origins();
+        let pos = self
+            .pending_launch_origins
+            .iter()
+            .rposition(|entry| entry.token.as_deref() == Some(token))?;
+        let entry = self.pending_launch_origins.remove(pos);
+        Some((entry.rect, entry.output))
+    }
+
+    pub fn resolve_launch_origin(
+        &mut self,
+        app_id: Option<&str>,
+        output_name: Option<&str>,
+    ) -> Option<Rectangle<f64, Logical>> {
+        self.prune_expired_launch_origins();
+        if let Some(app_id) = app_id {
+            let key = app_id.to_ascii_lowercase();
+            if let Some(pos) = self.pending_launch_origins.iter().rposition(|entry| {
+                entry.app_id.as_deref() == Some(key.as_str())
+                    && (entry.output.is_none() || entry.output.as_deref() == output_name)
+            }) {
+                let entry = self.pending_launch_origins.remove(pos);
+                return Some(entry.rect);
+            }
+        }
+        self.lookup_app_origin(app_id, output_name)
+    }
+
+    pub fn lookup_app_origin(
+        &self,
+        app_id: Option<&str>,
+        output_name: Option<&str>,
+    ) -> Option<Rectangle<f64, Logical>> {
+        let key = app_id?.to_ascii_lowercase();
+        if let Some(out) = output_name {
+            if let Some(rect) = self.app_origins.get(&(key.clone(), Some(out.to_owned()))) {
+                return Some(*rect);
+            }
+        }
+        self.app_origins.get(&(key, None)).copied()
     }
 
     pub fn update_render_elements(&mut self, output: Option<&Output>) {

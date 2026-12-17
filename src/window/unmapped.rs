@@ -1,6 +1,7 @@
 use sauce_compositor_config::PresetSize;
 use smithay::desktop::Window;
 use smithay::output::Output;
+use smithay::utils::{Logical, Rectangle};
 use smithay::wayland::shell::xdg::ToplevelSurface;
 use smithay::wayland::xdg_activation::XdgActivationTokenData;
 
@@ -12,6 +13,8 @@ pub struct Unmapped {
     pub state: InitialConfigureState,
     /// Activation token, if one was used on this unmapped window.
     pub activation_token_data: Option<XdgActivationTokenData>,
+    /// Optional launch-origin rectangle (in output-local logical coordinates) and target output name.
+    pub launch_origin: Option<(Rectangle<f64, Logical>, Option<String>)>,
 }
 
 #[allow(clippy::large_enum_variant)]
@@ -87,6 +90,7 @@ impl Unmapped {
                 wants_maximized: false,
             },
             activation_token_data: None,
+            launch_origin: None,
         }
     }
 

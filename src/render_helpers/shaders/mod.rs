@@ -5,8 +5,8 @@ use std::collections::{HashMap, HashSet};
 use glam::Mat3;
 use sauce_compositor_config::{Config, CustomShaderEffect, CustomShaderRule, ShaderParam, ShaderParamValue};
 use smithay::backend::renderer::gles::{
-    GlesError, GlesFrame, GlesRenderer, GlesTexProgram, Uniform, UniformName, UniformType,
-    UniformValue,
+    ffi, Capability, GlesError, GlesFrame, GlesRenderer, GlesTexProgram, Uniform, UniformName,
+    UniformType, UniformValue,
 };
 use smithay::backend::renderer::FrameContext as _;
 
@@ -27,10 +27,17 @@ pub struct Shaders {
     pub custom_open: RefCell<Option<ShaderProgram>>,
     pub custom_popup_close: RefCell<Option<ShaderProgram>>,
     pub custom_popup_open: RefCell<Option<ShaderProgram>>,
+    pub custom_layer_close: RefCell<Option<ShaderProgram>>,
+    pub custom_layer_open: RefCell<Option<ShaderProgram>>,
     pub custom_backdrop_effects: RefCell<HashMap<u64, Option<ShaderProgram>>>,
     pub custom_surface_effects: RefCell<HashMap<u64, Option<GlesTexProgram>>>,
     /// Persistent reusable GL FBO handle for `FramebufferEffectElement` blits (avoids per-frame Gen/Delete).
     pub blit_fbo: Cell<u32>,
+    /// Persistent reusable GL FBO and quad VBO for Dual-Kawase `Blur::render`.
+    pub blur_fbo: Cell<u32>,
+    pub blur_vbo: Cell<u32>,
+    /// Whether `Fourcc::Abgr16161616f` (`RGBA16F`) linear-light blur pyramid textures are supported and FBO-complete.
+    pub supports_fp16_blur: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -42,6 +49,8 @@ pub enum ProgramType {
     Open,
     PopupClose,
     PopupOpen,
+    LayerClose,
+    LayerOpen,
 }
 
 impl Shaders {
@@ -160,6 +169,8 @@ impl Shaders {
             })
             .ok();
 
+        let supports_fp16_blur = probe_fp16_fbo_support(renderer);
+
         Self {
             border,
             shadow,
@@ -173,9 +184,14 @@ impl Shaders {
             custom_open: RefCell::new(None),
             custom_popup_close: RefCell::new(None),
             custom_popup_open: RefCell::new(None),
+            custom_layer_close: RefCell::new(None),
+            custom_layer_open: RefCell::new(None),
             custom_backdrop_effects: RefCell::new(HashMap::new()),
             custom_surface_effects: RefCell::new(HashMap::new()),
             blit_fbo: Cell::new(0),
+            blur_fbo: Cell::new(0),
+            blur_vbo: Cell::new(0),
+            supports_fp16_blur,
         }
     }
 
@@ -227,6 +243,20 @@ impl Shaders {
         self.custom_popup_open.replace(program)
     }
 
+    pub fn replace_custom_layer_close_program(
+        &self,
+        program: Option<ShaderProgram>,
+    ) -> Option<ShaderProgram> {
+        self.custom_layer_close.replace(program)
+    }
+
+    pub fn replace_custom_layer_open_program(
+        &self,
+        program: Option<ShaderProgram>,
+    ) -> Option<ShaderProgram> {
+        self.custom_layer_open.replace(program)
+    }
+
     pub fn program(&self, program: ProgramType) -> Option<ShaderProgram> {
         match program {
             ProgramType::Border => self.border.clone(),
@@ -240,6 +270,8 @@ impl Shaders {
             ProgramType::Open => self.custom_open.borrow().clone(),
             ProgramType::PopupClose => self.custom_popup_close.borrow().clone(),
             ProgramType::PopupOpen => self.custom_popup_open.borrow().clone(),
+            ProgramType::LayerClose => self.custom_layer_close.borrow().clone(),
+            ProgramType::LayerOpen => self.custom_layer_open.borrow().clone(),
         }
     }
 }
@@ -320,6 +352,8 @@ fn compile_close_program(
             UniformName::new("niri_random_seed", UniformType::_1f),
             UniformName::new("niri_popup_pivot", UniformType::_2f),
             UniformName::new("niri_popup_dir", UniformType::_2f),
+            UniformName::new("niri_origin_rect", UniformType::_4f),
+            UniformName::new("niri_has_origin", UniformType::_1f),
         ],
         &["niri_tex"],
     )
@@ -365,6 +399,8 @@ fn compile_open_program(
             UniformName::new("niri_random_seed", UniformType::_1f),
             UniformName::new("niri_popup_pivot", UniformType::_2f),
             UniformName::new("niri_popup_dir", UniformType::_2f),
+            UniformName::new("niri_origin_rect", UniformType::_4f),
+            UniformName::new("niri_has_origin", UniformType::_1f),
         ],
         &["niri_tex"],
     )
@@ -428,6 +464,52 @@ pub fn set_custom_popup_open_program(renderer: &mut GlesRenderer, src: Option<&s
             warn!("error destroying previous custom popup open shader: {err:?}");
         }
     }
+}
+
+fn replace_transition_shader(
+    renderer: &mut GlesRenderer,
+    src: Option<&str>,
+    label: &str,
+    compile: fn(&mut GlesRenderer, &str) -> Result<ShaderProgram, GlesError>,
+    replace: fn(&Shaders, Option<ShaderProgram>) -> Option<ShaderProgram>,
+) {
+    let program = if let Some(src) = src {
+        match compile(renderer, src) {
+            Ok(program) => Some(program),
+            Err(err) => {
+                warn!("error compiling custom {label} shader: {err:?}");
+                return;
+            }
+        }
+    } else {
+        None
+    };
+
+    if let Some(prev) = replace(Shaders::get(renderer), program) {
+        if let Err(err) = prev.destroy(renderer) {
+            warn!("error destroying previous custom {label} shader: {err:?}");
+        }
+    }
+}
+
+pub fn set_custom_layer_close_program(renderer: &mut GlesRenderer, src: Option<&str>) {
+    replace_transition_shader(
+        renderer,
+        src,
+        "layer close",
+        compile_close_program,
+        Shaders::replace_custom_layer_close_program,
+    );
+}
+
+pub fn set_custom_layer_open_program(renderer: &mut GlesRenderer, src: Option<&str>) {
+    replace_transition_shader(
+        renderer,
+        src,
+        "layer open",
+        compile_open_program,
+        Shaders::replace_custom_layer_open_program,
+    );
 }
 
 pub fn shader_param_to_uniform(param: &ShaderParam) -> Uniform<'static> {
@@ -508,6 +590,7 @@ fn compile_backdrop_effect_program(
         UniformName::new("niri_time", UniformType::_1f),
         UniformName::new("niri_noise", UniformType::_1f),
         UniformName::new("niri_saturation", UniformType::_1f),
+        UniformName::new("niri_ambient_is_linear", UniformType::_1f),
     ];
     for param in effect.params.iter() {
         uniforms.push(shader_param_uniform_name(param));
@@ -517,8 +600,69 @@ fn compile_backdrop_effect_program(
         renderer,
         &program,
         &uniforms,
-        &["niri_tex_blur", "niri_tex_sharp"],
+        &["niri_tex_blur", "niri_tex_sharp", "niri_tex_ambient"],
     )
+}
+
+fn probe_fp16_fbo_support(renderer: &mut GlesRenderer) -> bool {
+    if !renderer.capabilities().contains(&Capability::_10Bit) {
+        return false;
+    }
+
+    let ok = renderer.with_context(|gl| unsafe {
+        while gl.GetError() != ffi::NO_ERROR {}
+
+        let mut tex = 0u32;
+        let mut fbo = 0u32;
+        let mut prev_fbo = 0i32;
+        gl.GetIntegerv(ffi::FRAMEBUFFER_BINDING, &mut prev_fbo);
+
+        gl.GenTextures(1, &mut tex);
+        gl.BindTexture(ffi::TEXTURE_2D, tex);
+        gl.TexParameteri(ffi::TEXTURE_2D, ffi::TEXTURE_MIN_FILTER, ffi::LINEAR as i32);
+        gl.TexParameteri(ffi::TEXTURE_2D, ffi::TEXTURE_MAG_FILTER, ffi::LINEAR as i32);
+        gl.TexImage2D(
+            ffi::TEXTURE_2D,
+            0,
+            ffi::RGBA16F as i32,
+            2,
+            2,
+            0,
+            ffi::RGBA,
+            ffi::HALF_FLOAT,
+            std::ptr::null(),
+        );
+
+        gl.GenFramebuffers(1, &mut fbo);
+        gl.BindFramebuffer(ffi::FRAMEBUFFER, fbo);
+        gl.FramebufferTexture2D(
+            ffi::FRAMEBUFFER,
+            ffi::COLOR_ATTACHMENT0,
+            ffi::TEXTURE_2D,
+            tex,
+            0,
+        );
+
+        let complete =
+            gl.CheckFramebufferStatus(ffi::FRAMEBUFFER) == ffi::FRAMEBUFFER_COMPLETE;
+        let err = gl.GetError();
+
+        gl.FramebufferTexture2D(
+            ffi::FRAMEBUFFER,
+            ffi::COLOR_ATTACHMENT0,
+            ffi::TEXTURE_2D,
+            0,
+            0,
+        );
+        gl.BindFramebuffer(ffi::FRAMEBUFFER, prev_fbo as u32);
+        gl.BindTexture(ffi::TEXTURE_2D, 0);
+        gl.DeleteFramebuffers(1, &fbo);
+        gl.DeleteTextures(1, &tex);
+
+        complete && err == ffi::NO_ERROR
+    });
+
+    ok.unwrap_or(false)
 }
 
 fn compile_surface_effect_program(

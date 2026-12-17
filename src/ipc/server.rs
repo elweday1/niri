@@ -632,9 +632,80 @@ async fn process(ctx: &ClientCtx, request: Request) -> Reply {
                 .map_err(|_| String::from("error unregistering luminance probe"))??;
             Response::Handled
         }
+        Request::RegisterLaunchOrigin {
+            token,
+            app_id,
+            output,
+            rect,
+            ttl_ms,
+        } => {
+            let rect = validate_origin_rect(rect)?;
+            let token = token.filter(|t| !t.is_empty());
+            let app_id = app_id.filter(|a| !a.is_empty());
+            if token.is_none() && app_id.is_none() {
+                return Err(String::from(
+                    "RegisterLaunchOrigin requires at least one of `token` or `app_id`",
+                ));
+            }
+            let (tx, rx) = async_channel::bounded(1);
+            ctx.event_loop.insert_idle(move |state| {
+                state
+                    .niri
+                    .register_launch_origin(token, app_id, output, rect, ttl_ms);
+                let _ = tx.send_blocking(());
+            });
+            let _ = rx.recv().await;
+            Response::Handled
+        }
+        Request::SetAppOrigin {
+            app_id,
+            output,
+            rect,
+        } => {
+            if app_id.is_empty() {
+                return Err(String::from("SetAppOrigin requires a non-empty `app_id`"));
+            }
+            let rect = validate_origin_rect(rect)?;
+            let (tx, rx) = async_channel::bounded(1);
+            ctx.event_loop.insert_idle(move |state| {
+                state.niri.set_app_origin(app_id, output, rect);
+                let _ = tx.send_blocking(());
+            });
+            let _ = rx.recv().await;
+            Response::Handled
+        }
+        Request::ClearAppOrigin { app_id, output } => {
+            let (tx, rx) = async_channel::bounded(1);
+            ctx.event_loop.insert_idle(move |state| {
+                state.niri.clear_app_origin(&app_id, output.as_deref());
+                let _ = tx.send_blocking(());
+            });
+            let _ = rx.recv().await;
+            Response::Handled
+        }
     };
 
     Ok(response)
+}
+
+fn validate_origin_rect(
+    rect: sauce_compositor_ipc::OriginRect,
+) -> Result<smithay::utils::Rectangle<f64, smithay::utils::Logical>, String> {
+    if !rect.x.is_finite()
+        || !rect.y.is_finite()
+        || !rect.width.is_finite()
+        || !rect.height.is_finite()
+        || rect.width < 0.0
+        || rect.height < 0.0
+    {
+        return Err(String::from(
+            "origin rect coordinates must be finite with non-negative size",
+        ));
+    }
+    Ok(smithay::utils::Rectangle::new(
+        smithay::utils::Point::from((rect.x, rect.y)),
+        smithay::utils::Size::from((rect.width.max(1.0), rect.height.max(1.0))),
+    ))
 }
 
 fn validate_action(action: &Action) -> Result<(), String> {
@@ -708,6 +779,7 @@ fn make_ipc_window(
         sticky: mapped.is_sticky(),
         above_fullscreen: mapped.above_fullscreen(),
         minimized: mapped.is_minimized(),
+        icon_name: None,
     })
 }
 

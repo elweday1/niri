@@ -11,6 +11,8 @@ uniform float niri_alpha;
 
 uniform sampler2D niri_tex_blur;
 uniform sampler2D niri_tex_sharp;
+uniform sampler2D niri_tex_ambient;
+uniform float niri_ambient_is_linear;
 
 uniform mat3 niri_input_to_geo;
 uniform mat3 niri_v_to_tex;
@@ -76,4 +78,19 @@ vec3 niri_sample_blur(vec2 delta_px) {
 // Sample the sharp live backdrop shifted by `delta_px` logical pixels.
 vec3 niri_sample_sharp(vec2 delta_px) {
     return texture2D(niri_tex_sharp, niri_offset_uv(delta_px)).rgb;
+}
+
+// Sample the coarsest mip of the linear-light blur pyramid (flicker-free wide ambient + bounce light).
+vec3 niri_sample_ambient(vec2 delta_px) {
+    vec3 c = texture2D(niri_tex_ambient, niri_offset_uv(delta_px)).rgb;
+    if (niri_ambient_is_linear > 0.5) {
+        c = pow(max(c, vec3(0.0)), vec3(1.0 / 2.2));
+    }
+    return c;
+}
+
+// Wide-area perceptual luminance from the coarsest blur pyramid mip.
+float niri_sample_luma(vec2 delta_px) {
+    const vec3 w = vec3(0.2126, 0.7152, 0.0722);
+    return dot(niri_sample_ambient(delta_px), w);
 }
