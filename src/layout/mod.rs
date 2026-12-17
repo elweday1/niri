@@ -42,6 +42,7 @@ use sauce_compositor_config::{
     Config, CornerRadius, LayoutPart, PresetSize, Workspace as WorkspaceConfig, WorkspaceReference,
 };
 use sauce_compositor_ipc::{ColumnDisplay, PositionChange, SizeChange, WindowLayout};
+pub use scrolling::ColumnChromeSlot;
 use scrolling::{Column, ColumnWidth};
 use smithay::backend::renderer::element::surface::WaylandSurfaceRenderElement;
 use smithay::backend::renderer::element::utils::RescaleRenderElement;
@@ -157,6 +158,39 @@ pub trait LayoutElement {
     fn are_popup_animations_ongoing(&self) -> bool {
         false
     }
+
+    /// Current window title, if any.
+    fn title(&self) -> Option<String> {
+        None
+    }
+
+    /// Current window app_id, if any.
+    fn app_id(&self) -> Option<String> {
+        None
+    }
+
+    /// Resolved icon theme name (from `xdg_toplevel_icon_v1` or `.desktop`), if any.
+    fn icon_name(&self) -> Option<String> {
+        None
+    }
+
+    /// Resolved icon pixels (from `xdg_toplevel_icon_v1` buffers, icon name, or `.desktop`), if any.
+    fn icon_pixels(&self, _target_px: u32) -> Option<std::sync::Arc<crate::utils::icons::IconPixels>> {
+        None
+    }
+
+    /// Monotonic version bumped whenever the window's committed icon changes.
+    fn icon_version(&self) -> u64 {
+        0
+    }
+
+    /// Normalized Freedesktop primary category for this app (for smart auto-tabbing).
+    fn app_category(&self) -> Option<String> {
+        None
+    }
+
+    /// Request the client to close this window (e.g. from tab bar close button / middle-click).
+    fn send_close(&self) {}
 
     /// Visual size of the element.
     ///
@@ -564,6 +598,18 @@ pub enum AddWindowTarget<'a, W: LayoutElement> {
     Workspace(WorkspaceId),
     /// Next to this existing window.
     NextTo(&'a W::Id),
+}
+
+/// Output-space placement and target configure info for an attached column chrome surface.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ColumnChromeRenderInfo {
+    pub workspace_rect: Rectangle<f64, Logical>,
+    pub output_rect: Rectangle<f64, Logical>,
+    pub target_size: Size<i32, Logical>,
+    pub overview_zoom: f64,
+    pub workspace_geo: Rectangle<f64, Logical>,
+    pub is_active: bool,
+    pub is_moving_between_workspaces: bool,
 }
 
 /// Type of the window hit from `window_under()`.
@@ -2330,6 +2376,101 @@ impl<W: LayoutElement> Layout<W> {
         workspace.toggle_column_tabbed_display();
     }
 
+    pub fn focus_tab(&mut self, index: usize) {
+        let Some(workspace) = self.active_workspace_mut() else {
+            return;
+        };
+        workspace.focus_tab(index);
+    }
+
+    pub fn focus_last_tab(&mut self) {
+        let Some(workspace) = self.active_workspace_mut() else {
+            return;
+        };
+        workspace.focus_last_tab();
+    }
+
+    pub fn focus_tab_next(&mut self) {
+        let Some(workspace) = self.active_workspace_mut() else {
+            return;
+        };
+        workspace.focus_tab_next();
+    }
+
+    pub fn focus_tab_prev(&mut self) {
+        let Some(workspace) = self.active_workspace_mut() else {
+            return;
+        };
+        workspace.focus_tab_prev();
+    }
+
+    pub fn move_tab_left(&mut self) {
+        let Some(workspace) = self.active_workspace_mut() else {
+            return;
+        };
+        workspace.move_tab_left();
+    }
+
+    pub fn move_tab_right(&mut self) {
+        let Some(workspace) = self.active_workspace_mut() else {
+            return;
+        };
+        workspace.move_tab_right();
+    }
+
+    pub fn toggle_column_tab_lock(&mut self) {
+        let Some(workspace) = self.active_workspace_mut() else {
+            return;
+        };
+        workspace.toggle_column_tab_lock();
+    }
+
+    pub fn toggle_tab_lock_for_window(&mut self, window: &W::Id) -> bool {
+        for ws in self.workspaces_mut() {
+            if ws.toggle_tab_lock_for_window(window) {
+                return true;
+            }
+        }
+        false
+    }
+
+    pub fn is_window_tab_pinned(&self, window: &W::Id) -> bool {
+        for (_, _, ws) in self.workspaces() {
+            if ws.is_window_tab_pinned(window) {
+                return true;
+            }
+        }
+        false
+    }
+
+    pub fn toggle_window_tab_pin(&mut self) {
+        let Some(workspace) = self.active_workspace_mut() else {
+            return;
+        };
+        workspace.toggle_window_tab_pin();
+    }
+
+    pub fn close_other_tabs(&mut self) {
+        let Some(workspace) = self.active_workspace_mut() else {
+            return;
+        };
+        workspace.close_other_tabs();
+    }
+
+    pub fn expel_all_tabs(&mut self) {
+        let Some(workspace) = self.active_workspace_mut() else {
+            return;
+        };
+        workspace.expel_all_tabs();
+    }
+
+    pub fn consume_all_into_tabs(&mut self) {
+        let Some(workspace) = self.active_workspace_mut() else {
+            return;
+        };
+        workspace.consume_all_into_tabs();
+    }
+
     pub fn set_column_display(&mut self, display: ColumnDisplay) {
         let Some(workspace) = self.active_workspace_mut() else {
             return;
@@ -2867,6 +3008,7 @@ impl<W: LayoutElement> Layout<W> {
                     Rectangle::new(pos_within_output.upscale(-1.), output_size(&move_.output))
                         .downscale(zoom);
 
+                move_.tile.shadow_elevation = 1.75;
                 move_.tile.update_render_elements(true, view_rect);
             }
         }
@@ -4359,6 +4501,16 @@ impl<W: LayoutElement> Layout<W> {
                             allow_to_activate_workspace,
                         );
                     }
+                    InsertPosition::AsTab(column_idx, tile_idx) => {
+                        mon.add_tile_as_tab(
+                            ws_idx,
+                            column_idx,
+                            Some(tile_idx),
+                            move_.tile,
+                            true,
+                            allow_to_activate_workspace,
+                        );
+                    }
                     InsertPosition::Floating => {
                         let mut tile = move_.tile;
                         tile.floating_pos = None;
@@ -5133,6 +5285,73 @@ impl<W: LayoutElement> Layout<W> {
 
     pub fn is_overview_open(&self) -> bool {
         self.overview_open
+    }
+
+    pub fn has_column(&self, col_id: u64) -> bool {
+        self.workspaces().any(|(_, _, ws)| ws.has_column(col_id))
+    }
+
+    pub fn set_column_chrome_slot(&mut self, col_id: u64, slot: Option<ColumnChromeSlot>) -> bool {
+        for ws in self.workspaces_mut() {
+            if ws.set_column_chrome_slot(col_id, slot) {
+                return true;
+            }
+        }
+        false
+    }
+
+    pub fn column_chrome_target_size(&self, col_id: u64) -> Option<Size<i32, Logical>> {
+        self.workspaces()
+            .find_map(|(_, _, ws)| ws.column_chrome_target_size(col_id))
+    }
+
+    pub fn column_chrome_render_info(
+        &self,
+        output: &Output,
+        col_id: u64,
+    ) -> Option<ColumnChromeRenderInfo> {
+        let MonitorSet::Normal {
+            monitors,
+            active_monitor_idx,
+            ..
+        } = &self.monitor_set
+        else {
+            return None;
+        };
+
+        let (mon_idx, mon) = monitors
+            .iter()
+            .enumerate()
+            .find(|(_, mon)| &mon.output == output)?;
+
+        let zoom = mon.overview_zoom();
+        let scale = mon.scale().fractional_scale();
+        let active_ws_idx = mon.active_workspace_idx();
+
+        for ((ws_idx, ws), ws_geo) in mon.workspaces_with_render_geo_idx() {
+            let Some(info) = ws.column_chrome_info(col_id) else {
+                continue;
+            };
+            let loc = (ws_geo.loc + info.workspace_rect.loc.upscale(zoom))
+                .to_physical_precise_round(scale)
+                .to_logical(scale);
+            let size = info.workspace_rect.size.upscale(zoom);
+            let is_active = self.is_active
+                && mon_idx == *active_monitor_idx
+                && ws_idx == active_ws_idx
+                && info.is_active_column
+                && !ws.floating_is_active();
+            return Some(ColumnChromeRenderInfo {
+                workspace_rect: info.workspace_rect,
+                output_rect: Rectangle::new(loc, size),
+                target_size: info.target_size,
+                overview_zoom: zoom,
+                workspace_geo: ws_geo,
+                is_active,
+                is_moving_between_workspaces: info.is_moving_between_workspaces,
+            });
+        }
+        None
     }
 }
 

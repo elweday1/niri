@@ -40,7 +40,7 @@ use crate::input::move_grab::MoveGrab;
 use crate::input::resize_grab::ResizeGrab;
 use crate::input::{AnyStartData, DOUBLE_CLICK_TIME};
 use crate::layout::ActivateWindow;
-use crate::niri::{CastTarget, PopupGrabState, State};
+use crate::niri::{CastTarget, Niri, PendingColumnChrome, PopupGrabState, State};
 use crate::utils::transaction::Transaction;
 use crate::utils::{
     get_monotonic_time, output_matches_name, send_scale_transform, update_tiled_state,
@@ -55,7 +55,21 @@ impl XdgShellHandler for State {
 
     fn new_toplevel(&mut self, surface: ToplevelSurface) {
         let wl_surface = surface.wl_surface().clone();
-        let unmapped = Unmapped::new(Window::new_wayland_window(surface));
+        let window = Window::new_wayland_window(surface);
+        if let Some(meta) = self.niri.pending_column_chrome_meta.remove(&wl_surface) {
+            self.niri
+                .layout
+                .set_column_chrome_slot(meta.col_id, Some(meta.slot));
+            let pending = PendingColumnChrome {
+                col_id: meta.col_id,
+                slot: meta.slot,
+                resource: meta.resource,
+                window,
+            };
+            self.niri.pending_column_chromes.insert(wl_surface, pending);
+            return;
+        }
+        let unmapped = Unmapped::new(window);
         let existing = self.niri.unmapped_windows.insert(wl_surface, unmapped);
         assert!(existing.is_none());
     }
@@ -875,6 +889,37 @@ impl XdgShellHandler for State {
     }
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
+        if let Some(meta) = self
+            .niri
+            .pending_column_chrome_meta
+            .remove(surface.wl_surface())
+        {
+            self.niri.release_column_chrome_slot_if_unused(meta.col_id);
+            return;
+        }
+        if let Some(pending) = self
+            .niri
+            .pending_column_chromes
+            .remove(surface.wl_surface())
+        {
+            self.niri
+                .release_column_chrome_slot_if_unused(pending.col_id);
+            self.niri.queue_redraw_all();
+            return;
+        }
+        if let Some(pos) = self
+            .niri
+            .column_chromes
+            .iter()
+            .position(|c| c.mapped.toplevel().wl_surface() == surface.wl_surface())
+        {
+            let chrome = self.niri.column_chromes.remove(pos);
+            self.niri
+                .release_column_chrome_slot_if_unused(chrome.col_id);
+            self.niri.queue_redraw_all();
+            return;
+        }
+
         if self
             .niri
             .unmapped_windows
@@ -1089,6 +1134,20 @@ impl State {
     pub fn send_initial_configure(&mut self, toplevel: &ToplevelSurface) {
         let _span = tracy_client::span!("State::send_initial_configure");
 
+        if let Some(pending) = self.niri.pending_column_chromes.get(toplevel.wl_surface()) {
+            let target_size = self
+                .niri
+                .layout
+                .column_chrome_target_size(pending.col_id)
+                .unwrap_or_else(|| {
+                    smithay::utils::Size::from((400, pending.slot.thickness.round().max(1.) as i32))
+                });
+            let is_active = self.niri.column_chrome_is_active(pending.col_id);
+            Niri::configure_column_chrome_toplevel(toplevel, Some(target_size), is_active);
+            toplevel.send_configure();
+            return;
+        }
+
         let Some(unmapped) = self.niri.unmapped_windows.get_mut(toplevel.wl_surface()) else {
             error!("window must be present in unmapped_windows in send_initial_configure()");
             return;
@@ -1251,6 +1310,13 @@ impl State {
                 return;
             }
 
+            if state.niri.pending_column_chromes.contains_key(toplevel.wl_surface()) {
+                if !toplevel.is_initial_configure_sent() {
+                    state.send_initial_configure(&toplevel);
+                }
+                return;
+            }
+
             if let Some(unmapped) = state.niri.unmapped_windows.get(toplevel.wl_surface()) {
                 if unmapped.needs_initial_configure() {
                     state.send_initial_configure(&toplevel);
@@ -1301,9 +1367,16 @@ impl State {
             return;
         };
 
-        // Figure out if the root is a window or a layer surface.
+        // Figure out if the root is a window, an attached column chrome, or a layer surface.
         if let Some((mapped, _)) = self.niri.layout.find_window_and_output(&root) {
             self.unconstrain_window_popup(popup, &mapped.window);
+        } else if let Some(chrome) = self
+            .niri
+            .column_chromes
+            .iter()
+            .find(|c| c.mapped.toplevel().wl_surface() == &root)
+        {
+            self.unconstrain_column_chrome_popup(popup, chrome.col_id, &chrome.mapped.window);
         } else if let Some((layer_surface, output)) = self.niri.layout.outputs().find_map(|o| {
             let map = layer_map_for_output(o);
             let layer_surface = map.layer_for_surface(&root, WindowSurfaceType::TOPLEVEL)?;
@@ -1324,6 +1397,22 @@ impl State {
         let geo_off = window.geometry().loc.to_f64();
 
         // Don't add padding for IME popups; better to give them more space.
+        self.position_popup_within_rect(popup, geo_off, target, !ime);
+    }
+
+    fn unconstrain_column_chrome_popup(&self, popup: &PopupKind, col_id: u64, window: &Window) {
+        let Some(output) = self.niri.column_chrome_output(col_id) else {
+            return;
+        };
+        let Some(info) = self.niri.layout.column_chrome_render_info(output, col_id) else {
+            return;
+        };
+        let output_geo = self.niri.global_space.output_geometry(output).unwrap();
+        let mut target = Rectangle::from_size(output_geo.size.to_f64());
+        target.loc -= info.output_rect.loc;
+        target.loc -= get_popup_toplevel_coords(popup).to_f64();
+        let geo_off = window.geometry().loc.to_f64();
+        let ime = matches!(popup, PopupKind::InputMethod(_));
         self.position_popup_within_rect(popup, geo_off, target, !ime);
     }
 
@@ -1429,7 +1518,16 @@ impl State {
             match &popup {
                 xdg_popup @ PopupKind::Xdg(popup) => {
                     if popup.with_pending_state(|state| state.positioner.reactive) {
-                        self.unconstrain_window_popup(xdg_popup, window);
+                        if let Some(chrome) = self
+                            .niri
+                            .column_chromes
+                            .iter()
+                            .find(|c| &c.mapped.window == window)
+                        {
+                            self.unconstrain_column_chrome_popup(xdg_popup, chrome.col_id, window);
+                        } else {
+                            self.unconstrain_window_popup(xdg_popup, window);
+                        }
                         if let Err(err) = popup.send_pending_configure() {
                             warn!("error re-configuring reactive popup: {err:?}");
                         }
@@ -1465,6 +1563,19 @@ impl State {
                 self.niri.layout.update_window(&window, None);
 
                 if let Some(output) = output {
+                    self.niri.queue_redraw(&output);
+                }
+            }
+        } else if let Some(chrome) = self
+            .niri
+            .column_chromes
+            .iter_mut()
+            .find(|c| c.mapped.toplevel().wl_surface() == toplevel.wl_surface())
+        {
+            if chrome.mapped.recompute_window_rules(window_rules, self.niri.is_at_startup) {
+                let col_id = chrome.col_id;
+                drop(config);
+                if let Some(output) = self.niri.column_chrome_output(col_id).cloned() {
                     self.niri.queue_redraw(&output);
                 }
             }

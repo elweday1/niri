@@ -284,6 +284,11 @@ impl<W: LayoutElement> FloatingSpace<W> {
 
             let mut tile_view_rect = view_rect;
             tile_view_rect.loc -= offset + tile.render_offset();
+            tile.shadow_elevation = if tile.interactive_move_offset != Point::default() {
+                1.75
+            } else {
+                1.40
+            };
             tile.update_render_elements(is_active, tile_view_rect);
         }
     }

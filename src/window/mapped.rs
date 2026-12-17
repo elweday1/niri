@@ -1,5 +1,6 @@
 use std::cell::{Cell, Ref, RefCell};
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 use std::time::Duration;
 
 use sauce_compositor_config::{Color, Config, CornerRadius, GradientInterpolation, WindowRule};
@@ -22,6 +23,7 @@ use smithay::wayland::shell::xdg::{
     SurfaceCachedState, ToplevelCachedState, ToplevelConfigure, ToplevelSurface,
     XdgToplevelSurfaceData,
 };
+use smithay::wayland::xdg_toplevel_icon::ToplevelIconCachedState;
 use wayland_backend::server::{Credentials, ObjectId};
 
 use super::{ResolvedWindowRules, WindowRef};
@@ -228,6 +230,50 @@ pub struct Mapped {
 
     /// Active snapshot-based closing popup animations.
     closing_popups: RefCell<Vec<ClosingPopup>>,
+
+    /// Committed `xdg_toplevel_icon_v1` theme icon name, if any.
+    toplevel_icon_name: Option<String>,
+
+    /// Committed `xdg_toplevel_icon_v1` pixel buffer (cached at 64px premul ARGB32), if any.
+    toplevel_icon_pixels: Option<Arc<crate::utils::icons::IconPixels>>,
+
+    /// Runtime PNG path exported for `toplevel_icon_pixels` so IPC clients (docks/shells) can
+    /// render dynamic favicons via `sauce_compositor_ipc::Window.icon_name`.
+    toplevel_icon_png_path: Option<std::path::PathBuf>,
+
+    /// Version bumped whenever the toplevel icon changes.
+    icon_version: u64,
+
+    /// Whether the surface has pending/new `xdg_toplevel_icon_v1` changes to inspect.
+    toplevel_icon_dirty: bool,
+}
+
+/// Snapshotted `xdg_toplevel_icon_v1` data attached to a `WlSurface` at `set_icon` time.
+#[derive(Debug, Default)]
+pub struct SurfaceToplevelIconSnapshot {
+    pub inner: std::sync::Mutex<(Option<String>, Option<Arc<crate::utils::icons::IconPixels>>)>,
+}
+
+/// Captures the pending `xdg_toplevel_icon_v1` name and SHM pixel buffers immediately when
+/// `set_icon` arrives — before clients (such as Chromium/Helium) destroy the temporary
+/// `wl_buffer` ahead of the next `wl_surface.commit`.
+pub fn snapshot_pending_toplevel_icon(surface: &WlSurface) {
+    with_states(surface, |states| {
+        let mut guard = states.cached_state.get::<ToplevelIconCachedState>();
+        let pending = guard.pending();
+        let name = pending.icon_name().map(str::to_string);
+        let pixels = crate::utils::icons::extract_shm_icon_pixels(pending.buffers(), 64);
+        let slot = states
+            .data_map
+            .get_or_insert_threadsafe(SurfaceToplevelIconSnapshot::default);
+        let mut lock = slot.inner.lock().unwrap();
+        // Preserve the last valid icon if a client transiently sends an empty set_icon(nil)
+        // (e.g. Chromium/Helium during SPA navigations on sites like YouTube Music).
+        if name.is_none() && pixels.is_none() && (lock.0.is_some() || lock.1.is_some()) {
+            return;
+        }
+        *lock = (name, pixels);
+    });
 }
 
 niri_render_elements! {
@@ -365,16 +411,95 @@ impl Mapped {
             popup_close_anim,
             popup_open_anims: RefCell::new(HashMap::new()),
             closing_popups: RefCell::new(Vec::new()),
+            toplevel_icon_name: None,
+            toplevel_icon_pixels: None,
+            toplevel_icon_png_path: None,
+            icon_version: 0,
+            toplevel_icon_dirty: true,
         };
 
         rv.is_maximized = rv.sizing_mode().is_maximized();
         rv.is_pending_maximized = rv.pending_sizing_mode().is_maximized();
+        rv.sync_toplevel_icon();
 
         rv
     }
 
     pub fn toplevel(&self) -> &ToplevelSurface {
         self.window.toplevel().expect("no X11 support")
+    }
+
+    pub fn mark_toplevel_icon_dirty(&mut self) {
+        self.toplevel_icon_dirty = true;
+    }
+
+    pub fn sync_toplevel_icon_if_dirty(&mut self) -> bool {
+        if self.toplevel_icon_dirty {
+            self.sync_toplevel_icon()
+        } else {
+            false
+        }
+    }
+
+    /// Reads the committed (or snapshotted) `xdg_toplevel_icon_v1` state from the surface and
+    /// updates cached icon fields. Returns `true` if the icon changed.
+    pub fn sync_toplevel_icon(&mut self) -> bool {
+        self.toplevel_icon_dirty = false;
+        let surface = self.toplevel().wl_surface();
+        let (new_name, new_pixels) = with_states(surface, |states| {
+            if let Some(slot) = states.data_map.get::<SurfaceToplevelIconSnapshot>() {
+                return slot.inner.lock().unwrap().clone();
+            }
+            let mut guard = states.cached_state.get::<ToplevelIconCachedState>();
+            let current = guard.current();
+            let name = current.icon_name().map(str::to_string);
+            let pixels = crate::utils::icons::extract_shm_icon_pixels(current.buffers(), 64);
+            (name, pixels)
+        });
+
+        let name_changed = self.toplevel_icon_name != new_name;
+        let pixels_changed = self.toplevel_icon_pixels.is_some() != new_pixels.is_some()
+            || match (&self.toplevel_icon_pixels, &new_pixels) {
+                (Some(a), Some(b)) => a.width != b.width || a.height != b.height || a.data != b.data,
+                _ => false,
+            };
+
+        if name_changed || pixels_changed {
+            self.toplevel_icon_name = new_name;
+            self.toplevel_icon_pixels = new_pixels;
+            self.icon_version = self.icon_version.wrapping_add(1);
+            if pixels_changed {
+                if let Some(old_path) = self.toplevel_icon_png_path.take() {
+                    crate::utils::icons::remove_runtime_icon_png(&old_path);
+                }
+                if let Some(pix) = &self.toplevel_icon_pixels {
+                    self.toplevel_icon_png_path = crate::utils::icons::write_icon_pixels_to_runtime_png(
+                        self.id.get(),
+                        self.icon_version,
+                        pix,
+                    );
+                }
+            }
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn resolved_icon_name(&self) -> Option<String> {
+        let app_id = with_toplevel_role(self.toplevel(), |role| role.app_id.clone());
+        self.resolved_icon_name_for_app_id(app_id.as_deref())
+    }
+
+    /// Version of `resolved_icon_name` safe to call while `with_toplevel_role` lock is already held.
+    pub fn resolved_icon_name_for_app_id(&self, app_id: Option<&str>) -> Option<String> {
+        if let Some(name) = &self.toplevel_icon_name {
+            return Some(name.clone());
+        }
+        if let Some(path) = &self.toplevel_icon_png_path {
+            return Some(path.to_string_lossy().into_owned());
+        }
+        app_id.and_then(crate::utils::icons::lookup_icon_name_for_app_id)
     }
 
     /// Recomputes the resolved window rules and returns whether they changed.
@@ -692,6 +817,9 @@ impl Mapped {
 
 impl Drop for Mapped {
     fn drop(&mut self) {
+        if let Some(path) = self.toplevel_icon_png_path.take() {
+            crate::utils::icons::remove_runtime_icon_png(&path);
+        }
         remove_pre_commit_hook(self.toplevel().wl_surface(), &self.pre_commit_hook);
     }
 }
@@ -724,6 +852,66 @@ impl LayoutElement for Mapped {
                 .borrow()
                 .iter()
                 .any(|closing| !closing.anim.is_done())
+    }
+
+    fn title(&self) -> Option<String> {
+        with_toplevel_role(self.toplevel(), |role| role.title.clone())
+    }
+
+    fn app_id(&self) -> Option<String> {
+        with_toplevel_role(self.toplevel(), |role| role.app_id.clone())
+    }
+
+    fn icon_name(&self) -> Option<String> {
+        self.resolved_icon_name()
+    }
+
+    fn icon_pixels(&self, target_px: u32) -> Option<Arc<crate::utils::icons::IconPixels>> {
+        let (app_id, title) = with_toplevel_role(self.toplevel(), |role| {
+            (role.app_id.clone(), role.title.clone())
+        });
+        if let Some(pix) = crate::utils::icons::lookup_helium_favicon_pixels(
+            app_id.as_deref(),
+            title.as_deref(),
+            target_px,
+        ) {
+            return Some(pix);
+        }
+        if let Some(pix) = &self.toplevel_icon_pixels {
+            return Some(pix.clone());
+        }
+        if let Some(name) = &self.toplevel_icon_name {
+            if let Some(pix) = crate::utils::icons::resolve_icon_pixels(name, target_px) {
+                return Some(pix);
+            }
+        }
+        if let Some(aid) = app_id.as_deref() {
+            if let Some(name) = crate::utils::icons::lookup_icon_name_for_app_id(aid) {
+                if let Some(pix) = crate::utils::icons::resolve_icon_pixels(&name, target_px) {
+                    return Some(pix);
+                }
+            }
+            if let Some(pix) = crate::utils::icons::resolve_icon_pixels(aid, target_px) {
+                return Some(pix);
+            }
+        }
+        None
+    }
+
+    fn icon_version(&self) -> u64 {
+        self.icon_version
+            .wrapping_add(crate::utils::icons::helium_favicons_version())
+    }
+
+    fn app_category(&self) -> Option<String> {
+        let app_id = with_toplevel_role(self.toplevel(), |role| role.app_id.clone());
+        app_id
+            .as_deref()
+            .and_then(crate::utils::icons::lookup_app_category)
+    }
+
+    fn send_close(&self) {
+        self.toplevel().send_close();
     }
 
     fn size(&self) -> Size<i32, Logical> {

@@ -17,8 +17,8 @@ use crate::appearance::{
 use crate::binds::{Action, Bind, Binds, BoundAction, Key};
 use crate::error::ConfigError;
 use crate::input::{FocusFollowsMouse, ModKey, WarpMouseToFocus};
-use crate::layer_rule::{LayerRule, Match as LayerMatch};
-use crate::layout::{CenterFocusedColumn, PresetSize, Struts};
+use crate::layer_rule::{LayerAnimationStyle, LayerRule, LayerRuleAnim, Match as LayerMatch};
+use crate::layout::{AutoTab, CenterFocusedColumn, PresetSize, Struts};
 use crate::misc::{Environment, EnvironmentVariable, SpawnAtStartup};
 use crate::output::{Mode, Output, Position, Vrr};
 use crate::utils::{expand_home_path, FloatOrInt, RegexEq};
@@ -192,6 +192,7 @@ fn convert_window_rule(rule: &IpcWindowRule) -> Result<WindowRule, ConfigError> 
     wr.open_focused = rule.open_focused;
     wr.sticky = rule.sticky;
     wr.above_fullscreen = rule.above_fullscreen;
+    wr.tab_group = rule.tab_group.clone();
     wr.default_column_width = rule
         .default_column_width
         .map(|w| crate::DefaultPresetSize(Some(PresetSize::Proportion(w))));
@@ -305,6 +306,21 @@ fn convert_layer_rule(rule: &IpcLayerRule) -> Result<LayerRule, ConfigError> {
         Some(false) => lr.shadow.on = true,
         None => {}
     }
+    lr.open_animation = rule.open_animation_off.map(|off| {
+        let mut anim = LayerRuleAnim::default().0;
+        anim.off = off;
+        LayerRuleAnim(anim)
+    });
+    lr.close_animation = rule.close_animation_off.map(|off| {
+        let mut anim = LayerRuleAnim::default().0;
+        anim.off = off;
+        LayerRuleAnim(anim)
+    });
+    lr.animation_style = rule
+        .animation_style
+        .as_deref()
+        .map(|s| LayerAnimationStyle::from_str(s).map_err(|e| ConfigError(e.to_string())))
+        .transpose()?;
     Ok(lr)
 }
 
@@ -367,6 +383,12 @@ pub fn convert_state_to_config(state: &CompositorState) -> Result<Config, Config
         bottom: FloatOrInt(lc.struts.bottom),
     };
     config.layout.tab_indicator.off = !lc.tab_indicator_enabled;
+    config.layout.auto_tab = AutoTab {
+        same_app: lc.auto_tab.same_app,
+        same_category: lc.auto_tab.same_category,
+        on_viewport_full: lc.auto_tab.on_viewport_full,
+        with_parent: lc.auto_tab.with_parent,
+    };
     config.layout.magnetic_snap_px = lc.magnetic_snap_px;
 
     // Input
@@ -450,11 +472,19 @@ pub fn convert_state_to_config(state: &CompositorState) -> Result<Config, Config
     // Animations & custom shaders
     config.animations.off = state.animations.off;
     config.animations.slowdown = state.animations.slowdown;
+    if let Some(off) = state.animations.layer_open_off {
+        config.animations.layer_open.anim.off = off;
+    }
+    if let Some(off) = state.animations.layer_close_off {
+        config.animations.layer_close.anim.off = off;
+    }
     config.animations.window_open.custom_shader = resolve_anim_shader(&state.shaders.window_open)?;
     config.animations.window_close.custom_shader = resolve_anim_shader(&state.shaders.window_close)?;
     config.animations.window_resize.custom_shader = resolve_anim_shader(&state.shaders.window_resize)?;
     config.animations.popup_open.custom_shader = resolve_anim_shader(&state.shaders.popup_open)?;
     config.animations.popup_close.custom_shader = resolve_anim_shader(&state.shaders.popup_close)?;
+    config.animations.layer_open.custom_shader = resolve_anim_shader(&state.shaders.layer_open)?;
+    config.animations.layer_close.custom_shader = resolve_anim_shader(&state.shaders.layer_close)?;
 
     // Wire programmable GLSL shader slots directly into real CustomShaderEffect rules so
     // `shaders::sync_custom_effect_programs(renderer, &config)` compiles and renders them on GPU!

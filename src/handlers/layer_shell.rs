@@ -58,13 +58,20 @@ impl WlrLayerShellHandler for State {
                 layer.map(|layer| (o.clone(), map, layer))
             }) {
             map.unmap_layer(&layer);
-            self.niri.mapped_layer_surfaces.remove(&layer);
+            if let Some(mapped) = self.niri.mapped_layer_surfaces.remove(&layer) {
+                if let Some(closing) = mapped.into_closing_layer() {
+                    if let Some(state) = self.niri.output_state.get_mut(&output) {
+                        state.closing_layers.push(closing);
+                    }
+                }
+            }
             Some(output)
         } else {
             None
         };
         if let Some(output) = output {
             self.niri.output_resized(&output);
+            self.niri.queue_redraw(&output);
         }
     }
 
@@ -144,6 +151,7 @@ impl State {
             } else {
                 // The surface remains mapped.
                 if let Some(mapped) = self.niri.mapped_layer_surfaces.get_mut(layer) {
+                    mapped.mark_snapshot_dirty();
                     // Check if the layer changed.
                     if mapped.take_recompute_rules_on_commit() {
                         let config = self.niri.config.borrow();
@@ -189,10 +197,16 @@ impl State {
             }
         } else {
             // The surface is unmapped.
-            if self.niri.mapped_layer_surfaces.remove(layer).is_some() {
+            if let Some(mapped) = self.niri.mapped_layer_surfaces.remove(layer) {
+                if let Some(closing) = mapped.into_closing_layer() {
+                    if let Some(state) = self.niri.output_state.get_mut(&output) {
+                        state.closing_layers.push(closing);
+                    }
+                }
                 // A mapped surface got unmapped via a null commit. Now it needs to do a new
                 // initial commit again.
                 self.niri.unmapped_layer_surfaces.insert(surface.clone());
+                self.niri.queue_redraw(&output);
             } else {
                 // An unmapped surface remains unmapped. If we haven't sent an initial configure
                 // yet, we should do so.

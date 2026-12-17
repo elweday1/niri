@@ -209,6 +209,12 @@ impl Winit {
         if let Some(src) = config.animations.popup_open.custom_shader.as_deref() {
             shaders::set_custom_popup_open_program(renderer, Some(src));
         }
+        if let Some(src) = config.animations.layer_close.custom_shader.as_deref() {
+            shaders::set_custom_layer_close_program(renderer, Some(src));
+        }
+        if let Some(src) = config.animations.layer_open.custom_shader.as_deref() {
+            shaders::set_custom_layer_open_program(renderer, Some(src));
+        }
         shaders::sync_custom_effect_programs(renderer, &config);
         drop(config);
 

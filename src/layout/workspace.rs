@@ -19,7 +19,8 @@ use smithay::wayland::shell::xdg::SurfaceCachedState;
 
 use super::floating::{FloatingSpace, FloatingSpaceRenderElement};
 use super::scrolling::{
-    Column, ColumnWidth, ScrollDirection, ScrollingSpace, ScrollingSpaceRenderElement,
+    Column, ColumnChromeSlot, ColumnChromeSpaceInfo, ColumnWidth, ScrollDirection,
+    ScrollingSpace, ScrollingSpaceRenderElement,
 };
 use super::shadow::Shadow;
 use super::tile::{Tile, TileRenderSnapshot};
@@ -538,6 +539,7 @@ impl<W: LayoutElement> Workspace<W> {
                 CornerRadius::default(),
                 self.scale.fractional_scale(),
                 1.,
+                1.0,
             );
         }
     }
@@ -886,6 +888,22 @@ impl<W: LayoutElement> Workspace<W> {
         self.enter_output_for_window(tile.window());
         self.scrolling
             .add_tile_to_column(col_idx, tile_idx, tile, activate);
+
+        if activate {
+            self.floating_is_active = FloatingActive::No;
+        }
+    }
+
+    pub fn add_tile_as_tab(
+        &mut self,
+        col_idx: usize,
+        tile_idx: Option<usize>,
+        tile: Tile<W>,
+        activate: bool,
+    ) {
+        self.enter_output_for_window(tile.window());
+        self.scrolling
+            .add_tile_as_tab(col_idx, tile_idx, tile, activate);
 
         if activate {
             self.floating_is_active = FloatingActive::No;
@@ -1312,6 +1330,91 @@ impl<W: LayoutElement> Workspace<W> {
             return;
         }
         self.scrolling.toggle_column_tabbed_display();
+    }
+
+    pub fn focus_tab(&mut self, index: usize) {
+        if self.floating_is_active.get() {
+            return;
+        }
+        self.scrolling.focus_tab(index);
+    }
+
+    pub fn focus_last_tab(&mut self) {
+        if self.floating_is_active.get() {
+            return;
+        }
+        self.scrolling.focus_last_tab();
+    }
+
+    pub fn focus_tab_next(&mut self) -> bool {
+        if self.floating_is_active.get() {
+            return false;
+        }
+        self.scrolling.focus_tab_next()
+    }
+
+    pub fn focus_tab_prev(&mut self) -> bool {
+        if self.floating_is_active.get() {
+            return false;
+        }
+        self.scrolling.focus_tab_prev()
+    }
+
+    pub fn move_tab_left(&mut self) {
+        if self.floating_is_active.get() {
+            return;
+        }
+        self.scrolling.move_tab_in_direction(-1);
+    }
+
+    pub fn move_tab_right(&mut self) {
+        if self.floating_is_active.get() {
+            return;
+        }
+        self.scrolling.move_tab_in_direction(1);
+    }
+
+    pub fn toggle_column_tab_lock(&mut self) {
+        if self.floating_is_active.get() {
+            return;
+        }
+        self.scrolling.toggle_column_tab_lock();
+    }
+
+    pub fn toggle_tab_lock_for_window(&mut self, window: &W::Id) -> bool {
+        self.scrolling.toggle_tab_lock_for_window(window)
+    }
+
+    pub fn is_window_tab_pinned(&self, window: &W::Id) -> bool {
+        self.scrolling.is_window_tab_pinned(window)
+    }
+
+    pub fn toggle_window_tab_pin(&mut self) {
+        if self.floating_is_active.get() {
+            return;
+        }
+        self.scrolling.toggle_window_tab_pin();
+    }
+
+    pub fn close_other_tabs(&mut self) {
+        if self.floating_is_active.get() {
+            return;
+        }
+        self.scrolling.close_other_tabs();
+    }
+
+    pub fn expel_all_tabs(&mut self) {
+        if self.floating_is_active.get() {
+            return;
+        }
+        self.scrolling.expel_all_tabs();
+    }
+
+    pub fn consume_all_into_tabs(&mut self) {
+        if self.floating_is_active.get() {
+            return;
+        }
+        self.scrolling.consume_all_into_tabs();
     }
 
     pub fn set_column_display(&mut self, display: ColumnDisplay) {
@@ -2163,6 +2266,22 @@ impl<W: LayoutElement> Workspace<W> {
 
     pub fn floating_is_active(&self) -> bool {
         self.floating_is_active.get()
+    }
+
+    pub fn has_column(&self, col_id: u64) -> bool {
+        self.scrolling.has_column(col_id)
+    }
+
+    pub fn set_column_chrome_slot(&mut self, col_id: u64, slot: Option<ColumnChromeSlot>) -> bool {
+        self.scrolling.set_column_chrome_slot(col_id, slot)
+    }
+
+    pub fn column_chrome_target_size(&self, col_id: u64) -> Option<Size<i32, Logical>> {
+        self.scrolling.column_chrome_target_size(col_id)
+    }
+
+    pub fn column_chrome_info(&self, col_id: u64) -> Option<ColumnChromeSpaceInfo> {
+        self.scrolling.column_chrome_info(col_id)
     }
 
     pub fn floating_logical_to_size_frac(

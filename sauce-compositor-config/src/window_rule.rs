@@ -76,6 +76,8 @@ pub struct WindowRule {
     
     pub default_column_display: Option<ColumnDisplay>,
     
+    pub tab_group: Option<String>,
+    
     pub default_floating_position: Option<FloatingPosition>,
     
     pub scroll_factor: Option<FloatOrInt<0, 100>>,

@@ -56,7 +56,7 @@ use crate::dbus::freedesktop_a11y::KbMonBlock;
 use crate::dbus::gnome_shell::GlobalShortcutsPortalBinds;
 use crate::layout::scrolling::ScrollDirection;
 use crate::layout::{ActivateWindow, LayoutElement as _};
-use crate::niri::{CastTarget, Niri, PointerVisibility, State};
+use crate::niri::{CastTarget, Niri, PointerVisibility, State, TouchGestureMode};
 use crate::ui::mru::{WindowMru, WindowMruUi};
 use crate::utils::spawning::{spawn, spawn_sh};
 use crate::utils::{center, get_monotonic_time, CastSessionId, ResizeEdge};
@@ -1897,18 +1897,57 @@ impl State {
                 // FIXME: granular
                 self.niri.queue_redraw_all();
             }
-            Action::FocusTab(_)
-            | Action::FocusLastTab
-            | Action::FocusTabNext
-            | Action::FocusTabPrev
-            | Action::MoveTabLeft
-            | Action::MoveTabRight
-            | Action::ToggleColumnTabLock
-            | Action::ToggleWindowTabPin
-            | Action::CloseOtherTabs
-            | Action::ExpelAllTabs
-            | Action::ConsumeAllIntoTabs => {
-                // Wired cleanly in Stage 2B.
+            Action::FocusTab(index) => {
+                self.niri.layout.focus_tab(index);
+                self.maybe_warp_cursor_to_focus();
+                self.niri.queue_redraw_all();
+            }
+            Action::FocusLastTab => {
+                self.niri.layout.focus_last_tab();
+                self.maybe_warp_cursor_to_focus();
+                self.niri.queue_redraw_all();
+            }
+            Action::FocusTabNext => {
+                self.niri.layout.focus_tab_next();
+                self.maybe_warp_cursor_to_focus();
+                self.niri.queue_redraw_all();
+            }
+            Action::FocusTabPrev => {
+                self.niri.layout.focus_tab_prev();
+                self.maybe_warp_cursor_to_focus();
+                self.niri.queue_redraw_all();
+            }
+            Action::MoveTabLeft => {
+                self.niri.layout.move_tab_left();
+                self.maybe_warp_cursor_to_focus();
+                self.niri.queue_redraw_all();
+            }
+            Action::MoveTabRight => {
+                self.niri.layout.move_tab_right();
+                self.maybe_warp_cursor_to_focus();
+                self.niri.queue_redraw_all();
+            }
+            Action::ToggleColumnTabLock => {
+                self.niri.layout.toggle_column_tab_lock();
+                self.niri.queue_redraw_all();
+            }
+            Action::ToggleWindowTabPin => {
+                self.niri.layout.toggle_window_tab_pin();
+                self.niri.queue_redraw_all();
+            }
+            Action::CloseOtherTabs => {
+                self.niri.layout.close_other_tabs();
+                self.niri.queue_redraw_all();
+            }
+            Action::ExpelAllTabs => {
+                self.niri.layout.expel_all_tabs();
+                self.maybe_warp_cursor_to_focus();
+                self.niri.queue_redraw_all();
+            }
+            Action::ConsumeAllIntoTabs => {
+                self.niri.layout.consume_all_into_tabs();
+                self.maybe_warp_cursor_to_focus();
+                self.niri.queue_redraw_all();
             }
             Action::SetColumnDisplay(display) => {
                 self.niri.layout.set_column_display(display);
@@ -3869,6 +3908,12 @@ impl State {
                             }
                         }
                     } else if !tool.is_grabbed() {
+                        self.dismiss_popup_grab_for_surface(
+                            under.surface.as_ref().map(|(s, _)| s),
+                            serial,
+                            time,
+                        );
+
                         if under.overview && !mod_down && under.output.is_some() {
                             let (output, pos_within_output) = self.niri.output_under(pos).unwrap();
                             let output = output.clone();
@@ -4000,8 +4045,27 @@ impl State {
 
                     self.niri.pointer_visibility = PointerVisibility::Visible;
                     self.niri.tablet_cursor_location = Some(pos);
+
+                    // Palm rejection: ignore/cancel touchscreen input while stylus is in proximity.
+                    self.niri.touch_gesture.stylus_in_proximity = true;
+                    if !self.niri.touch_gesture.slots.is_empty()
+                        || self.niri.touch_gesture.mode != TouchGestureMode::None
+                    {
+                        self.niri.touch_gesture.slots.clear();
+                        self.end_touch_gesture();
+                        self.niri.touch_gesture.mode = TouchGestureMode::None;
+                        self.niri.touch_gesture.last_centroid = None;
+                        self.niri.touch_gesture.pending_timestamp = None;
+                        self.niri.touch_gesture.start_timestamp = None;
+                        self.niri.touch_gesture.overview_moved = false;
+                        self.niri.touch_gesture.output = None;
+                        if let Some(handle) = self.niri.seat.get_touch() {
+                            handle.cancel(self);
+                        }
+                    }
                 }
                 ProximityState::Out => {
+                    self.niri.touch_gesture.stylus_in_proximity = false;
                     tool.proximity_out(self, &tablet::tool::ProximityOutEvent { serial, time });
                     tool.frame(self, time);
 
@@ -4454,10 +4518,58 @@ impl State {
         self.compute_absolute_location(evt, self.niri.output_for_touch())
     }
 
+    fn end_touch_gesture(&mut self) {
+        let mut redraw_outputs = Vec::new();
+        if let Some(output) = self.niri.layout.workspace_switch_gesture_end(Some(false)) {
+            redraw_outputs.push(output);
+        }
+        if let Some(output) = self.niri.layout.view_offset_gesture_end(Some(false)) {
+            redraw_outputs.push(output);
+        }
+        for output in redraw_outputs {
+            self.niri.queue_redraw(&output);
+        }
+        if self.niri.layout.overview_gesture_end() {
+            self.niri.queue_redraw_all();
+        }
+    }
+
+    fn begin_touch_scroll_gesture(&mut self, cx: f64, cy: f64) {
+        if let Some(output) = self.niri.touch_gesture.output.clone() {
+            if cx.abs() > cy.abs() {
+                if let Some(mon) = self.niri.layout.monitor_for_output(&output) {
+                    let ws_id = mon.active_workspace_ref().id();
+                    if let Some((ws_idx, _)) = self.niri.layout.find_workspace_by_id(ws_id) {
+                        self.niri
+                            .layout
+                            .view_offset_gesture_begin(&output, Some(ws_idx), false);
+                    }
+                }
+            } else {
+                self.niri
+                    .layout
+                    .workspace_switch_gesture_begin(&output, false);
+            }
+        }
+        self.niri.touch_gesture.mode = TouchGestureMode::ScrollActive;
+    }
+
+    fn reset_touch_gesture_state(&mut self) {
+        self.niri.touch_gesture.mode = TouchGestureMode::None;
+        self.niri.touch_gesture.last_centroid = None;
+        self.niri.touch_gesture.pending_timestamp = None;
+        self.niri.touch_gesture.start_timestamp = None;
+        self.niri.touch_gesture.overview_moved = false;
+        self.niri.touch_gesture.output = None;
+    }
+
     fn on_touch_down<I: InputBackend>(&mut self, evt: I::TouchDownEvent) {
         let Some(handle) = self.niri.seat.get_touch() else {
             return;
         };
+        if self.niri.touch_gesture.stylus_in_proximity {
+            return;
+        }
         let Some(pos) = self.compute_touch_location(&evt) else {
             return;
         };
@@ -4466,8 +4578,120 @@ impl State {
         self.niri.cancel_interrupted_release_binds();
 
         let serial = SERIAL_COUNTER.next_serial();
+        let timestamp = Duration::from_micros(evt.time().micros());
 
         let under = self.niri.contents_under(pos);
+
+        self.niri.touch_gesture.slots.insert(slot, pos);
+        let finger_count = self.niri.touch_gesture.slots.len();
+        let is_special_grab = handle
+            .with_grab(|_, grab| {
+                let any = grab.as_any();
+                any.is::<TouchOverviewGrab>()
+                    || any.is::<MoveGrab>()
+                    || Self::is_dnd_grab(any)
+            })
+            .unwrap_or(false);
+        let can_start_gesture = !self.niri.is_locked()
+            && !self.niri.window_mru_ui.is_open()
+            && !is_special_grab;
+
+        if !self.niri.is_locked()
+            && !self.niri.window_mru_ui.is_open()
+            && !is_special_grab
+        {
+            self.dismiss_popup_grab_for_surface(
+                under.surface.as_ref().map(|(s, _)| s),
+                serial,
+                evt.time(),
+            );
+        }
+
+        if finger_count == 1
+            && self.niri.touch_gesture.mode == TouchGestureMode::None
+            && can_start_gesture
+            && !under.overview
+        {
+            let on_bottom_edge = under.output.as_ref().is_some_and(|output| {
+                let geo = self.niri.global_space.output_geometry(output).unwrap();
+                pos.y >= (geo.loc.y + geo.size.h) as f64 - 24.0
+            });
+            if on_bottom_edge {
+                self.niri.touch_gesture.mode = TouchGestureMode::EdgeOverviewPending(0., 0.);
+                self.niri.touch_gesture.last_centroid = self.niri.touch_gesture.centroid();
+                self.niri.touch_gesture.pending_timestamp = None;
+                self.niri.touch_gesture.start_timestamp = Some(timestamp);
+                self.niri.touch_gesture.overview_moved = false;
+                self.niri.touch_gesture.output = under.output.clone();
+            } else if under.window.is_none() && under.layer.is_none() && under.output.is_some() {
+                self.niri.touch_gesture.mode = TouchGestureMode::OneFingerScrollPending(0., 0.);
+                self.niri.touch_gesture.last_centroid = self.niri.touch_gesture.centroid();
+                self.niri.touch_gesture.pending_timestamp = None;
+                self.niri.touch_gesture.start_timestamp = Some(timestamp);
+                self.niri.touch_gesture.output = under.output.clone();
+            }
+        } else if finger_count == 2
+            && matches!(
+                self.niri.touch_gesture.mode,
+                TouchGestureMode::OneFingerScrollPending(_, _)
+                    | TouchGestureMode::EdgeOverviewPending(_, _)
+            )
+        {
+            // Second finger landed before 1-finger threshold; let normal 2-finger app touch proceed.
+            self.reset_touch_gesture_state();
+        } else if finger_count == 3
+            && matches!(
+                self.niri.touch_gesture.mode,
+                TouchGestureMode::None
+                    | TouchGestureMode::OneFingerScrollPending(_, _)
+                    | TouchGestureMode::EdgeOverviewPending(_, _)
+            )
+            && can_start_gesture
+            && !under.overview
+        {
+            handle.cancel(self);
+            self.niri.touch_gesture.mode = TouchGestureMode::ThreeFingerPending(0., 0.);
+            self.niri.touch_gesture.last_centroid = self.niri.touch_gesture.centroid();
+            self.niri.touch_gesture.pending_timestamp = None;
+            self.niri.touch_gesture.start_timestamp = Some(timestamp);
+            self.niri.touch_gesture.output = under.output.clone();
+            self.niri.pointer_visibility = PointerVisibility::Disabled;
+            return;
+        } else if finger_count == 4
+            && can_start_gesture
+            && !matches!(
+                self.niri.touch_gesture.mode,
+                TouchGestureMode::OverviewActive | TouchGestureMode::Draining
+            )
+        {
+            if matches!(
+                self.niri.touch_gesture.mode,
+                TouchGestureMode::None
+                    | TouchGestureMode::OneFingerScrollPending(_, _)
+                    | TouchGestureMode::EdgeOverviewPending(_, _)
+            ) {
+                handle.cancel(self);
+            } else {
+                self.end_touch_gesture();
+            }
+            self.niri.layout.overview_gesture_begin();
+            self.niri.queue_redraw_all();
+            self.niri.touch_gesture.mode = TouchGestureMode::OverviewActive;
+            self.niri.touch_gesture.last_centroid = self.niri.touch_gesture.centroid();
+            self.niri.touch_gesture.pending_timestamp = None;
+            self.niri.touch_gesture.start_timestamp = Some(timestamp);
+            self.niri.touch_gesture.overview_moved = false;
+            self.niri.touch_gesture.output = under.output.clone();
+            self.niri.pointer_visibility = PointerVisibility::Disabled;
+            return;
+        } else if !matches!(
+            self.niri.touch_gesture.mode,
+            TouchGestureMode::None
+                | TouchGestureMode::OneFingerScrollPending(_, _)
+                | TouchGestureMode::EdgeOverviewPending(_, _)
+        ) {
+            return;
+        }
 
         let mod_key = self.backend.mod_key(&self.niri.config.borrow());
         let mods = self.niri.seat.get_keyboard().unwrap().modifier_state();
@@ -4567,6 +4791,71 @@ impl State {
             return;
         };
         let slot = evt.slot();
+        let timestamp = Duration::from_micros(evt.time().micros());
+
+        self.niri.touch_gesture.slots.remove(&slot);
+        if self.niri.touch_gesture.stylus_in_proximity {
+            if self.niri.touch_gesture.slots.is_empty() {
+                self.reset_touch_gesture_state();
+            }
+            return;
+        }
+        match self.niri.touch_gesture.mode {
+            TouchGestureMode::None => {}
+            TouchGestureMode::OneFingerScrollPending(_, _)
+            | TouchGestureMode::EdgeOverviewPending(_, _) => {
+                // Didn't cross threshold: let normal tap/up pass through to client.
+                if self.niri.touch_gesture.slots.is_empty() {
+                    self.reset_touch_gesture_state();
+                }
+            }
+            TouchGestureMode::Draining => {
+                if self.niri.touch_gesture.slots.is_empty() {
+                    self.reset_touch_gesture_state();
+                }
+                return;
+            }
+            TouchGestureMode::ThreeFingerPending(_, _) => {
+                let is_tap = self
+                    .niri
+                    .touch_gesture
+                    .start_timestamp
+                    .is_some_and(|start| timestamp.saturating_sub(start) <= Duration::from_millis(250));
+                self.end_touch_gesture();
+                if is_tap {
+                    self.niri.layout.toggle_full_width();
+                    self.niri.queue_redraw_all();
+                }
+                if self.niri.touch_gesture.slots.is_empty() {
+                    self.reset_touch_gesture_state();
+                } else {
+                    self.niri.touch_gesture.mode = TouchGestureMode::Draining;
+                }
+                return;
+            }
+            TouchGestureMode::ScrollActive | TouchGestureMode::OverviewActive => {
+                let is_overview_tap = self.niri.touch_gesture.mode == TouchGestureMode::OverviewActive
+                    && !self.niri.touch_gesture.overview_moved
+                    && self
+                        .niri
+                        .touch_gesture
+                        .start_timestamp
+                        .is_some_and(|start| {
+                            timestamp.saturating_sub(start) <= Duration::from_millis(250)
+                        });
+                self.end_touch_gesture();
+                if is_overview_tap {
+                    self.niri.layout.toggle_overview();
+                    self.niri.queue_redraw_all();
+                }
+                if self.niri.touch_gesture.slots.is_empty() {
+                    self.reset_touch_gesture_state();
+                } else {
+                    self.niri.touch_gesture.mode = TouchGestureMode::Draining;
+                }
+                return;
+            }
+        }
 
         let serial = SERIAL_COUNTER.next_serial();
         handle.up(
@@ -4582,10 +4871,28 @@ impl State {
         let Some(handle) = self.niri.seat.get_touch() else {
             return;
         };
+        if self.niri.touch_gesture.stylus_in_proximity {
+            return;
+        }
         let Some(pos) = self.compute_touch_location(&evt) else {
             return;
         };
         let slot = evt.slot();
+
+        self.niri.touch_gesture.slots.insert(slot, pos);
+        if self.niri.touch_gesture.mode != TouchGestureMode::None {
+            if self.niri.touch_gesture.mode != TouchGestureMode::Draining {
+                self.niri.touch_gesture.pending_timestamp =
+                    Some(Duration::from_micros(evt.time().micros()));
+            }
+            if !matches!(
+                self.niri.touch_gesture.mode,
+                TouchGestureMode::OneFingerScrollPending(_, _)
+                    | TouchGestureMode::EdgeOverviewPending(_, _)
+            ) {
+                return;
+            }
+        }
 
         let under = self.niri.contents_under(pos);
         handle.motion(
@@ -4613,12 +4920,123 @@ impl State {
         let Some(handle) = self.niri.seat.get_touch() else {
             return;
         };
-        handle.frame(self);
+        let mut forward_frame = matches!(
+            self.niri.touch_gesture.mode,
+            TouchGestureMode::None
+                | TouchGestureMode::OneFingerScrollPending(_, _)
+                | TouchGestureMode::EdgeOverviewPending(_, _)
+        );
+
+        if let Some(timestamp) = self.niri.touch_gesture.pending_timestamp.take() {
+            if !matches!(
+                self.niri.touch_gesture.mode,
+                TouchGestureMode::None | TouchGestureMode::Draining
+            ) {
+                if let Some(new_centroid) = self.niri.touch_gesture.centroid() {
+                    if let Some(prev) = self.niri.touch_gesture.last_centroid.replace(new_centroid) {
+                        let delta_x = -(new_centroid.x - prev.x);
+                        let delta_y = -(new_centroid.y - prev.y);
+
+                        match self.niri.touch_gesture.mode {
+                            TouchGestureMode::OneFingerScrollPending(mut cx, mut cy) => {
+                                cx += delta_x;
+                                cy += delta_y;
+                                if cx * cx + cy * cy >= 16. * 16. {
+                                    handle.cancel(self);
+                                    self.begin_touch_scroll_gesture(cx, cy);
+                                    self.niri.pointer_visibility = PointerVisibility::Disabled;
+                                    forward_frame = false;
+                                } else {
+                                    self.niri.touch_gesture.mode =
+                                        TouchGestureMode::OneFingerScrollPending(cx, cy);
+                                }
+                            }
+                            TouchGestureMode::EdgeOverviewPending(mut cx, mut cy) => {
+                                cx += delta_x;
+                                cy += delta_y;
+                                if cx * cx + cy * cy >= 16. * 16. {
+                                    if cy > 0. && cy.abs() > cx.abs() {
+                                        handle.cancel(self);
+                                        self.niri.layout.overview_gesture_begin();
+                                        self.niri.queue_redraw_all();
+                                        self.niri.touch_gesture.mode =
+                                            TouchGestureMode::OverviewActive;
+                                        self.niri.touch_gesture.overview_moved = true;
+                                        self.niri.pointer_visibility = PointerVisibility::Disabled;
+                                        forward_frame = false;
+                                    } else {
+                                        self.reset_touch_gesture_state();
+                                    }
+                                } else {
+                                    self.niri.touch_gesture.mode =
+                                        TouchGestureMode::EdgeOverviewPending(cx, cy);
+                                }
+                            }
+                            TouchGestureMode::ThreeFingerPending(mut cx, mut cy) => {
+                                cx += delta_x;
+                                cy += delta_y;
+                                if cx * cx + cy * cy >= 16. * 16. {
+                                    self.begin_touch_scroll_gesture(cx, cy);
+                                } else {
+                                    self.niri.touch_gesture.mode =
+                                        TouchGestureMode::ThreeFingerPending(cx, cy);
+                                    return;
+                                }
+                            }
+                            _ => {}
+                        }
+
+                        match self.niri.touch_gesture.mode {
+                            TouchGestureMode::ScrollActive => {
+                                if let Some(Some(output)) = self
+                                    .niri
+                                    .layout
+                                    .workspace_switch_gesture_update(delta_y, timestamp, false)
+                                {
+                                    self.niri.queue_redraw(&output);
+                                }
+                                if let Some(Some(output)) = self
+                                    .niri
+                                    .layout
+                                    .view_offset_gesture_update(delta_x, timestamp, false)
+                                {
+                                    self.niri.queue_redraw(&output);
+                                }
+                                return;
+                            }
+                            TouchGestureMode::OverviewActive => {
+                                if delta_x.abs() > 1. || delta_y.abs() > 1. {
+                                    self.niri.touch_gesture.overview_moved = true;
+                                }
+                                if self.niri.layout.overview_gesture_update(delta_y, timestamp)
+                                    == Some(true)
+                                {
+                                    self.niri.queue_redraw_all();
+                                }
+                                return;
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+        }
+
+        if forward_frame {
+            handle.frame(self);
+        }
     }
     fn on_touch_cancel<I: InputBackend>(&mut self, _evt: I::TouchCancelEvent) {
         let Some(handle) = self.niri.seat.get_touch() else {
             return;
         };
+        self.niri.touch_gesture.slots.clear();
+        let was_none = self.niri.touch_gesture.mode == TouchGestureMode::None;
+        if !was_none {
+            self.end_touch_gesture();
+            self.reset_touch_gesture_state();
+            return;
+        }
         handle.cancel(self);
     }
 

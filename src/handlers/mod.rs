@@ -67,12 +67,16 @@ use smithay::wayland::virtual_pointer::{VirtualPointerBackend, VirtualPointerHan
 use smithay::wayland::xdg_activation::{
     XdgActivationHandler, XdgActivationState, XdgActivationToken, XdgActivationTokenData,
 };
+use smithay::wayland::xdg_toplevel_icon::XdgToplevelIconHandler;
 
 pub use crate::handlers::xdg_shell::KdeDecorationsModeState;
 use crate::input::click_grab::ClickGrab;
 use crate::layout::workspace::WorkspaceId;
-use crate::layout::{ActivateWindow, LayoutElement};
-use crate::niri::{DndIcon, NewClient, State};
+use crate::layout::{ActivateWindow, ColumnChromeSlot, LayoutElement};
+use crate::niri::{
+    DndIcon, NewClient, Niri, PendingColumnChrome, PendingColumnChromeMeta, State,
+};
+use crate::protocols::column_chrome::{ColumnChromeHandler, ExtColumnChromeV1};
 use crate::protocols::ext_workspace::{self, ExtWorkspaceHandler, ExtWorkspaceManagerState};
 use crate::protocols::foreign_toplevel::{
     self, ForeignToplevelHandler, ForeignToplevelManagerState,
@@ -818,6 +822,33 @@ impl XdgActivationHandler for State {
 
 impl FractionalScaleHandler for State {}
 
+impl XdgToplevelIconHandler for State {
+    fn set_icon(
+        &mut self,
+        _toplevel: smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::XdgToplevel,
+        wl_surface: WlSurface,
+    ) {
+        crate::window::mapped::snapshot_pending_toplevel_icon(&wl_surface);
+        if let Some((mapped, output)) = self.niri.layout.find_window_and_output_mut(&wl_surface) {
+            mapped.sync_toplevel_icon();
+            if let Some(output) = output.cloned() {
+                self.niri.queue_redraw(&output);
+            }
+        } else if let Some(chrome) = self
+            .niri
+            .column_chromes
+            .iter_mut()
+            .find(|c| c.mapped.toplevel().wl_surface() == &wl_surface)
+        {
+            chrome.mapped.sync_toplevel_icon();
+            let col_id = chrome.col_id;
+            if let Some(output) = self.niri.column_chrome_output(col_id).cloned() {
+                self.niri.queue_redraw(&output);
+            }
+        }
+    }
+}
+
 impl OutputManagementHandler for State {
     fn output_management_state(&mut self) -> &mut OutputManagementManagerState {
         &mut self.niri.output_management_state
@@ -830,3 +861,128 @@ impl OutputManagementHandler for State {
 }
 
 impl MutterX11InteropHandler for State {}
+
+impl ColumnChromeHandler for State {
+    fn attach_column_chrome(
+        &mut self,
+        resource: ExtColumnChromeV1,
+        surface: WlSurface,
+        col_id: u64,
+        slot: ColumnChromeSlot,
+    ) {
+        if !self.niri.layout.has_column(col_id) {
+            resource.closed();
+            return;
+        }
+
+        if let Some(prev) = self.niri.pending_column_chrome_meta.remove(&surface) {
+            self.niri.release_column_chrome_slot_if_unused(prev.col_id);
+        }
+
+        self.niri.layout.set_column_chrome_slot(col_id, Some(slot));
+
+        if let Some(unmapped) = self.niri.unmapped_windows.remove(&surface) {
+            let target_size = self
+                .niri
+                .layout
+                .column_chrome_target_size(col_id)
+                .unwrap_or_else(|| {
+                    smithay::utils::Size::from((400, slot.thickness.round().max(1.) as i32))
+                });
+            let is_active = self.niri.column_chrome_is_active(col_id);
+            if let Some(toplevel) = unmapped.window.toplevel() {
+                if !unmapped.needs_initial_configure() {
+                    Niri::configure_column_chrome_toplevel(toplevel, Some(target_size), is_active);
+                    toplevel.send_configure();
+                }
+            }
+            self.niri.pending_column_chromes.insert(
+                surface,
+                PendingColumnChrome {
+                    col_id,
+                    slot,
+                    resource,
+                    window: unmapped.window,
+                },
+            );
+        } else {
+            self.niri.pending_column_chrome_meta.insert(
+                surface,
+                PendingColumnChromeMeta {
+                    col_id,
+                    slot,
+                    resource,
+                },
+            );
+        }
+
+        self.niri.queue_redraw_all();
+    }
+
+    fn set_column_chrome_geometry(&mut self, resource: &ExtColumnChromeV1, slot: ColumnChromeSlot) {
+        let mut updated_col = None;
+
+        for meta in self.niri.pending_column_chrome_meta.values_mut() {
+            if &meta.resource == resource {
+                meta.slot = slot;
+                updated_col = Some(meta.col_id);
+            }
+        }
+        for pending in self.niri.pending_column_chromes.values_mut() {
+            if &pending.resource == resource {
+                pending.slot = slot;
+                updated_col = Some(pending.col_id);
+            }
+        }
+        for chrome in &mut self.niri.column_chromes {
+            if &chrome.resource == resource {
+                chrome.slot = slot;
+                chrome.last_configured_size = None;
+                updated_col = Some(chrome.col_id);
+            }
+        }
+
+        if let Some(col_id) = updated_col {
+            self.niri.layout.set_column_chrome_slot(col_id, Some(slot));
+            self.niri.refresh_column_chromes();
+            self.niri.queue_redraw_all();
+        }
+    }
+
+    fn destroy_column_chrome(&mut self, resource: &ExtColumnChromeV1) {
+        let mut removed_cols = Vec::new();
+
+        self.niri.pending_column_chrome_meta.retain(|_, meta| {
+            if &meta.resource == resource {
+                removed_cols.push(meta.col_id);
+                false
+            } else {
+                true
+            }
+        });
+        self.niri.pending_column_chromes.retain(|_, pending| {
+            if &pending.resource == resource {
+                removed_cols.push(pending.col_id);
+                false
+            } else {
+                true
+            }
+        });
+        self.niri.column_chromes.retain(|chrome| {
+            if &chrome.resource == resource {
+                removed_cols.push(chrome.col_id);
+                false
+            } else {
+                true
+            }
+        });
+
+        let had_removals = !removed_cols.is_empty();
+        for col_id in removed_cols {
+            self.niri.release_column_chrome_slot_if_unused(col_id);
+        }
+        if had_removals {
+            self.niri.queue_redraw_all();
+        }
+    }
+}

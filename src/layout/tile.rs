@@ -2,7 +2,9 @@ use core::f64;
 use std::rc::Rc;
 
 use sauce_compositor_config::utils::MergeWith as _;
-use sauce_compositor_config::{Color, CornerRadius, GradientInterpolation};
+use sauce_compositor_config::{
+    Color, CornerRadius, GradientInterpolation, TabIndicatorPosition,
+};
 use sauce_compositor_ipc::WindowLayout;
 use smithay::backend::renderer::element::{Element, Kind};
 use smithay::backend::renderer::gles::GlesRenderer;
@@ -101,6 +103,9 @@ pub struct Tile<W: LayoutElement> {
     /// Offset during the initial interactive move rubberband.
     pub(super) interactive_move_offset: Point<f64, Logical>,
 
+    /// Visual shadow elevation multiplier (`0.75` inactive tiled, `1.0` active, `1.4` floating, `1.75` dragged).
+    pub(super) shadow_elevation: f64,
+
     /// Snapshot of the last render for use in the close animation.
     unmap_snapshot: Option<TileRenderSnapshot>,
 
@@ -112,6 +117,7 @@ pub struct Tile<W: LayoutElement> {
     last_surface_shader: Option<sauce_compositor_config::CustomShaderEffect>,
     last_surface_focused: bool,
     last_surface_urgent: bool,
+    chrome_merge_edge: Option<TabIndicatorPosition>,
 
     /// The view size for the tile's workspace.
     ///
@@ -221,12 +227,14 @@ impl<W: LayoutElement> Tile<W> {
             move_y_animation: None,
             alpha_animation: None,
             interactive_move_offset: Point::from((0., 0.)),
+            shadow_elevation: 1.0,
             unmap_snapshot: None,
             rounded_corner_damage: Default::default(),
             surface_shader_damage: ExtraDamage::new(),
             last_surface_shader,
             last_surface_focused: false,
             last_surface_urgent: false,
+            chrome_merge_edge: None,
             view_size,
             scale,
             clock,
@@ -283,6 +291,42 @@ impl<W: LayoutElement> Tile<W> {
         self.focus_ring.update_shaders();
         self.shadow.update_shaders();
         self.surface_shader_damage.damage_all();
+    }
+
+    pub fn set_chrome_merge_edge(&mut self, edge: Option<TabIndicatorPosition>) {
+        if self.chrome_merge_edge != edge {
+            self.chrome_merge_edge = edge;
+            let window_size = self.window_size();
+            let radius = self
+                .effective_corner_radius()
+                .fit_to(window_size.w as f32, window_size.h as f32);
+            self.rounded_corner_damage.set_corner_radius(radius);
+            self.surface_shader_damage.damage_all();
+        }
+    }
+
+    fn effective_corner_radius(&self) -> CornerRadius {
+        let mut r = self.window.geometry_corner_radius();
+        match self.chrome_merge_edge {
+            Some(TabIndicatorPosition::Top) => {
+                r.top_left = 0.;
+                r.top_right = 0.;
+            }
+            Some(TabIndicatorPosition::Bottom) => {
+                r.bottom_left = 0.;
+                r.bottom_right = 0.;
+            }
+            Some(TabIndicatorPosition::Left) => {
+                r.top_left = 0.;
+                r.bottom_left = 0.;
+            }
+            Some(TabIndicatorPosition::Right) => {
+                r.top_right = 0.;
+                r.bottom_right = 0.;
+            }
+            None => (),
+        }
+        r
     }
 
     pub fn update_window(&mut self) {
@@ -428,8 +472,7 @@ impl<W: LayoutElement> Tile<W> {
 
         let window_size = self.window_size();
         let radius = self
-            .window
-            .geometry_corner_radius()
+            .effective_corner_radius()
             .fit_to(window_size.w as f32, window_size.h as f32);
         self.rounded_corner_damage.set_corner_radius(radius);
 
@@ -536,8 +579,7 @@ impl<W: LayoutElement> Tile<W> {
         // Later, when windows get the surface shape protocol with radii, this issue will happen
         // when that changes between animated commits.
         let radius = self
-            .window
-            .geometry_corner_radius()
+            .effective_corner_radius()
             .expanded_by(border_width as f32)
             .scaled_by(1. - expanded_progress as f32);
         self.border.update_render_elements(
@@ -557,8 +599,7 @@ impl<W: LayoutElement> Tile<W> {
         let radius = if self.visual_border_width().is_some() {
             radius
         } else {
-            self.window
-                .geometry_corner_radius()
+            self.effective_corner_radius()
                 .scaled_by(1. - expanded_progress as f32)
         };
         self.shadow.update_render_elements(
@@ -567,6 +608,7 @@ impl<W: LayoutElement> Tile<W> {
             radius,
             self.scale,
             1. - expanded_progress as f32,
+            self.shadow_elevation,
         );
 
         let draw_focus_ring_with_background = if self.border.is_off() {
@@ -1153,8 +1195,7 @@ impl<W: LayoutElement> Tile<W> {
         // that submit a full-sized buffer before acking the fullscreen state (Firefox).
         let clip_to_geometry = fullscreen_progress < 1. && rules.clip_to_geometry == Some(true);
         let radius = self
-            .window
-            .geometry_corner_radius()
+            .effective_corner_radius()
             .scaled_by(1. - expanded_progress as f32);
 
         // Popups go on top, whether it's resize or not.
@@ -1231,18 +1272,6 @@ impl<W: LayoutElement> Tile<W> {
                         pushed_resize = true;
                     }
                 }
-            }
-
-            if !pushed_resize {
-                let fallback_buffer = SolidColorBuffer::new(area.size, [1., 0., 0., 1.]);
-                let elem = SolidColorRenderElement::from_buffer(
-                    &fallback_buffer,
-                    area.loc,
-                    win_alpha,
-                    Kind::Unspecified,
-                );
-                push(elem.into());
-                pushed_resize = true;
             }
         }
 
@@ -1363,8 +1392,7 @@ impl<W: LayoutElement> Tile<W> {
             if fullscreen_progress < 1. && has_border_shader {
                 let border_width = self.visual_border_width().unwrap_or(0.);
                 let radius = self
-                    .window
-                    .geometry_corner_radius()
+                    .effective_corner_radius()
                     .expanded_by(border_width as f32)
                     .scaled_by(1. - expanded_progress as f32);
 

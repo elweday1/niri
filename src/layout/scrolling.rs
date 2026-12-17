@@ -4,7 +4,9 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use sauce_compositor_config::utils::MergeWith as _;
-use sauce_compositor_config::{CenterFocusedColumn, PresetSize, Struts};
+use sauce_compositor_config::{
+    CenterFocusedColumn, PresetSize, Struts, TabIndicatorPosition,
+};
 use sauce_compositor_ipc::{ColumnDisplay, SizeChange, WindowLayout};
 use ordered_float::NotNan;
 use smithay::backend::renderer::gles::GlesRenderer;
@@ -23,6 +25,7 @@ use crate::niri_render_elements;
 use crate::render_helpers::renderer::NiriRenderer;
 use crate::render_helpers::xray::XrayPos;
 use crate::render_helpers::RenderCtx;
+use crate::rubber_band::RubberBand;
 use crate::utils::id::IdCounter;
 use crate::utils::transaction::{Transaction, TransactionBlocker};
 use crate::utils::ResizeEdge;
@@ -162,6 +165,26 @@ impl ColumnId {
     }
 }
 
+/// Slot reserved on a column edge for an attached external Wayland shell chrome surface.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ColumnChromeSlot {
+    pub edge: TabIndicatorPosition,
+    pub thickness: f64,
+    pub gap: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ColumnChromeSpaceInfo {
+    /// Chrome rect in workspace-local logical coordinates (`view_pos` already subtracted).
+    pub workspace_rect: Rectangle<f64, Logical>,
+    /// Unzoomed target surface size in logical pixels for client configure.
+    pub target_size: Size<i32, Logical>,
+    /// Whether this column is moving between workspaces (renders in top pass).
+    pub is_moving_between_workspaces: bool,
+    /// Whether this column is the active column in its workspace.
+    pub is_active_column: bool,
+}
+
 #[derive(Debug)]
 pub struct Column<W: LayoutElement> {
     /// Tiles in this column.
@@ -212,6 +235,18 @@ pub struct Column<W: LayoutElement> {
     /// Tab indicator for the tabbed display mode.
     tab_indicator: TabIndicator,
 
+    /// Optional external shell chrome slot (`ext_column_chrome_v1`).
+    chrome_slot: Option<ColumnChromeSlot>,
+
+    /// Whether new windows opened on this workspace should auto-tab into this column.
+    tab_locked: bool,
+
+    /// Optional named tab group for smart auto-tabbing.
+    tab_group: Option<String>,
+
+    /// Previously active tile ID within this column (for `FocusLastTab`).
+    last_active_tile_id: Option<W::Id>,
+
     /// Animation of the render offset during window swapping.
     move_x_animation: Option<MoveAnimation>,
 
@@ -255,6 +290,9 @@ struct TileData {
 
     /// Cached whether the tile is being interactively resized by its left edge.
     interactively_resizing_by_left_edge: bool,
+
+    /// Whether this tile is pinned in its column's tab bar.
+    pinned: bool,
 }
 
 /// Width of a column.
@@ -500,7 +538,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
             .unwrap_or(self.options.layout.default_column_display);
         let will_tab = display_mode == ColumnDisplay::Tabbed;
         let extra_size = if will_tab {
-            TabIndicator::new(self.options.layout.tab_indicator).extra_size(1, self.scale)
+            TabIndicator::new(self.options.layout.tab_indicator.clone()).extra_size(1, self.scale)
         } else {
             Size::from((0., 0.))
         };
@@ -526,7 +564,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
             .unwrap_or(self.options.layout.default_column_display);
         let will_tab = display_mode == ColumnDisplay::Tabbed;
         let extra = if will_tab {
-            TabIndicator::new(self.options.layout.tab_indicator).extra_size(1, self.scale)
+            TabIndicator::new(self.options.layout.tab_indicator.clone()).extra_size(1, self.scale)
         } else {
             Size::from((0., 0.))
         };
@@ -838,6 +876,47 @@ impl<W: LayoutElement> ScrollingSpace<W> {
             return InsertPosition::NewColumn(0);
         }
 
+        // 1. Direct drop onto an existing tabbed column's tab bar / external chrome -> reorder / insert at exact tab slot.
+        let scale = self.scale;
+        for (col_idx, (col, col_pos)) in self.columns_with_render_positions().enumerate() {
+            if col.sizing_mode().is_normal() && !col.tiles.is_empty() {
+                let col_pos = col_pos.to_physical_precise_round(scale).to_logical(scale);
+                let local_pos = pos - col_pos;
+                if let Some(rect) = col.chrome_rect() {
+                    if rect.contains(local_pos) {
+                        let ratio = match col.chrome_slot.unwrap().edge {
+                            TabIndicatorPosition::Top | TabIndicatorPosition::Bottom => {
+                                if rect.size.w > 0. {
+                                    (local_pos.x - rect.loc.x) / rect.size.w
+                                } else {
+                                    0.
+                                }
+                            }
+                            TabIndicatorPosition::Left | TabIndicatorPosition::Right => {
+                                if rect.size.h > 0. {
+                                    (local_pos.y - rect.loc.y) / rect.size.h
+                                } else {
+                                    0.
+                                }
+                            }
+                        };
+                        let idx = ((ratio * col.tiles.len() as f64).floor() as usize)
+                            .min(col.tiles.len().saturating_sub(1));
+                        return InsertPosition::AsTab(col_idx, idx);
+                    }
+                } else if col.display_mode == ColumnDisplay::Tabbed {
+                    if let Some(tab_idx) = col.tab_indicator.hit(
+                        col.tab_indicator_area(),
+                        col.tiles.len(),
+                        scale,
+                        local_pos,
+                    ) {
+                        return InsertPosition::AsTab(col_idx, tab_idx);
+                    }
+                }
+            }
+        }
+
         let x = pos.x + self.view_pos();
 
         // Aim for the center of the gap.
@@ -857,7 +936,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
             .unwrap();
 
         // Find the column containing the position.
-        let (col_idx, _) = self
+        let (col_idx, col_start_x) = self
             .column_xs(self.data.iter().copied())
             .enumerate()
             .take_while(|(_, col_x)| *col_x <= x)
@@ -871,6 +950,17 @@ impl<W: LayoutElement> ScrollingSpace<W> {
 
         // Find the closest gap between tiles.
         let col = &self.columns[col_idx];
+        let col_w = self.data[col_idx].width;
+
+        // 2. Magnetic header strip drop zone (top 14% of column) -> merge as tab without hijacking middle of column!
+        if col_w > 60. && self.working_area.size.h > 60. {
+            let rel_x = (pos.x + self.view_pos() - col_start_x) / col_w;
+            let rel_y = (pos.y - self.working_area.loc.y) / self.working_area.size.h;
+            if (0.15..=0.85).contains(&rel_x) && (0.0..=0.14).contains(&rel_y) {
+                let target_idx = (col.active_tile_idx + 1).min(col.tiles.len());
+                return InsertPosition::AsTab(col_idx, target_idx);
+            }
+        }
 
         let (closest_tile_idx, tile_y) = if col.display_mode == ColumnDisplay::Tabbed {
             // In tabbed mode, there's only one tile visible, and we want to check its top and
@@ -900,6 +990,85 @@ impl<W: LayoutElement> ScrollingSpace<W> {
         }
     }
 
+    fn find_auto_tab_target(&self, window: &W) -> Option<(usize, usize)> {
+        if self.columns.is_empty() {
+            return None;
+        }
+
+        // 1. Explicit `tab-group` window rule match on this workspace.
+        if let Some(group) = window.rules().tab_group.as_deref() {
+            if let Some(col_idx) = self.columns.iter().position(|col| {
+                col.tab_group.as_deref() == Some(group)
+                    || col
+                        .tiles
+                        .iter()
+                        .any(|t| t.window().rules().tab_group.as_deref() == Some(group))
+            }) {
+                let col = &self.columns[col_idx];
+                return Some((col_idx, (col.active_tile_idx + 1).min(col.tiles.len())));
+            }
+        }
+
+        // 2. Active column tab-lock.
+        if let Some(col) = self.columns.get(self.active_column_idx) {
+            if col.tab_locked {
+                return Some((
+                    self.active_column_idx,
+                    (col.active_tile_idx + 1).min(col.tiles.len()),
+                ));
+            }
+        }
+
+        let auto_tab = self.options.layout.auto_tab;
+
+        // 3. Same app_id stacking on this workspace.
+        if auto_tab.same_app {
+            if let Some(app_id) = window.app_id() {
+                if let Some(col_idx) = self.columns.iter().position(|col| {
+                    col.tiles.iter().any(|t| {
+                        t.window()
+                            .app_id()
+                            .is_some_and(|other| other.eq_ignore_ascii_case(&app_id))
+                    })
+                }) {
+                    let col = &self.columns[col_idx];
+                    return Some((col_idx, (col.active_tile_idx + 1).min(col.tiles.len())));
+                }
+            }
+        }
+
+        // 4. Same Freedesktop category stacking on this workspace.
+        if auto_tab.same_category {
+            if let Some(cat) = window.app_category() {
+                if let Some(col_idx) = self.columns.iter().position(|col| {
+                    col.tiles.iter().any(|t| {
+                        t.window()
+                            .app_category()
+                            .is_some_and(|other| other.eq_ignore_ascii_case(&cat))
+                    })
+                }) {
+                    let col = &self.columns[col_idx];
+                    return Some((col_idx, (col.active_tile_idx + 1).min(col.tiles.len())));
+                }
+            }
+        }
+
+        // 5. Viewport pressure: once screen width is already filled, tab into active column.
+        if auto_tab.on_viewport_full {
+            let gaps = self.options.layout.gaps;
+            let total_w: f64 = self.data.iter().map(|d| d.width + gaps).sum::<f64>() + gaps;
+            if total_w >= self.working_area.size.w - 1.0 {
+                let col = &self.columns[self.active_column_idx];
+                return Some((
+                    self.active_column_idx,
+                    (col.active_tile_idx + 1).min(col.tiles.len()),
+                ));
+            }
+        }
+
+        None
+    }
+
     pub fn add_tile(
         &mut self,
         col_idx: Option<usize>,
@@ -909,6 +1078,14 @@ impl<W: LayoutElement> ScrollingSpace<W> {
         is_full_width: bool,
         anim: Option<sauce_compositor_config::Animation>,
     ) {
+        // Smart browser-style auto-tabbing when adding without an explicit column index.
+        if col_idx.is_none() && tile.window().pending_sizing_mode().is_normal() {
+            if let Some((target_col, target_tile_idx)) = self.find_auto_tab_target(tile.window()) {
+                self.add_tile_as_tab(target_col, Some(target_tile_idx), tile, activate);
+                return;
+            }
+        }
+
         let column = Column::new_with_tile(
             tile,
             self.view_size,
@@ -920,6 +1097,40 @@ impl<W: LayoutElement> ScrollingSpace<W> {
         );
 
         self.add_column(col_idx, column, activate, anim);
+    }
+
+    pub fn add_tile_as_tab(
+        &mut self,
+        col_idx: usize,
+        tile_idx: Option<usize>,
+        tile: Tile<W>,
+        activate: bool,
+    ) {
+        if col_idx >= self.columns.len() {
+            return;
+        }
+        if self.columns[col_idx].tab_group.is_none() {
+            if let Some(group) = tile.window().rules().tab_group.clone() {
+                self.columns[col_idx].tab_group = Some(group);
+            }
+        }
+        // Keep new unpinned tabs after any pinned tabs at the front.
+        let pinned_count = self.columns[col_idx]
+            .data
+            .iter()
+            .filter(|d| d.pinned)
+            .count();
+        let clamped_idx = tile_idx
+            .unwrap_or(self.columns[col_idx].tiles.len())
+            .max(pinned_count)
+            .min(self.columns[col_idx].tiles.len());
+
+        if self.columns[col_idx].display_mode != ColumnDisplay::Tabbed {
+            self.columns[col_idx].set_column_display(ColumnDisplay::Tabbed);
+            self.data[col_idx].update(&self.columns[col_idx]);
+            self.columns[col_idx].update_tile_sizes(true);
+        }
+        self.add_tile_to_column(col_idx, Some(clamped_idx), tile, activate);
     }
 
     pub fn add_tile_to_column(
@@ -991,6 +1202,16 @@ impl<W: LayoutElement> ScrollingSpace<W> {
             .iter()
             .position(|col| col.contains(right_of))
             .unwrap();
+        if self.options.layout.auto_tab.with_parent
+            && tile.window().pending_sizing_mode().is_normal()
+        {
+            let parent_col = &self.columns[right_of_idx];
+            if parent_col.display_mode == ColumnDisplay::Tabbed || parent_col.tab_locked {
+                let target_idx = (parent_col.active_tile_idx + 1).min(parent_col.tiles.len());
+                self.add_tile_as_tab(right_of_idx, Some(target_idx), tile, activate);
+                return;
+            }
+        }
         let col_idx = right_of_idx + 1;
 
         self.add_tile(Some(col_idx), tile, activate, width, is_full_width, anim);
@@ -1081,8 +1302,10 @@ impl<W: LayoutElement> ScrollingSpace<W> {
         // If this is the only tile in the column, remove the whole column.
         if self.columns[column_idx].tiles.len() == 1 {
             let mut column = self.remove_column_by_idx(column_idx, anim_config);
+            let mut tile = column.tiles.remove(tile_idx);
+            tile.set_chrome_merge_edge(None);
             return RemovedTile {
-                tile: column.tiles.remove(tile_idx),
+                tile,
                 width: column.width,
                 is_full_width: column.is_full_width,
                 is_floating: false,
@@ -1110,7 +1333,8 @@ impl<W: LayoutElement> ScrollingSpace<W> {
 
         let was_normal = column.sizing_mode().is_normal();
 
-        let tile = column.tiles.remove(tile_idx);
+        let mut tile = column.tiles.remove(tile_idx);
+        tile.set_chrome_merge_edge(None);
         column.data.remove(tile_idx);
 
         // If an active column became non-fullscreen after removing the tile, clear the stored
@@ -2207,6 +2431,316 @@ impl<W: LayoutElement> ScrollingSpace<W> {
         self.activate_column(target_column_idx);
     }
 
+    pub fn is_window_tab_pinned(&self, window: &W::Id) -> bool {
+        for col in &self.columns {
+            if let Some(idx) = col.position(window) {
+                return col.data.get(idx).is_some_and(|d| d.pinned);
+            }
+        }
+        false
+    }
+
+    pub fn toggle_tab_lock_for_window(&mut self, window: &W::Id) -> bool {
+        let Some(col_idx) = self.columns.iter().position(|c| c.contains(window)) else {
+            return false;
+        };
+        self.columns[col_idx].tab_locked = !self.columns[col_idx].tab_locked;
+        if self.columns[col_idx].tab_locked {
+            self.columns[col_idx].set_column_display(ColumnDisplay::Tabbed);
+            self.data[col_idx].update(&self.columns[col_idx]);
+            self.columns[col_idx].update_tile_sizes(true);
+        }
+        true
+    }
+
+    pub fn focus_tab(&mut self, index_1based: usize) {
+        if self.columns.is_empty() || index_1based == 0 {
+            return;
+        }
+        let col = &mut self.columns[self.active_column_idx];
+        let target = (index_1based - 1).min(col.tiles.len().saturating_sub(1));
+        col.activate_idx(target);
+    }
+
+    pub fn focus_last_tab(&mut self) {
+        if self.columns.is_empty() {
+            return;
+        }
+        let col = &mut self.columns[self.active_column_idx];
+        if col.tiles.len() <= 1 {
+            return;
+        }
+        if let Some(prev_id) = col.last_active_tile_id.clone() {
+            if let Some(idx) = col.position(&prev_id) {
+                if idx != col.active_tile_idx {
+                    col.activate_idx(idx);
+                    return;
+                }
+            }
+        }
+        // Fallback: toggle between adjacent tab if no previous MRU tab recorded yet.
+        let next = (col.active_tile_idx + 1) % col.tiles.len();
+        col.activate_idx(next);
+    }
+
+    pub fn focus_tab_next(&mut self) -> bool {
+        if self.columns.is_empty() {
+            return false;
+        }
+        let col_idx = self.active_column_idx;
+        let num_cols = self.columns.len();
+        {
+            let col = &mut self.columns[col_idx];
+            if col.display_mode == ColumnDisplay::Tabbed && col.active_tile_idx + 1 < col.tiles.len()
+            {
+                let next = col.active_tile_idx + 1;
+                col.activate_idx(next);
+                return true;
+            }
+        }
+        if col_idx + 1 < num_cols {
+            self.activate_column(col_idx + 1);
+            let next_col = &mut self.columns[self.active_column_idx];
+            if next_col.display_mode == ColumnDisplay::Tabbed && !next_col.tiles.is_empty() {
+                next_col.activate_idx(0);
+            }
+            return true;
+        }
+        let col = &mut self.columns[col_idx];
+        if col.display_mode == ColumnDisplay::Tabbed && col.tiles.len() > 1 {
+            col.activate_idx(0);
+            return true;
+        }
+        false
+    }
+
+    pub fn focus_tab_prev(&mut self) -> bool {
+        if self.columns.is_empty() {
+            return false;
+        }
+        let col_idx = self.active_column_idx;
+        {
+            let col = &mut self.columns[col_idx];
+            if col.display_mode == ColumnDisplay::Tabbed && col.active_tile_idx > 0 {
+                let prev = col.active_tile_idx - 1;
+                col.activate_idx(prev);
+                return true;
+            }
+        }
+        if col_idx > 0 {
+            self.activate_column(col_idx - 1);
+            let prev_col = &mut self.columns[self.active_column_idx];
+            if prev_col.display_mode == ColumnDisplay::Tabbed && !prev_col.tiles.is_empty() {
+                let last = prev_col.tiles.len() - 1;
+                prev_col.activate_idx(last);
+            }
+            return true;
+        }
+        let col = &mut self.columns[col_idx];
+        if col.display_mode == ColumnDisplay::Tabbed && col.tiles.len() > 1 {
+            let last = col.tiles.len() - 1;
+            col.activate_idx(last);
+            return true;
+        }
+        false
+    }
+
+    pub fn move_tab_in_direction(&mut self, delta: isize) {
+        if self.columns.is_empty() || delta == 0 {
+            return;
+        }
+        let col_idx = self.active_column_idx;
+        let col = &mut self.columns[col_idx];
+        if col.display_mode == ColumnDisplay::Tabbed && col.tiles.len() > 1 {
+            let cur = col.active_tile_idx;
+            let target = cur as isize + delta;
+            if target >= 0 && (target as usize) < col.tiles.len() {
+                let target = target as usize;
+                let cur_pinned = col.data[cur].pinned;
+                let target_pinned = col.data[target].pinned;
+                if cur_pinned == target_pinned {
+                    col.tiles.swap(cur, target);
+                    col.data.swap(cur, target);
+                    col.active_tile_idx = target;
+                    col.update_tile_sizes(false);
+                    return;
+                }
+            }
+        }
+        if delta < 0 {
+            self.consume_or_expel_window_left(None);
+        } else {
+            self.consume_or_expel_window_right(None);
+        }
+    }
+
+    pub fn move_tab_to_slot(&mut self, window: &W::Id, target_idx: usize) -> bool {
+        let Some(col_idx) = self.columns.iter().position(|c| c.contains(window)) else {
+            return false;
+        };
+        let col = &mut self.columns[col_idx];
+        let Some(cur) = col.position(window) else {
+            return false;
+        };
+        if col.tiles.len() <= 1 {
+            return false;
+        }
+        let target = target_idx.min(col.tiles.len() - 1);
+        if target == cur {
+            return false;
+        }
+        // Keep pinned tabs and normal tabs separated cleanly.
+        if col.data[cur].pinned != col.data[target].pinned {
+            return false;
+        }
+        let tile = col.tiles.remove(cur);
+        let data = col.data.remove(cur);
+        col.tiles.insert(target, tile);
+        col.data.insert(target, data);
+        col.active_tile_idx = target;
+        col.update_tile_sizes(false);
+        true
+    }
+
+    pub fn toggle_column_tab_lock(&mut self) {
+        if self.columns.is_empty() {
+            return;
+        }
+        let col_idx = self.active_column_idx;
+        self.columns[col_idx].tab_locked = !self.columns[col_idx].tab_locked;
+        if self.columns[col_idx].tab_locked {
+            self.columns[col_idx].set_column_display(ColumnDisplay::Tabbed);
+            self.data[col_idx].update(&self.columns[col_idx]);
+            self.columns[col_idx].update_tile_sizes(true);
+        }
+    }
+
+    pub fn toggle_window_tab_pin(&mut self) {
+        if self.columns.is_empty() {
+            return;
+        }
+        let col = &mut self.columns[self.active_column_idx];
+        if col.tiles.is_empty() {
+            return;
+        }
+        let idx = col.active_tile_idx;
+        let new_pinned = !col.data[idx].pinned;
+        col.data[idx].pinned = new_pinned;
+
+        // Keep pinned tabs grouped at the front of the column.
+        let target_idx = if new_pinned {
+            col.data
+                .iter()
+                .enumerate()
+                .take_while(|(i, d)| *i == idx || d.pinned)
+                .filter(|(i, _)| *i != idx)
+                .count()
+        } else {
+            col.data
+                .iter()
+                .enumerate()
+                .filter(|(i, d)| *i != idx && d.pinned)
+                .count()
+        };
+
+        if target_idx != idx {
+            let tile = col.tiles.remove(idx);
+            let data = col.data.remove(idx);
+            let insert_at = target_idx.min(col.tiles.len());
+            col.tiles.insert(insert_at, tile);
+            col.data.insert(insert_at, data);
+            col.active_tile_idx = insert_at;
+            col.update_tile_sizes(true);
+        }
+    }
+
+    pub fn close_other_tabs(&mut self) {
+        if self.columns.is_empty() {
+            return;
+        }
+        let col = &self.columns[self.active_column_idx];
+        let active_idx = col.active_tile_idx;
+        for (idx, (tile, data)) in zip(&col.tiles, &col.data).enumerate() {
+            if idx != active_idx && !data.pinned {
+                tile.window().send_close();
+            }
+        }
+    }
+
+    pub fn expel_all_tabs(&mut self) {
+        if self.columns.is_empty() {
+            return;
+        }
+        let col_idx = self.active_column_idx;
+        if self.columns[col_idx].tiles.len() <= 1 {
+            self.columns[col_idx].set_column_display(ColumnDisplay::Normal);
+            self.data[col_idx].update(&self.columns[col_idx]);
+            self.columns[col_idx].update_tile_sizes(true);
+            return;
+        }
+
+        let width = self.columns[col_idx].width;
+        let is_full_width = self.columns[col_idx].is_full_width;
+        let active_id = self.columns[col_idx].tiles[self.columns[col_idx].active_tile_idx]
+            .window()
+            .id()
+            .clone();
+
+        let mut expelled = Vec::new();
+        while self.columns[col_idx].tiles.len() > 1 {
+            let removed = self.remove_tile_by_idx(col_idx, 1, Transaction::new(), None);
+            expelled.push(removed.tile);
+        }
+        self.columns[col_idx].set_column_display(ColumnDisplay::Normal);
+        self.columns[col_idx].tab_locked = false;
+        self.data[col_idx].update(&self.columns[col_idx]);
+        self.columns[col_idx].update_tile_sizes(true);
+
+        let mut insert_at = col_idx + 1;
+        for tile in expelled {
+            self.add_tile(Some(insert_at), tile, false, width, is_full_width, None);
+            insert_at += 1;
+        }
+        self.activate_window(&active_id);
+    }
+
+    pub fn consume_all_into_tabs(&mut self) {
+        if self.columns.len() <= 1 {
+            if let Some(col) = self.columns.first_mut() {
+                col.set_column_display(ColumnDisplay::Tabbed);
+                self.data[0].update(col);
+                col.update_tile_sizes(true);
+            }
+            return;
+        }
+        let active_id = self.columns[self.active_column_idx].tiles
+            [self.columns[self.active_column_idx].active_tile_idx]
+            .window()
+            .id()
+            .clone();
+
+        let mut gathered = Vec::new();
+        while self.columns.len() > 1 {
+            let take_col = if self.active_column_idx == 0 { 1 } else { 0 };
+            while !self.columns[take_col].tiles.is_empty() {
+                let is_last = self.columns[take_col].tiles.len() == 1;
+                let removed = self.remove_tile_by_idx(take_col, 0, Transaction::new(), None);
+                gathered.push(removed.tile);
+                if is_last {
+                    break;
+                }
+            }
+        }
+
+        self.columns[0].set_column_display(ColumnDisplay::Tabbed);
+        self.data[0].update(&self.columns[0]);
+        self.columns[0].update_tile_sizes(true);
+        for tile in gathered {
+            self.add_tile_as_tab(0, None, tile, false);
+        }
+        self.activate_window(&active_id);
+    }
+
     pub fn toggle_column_tabbed_display(&mut self) {
         if self.columns.is_empty() {
             return;
@@ -2506,10 +3040,21 @@ impl<W: LayoutElement> ScrollingSpace<W> {
                         // Round to physical pixels.
                         let pos = pos.to_physical_precise_round(scale).to_logical(scale);
 
+                        let is_tabbed = col.display_mode == ColumnDisplay::Tabbed;
+                        let tab_count = col.tiles.len();
+                        let is_tab_pinned = col.data.get(tile_idx).is_some_and(|d| d.pinned);
+                        let is_column_tab_locked = col.tab_locked;
+                        let tab_group = col.tab_group.clone();
                         let mut layout = WindowLayout {
                             // Our indices are 1-based, consistent with the actions.
                             pos_in_scrolling_layout: Some((col_idx + 1, tile_idx + 1)),
                             tile_pos_in_workspace_view: Some(pos.into()),
+                            column_id: Some(col.id.get()),
+                            is_tabbed,
+                            tab_count,
+                            is_tab_pinned,
+                            is_column_tab_locked,
+                            tab_group,
                             ..tile.ipc_layout_template()
                         };
 
@@ -2597,16 +3142,36 @@ impl<W: LayoutElement> ScrollingSpace<W> {
                     }
                 };
 
-                // Adjust for place-within-column tab indicator.
+                // Adjust for place-within-column tab indicator or external column chrome.
                 let origin_x = col.tiles_origin().x;
-                let extra_w = if is_tabbed && col.sizing_mode().is_normal() {
-                    col.tab_indicator.extra_size(col.tiles.len(), col.scale).w
+                let extra_w = if col.sizing_mode().is_normal()
+                    && (is_tabbed || col.chrome_slot.is_some())
+                {
+                    col.extra_size().w
                 } else {
                     0.
                 };
 
                 let size = Size::from((self.data[column_index].width - extra_w, height));
                 let loc = Point::from((self.column_x(column_index) + origin_x, y));
+                Rectangle::new(loc, size)
+            }
+            InsertPosition::AsTab(column_index, _tile_index) => {
+                if column_index >= self.columns.len() {
+                    return None;
+                }
+                let col_x = self.column_x(column_index);
+                let col_w = self.data[column_index].width;
+                let inset = 8.0;
+                let size = Size::from((
+                    (col_w - inset * 2.).max(24.),
+                    (self.working_area.size.h - self.options.layout.gaps * 2. - inset * 2.)
+                        .max(24.),
+                ));
+                let loc = Point::from((
+                    col_x + inset,
+                    self.working_area.loc.y + self.options.layout.gaps + inset,
+                ));
                 Rectangle::new(loc, size)
             }
             InsertPosition::Floating => return None,
@@ -3083,24 +3648,75 @@ impl<W: LayoutElement> ScrollingSpace<W> {
         }
     }
 
+    pub fn has_column(&self, col_id: u64) -> bool {
+        self.columns.iter().any(|col| col.id().get() == col_id)
+    }
+
+    pub fn set_column_chrome_slot(&mut self, col_id: u64, slot: Option<ColumnChromeSlot>) -> bool {
+        let Some(col_idx) = self.columns.iter().position(|col| col.id().get() == col_id) else {
+            return false;
+        };
+        let col = &mut self.columns[col_idx];
+        if col.chrome_slot != slot {
+            col.chrome_slot = slot;
+            col.update_tile_sizes(true);
+            self.data[col_idx].update(col);
+        }
+        true
+    }
+
+    pub fn column_chrome_target_size(&self, col_id: u64) -> Option<Size<i32, Logical>> {
+        self.columns
+            .iter()
+            .find(|col| col.id().get() == col_id)
+            .and_then(|col| col.chrome_target_size())
+    }
+
+    pub fn column_chrome_info(&self, col_id: u64) -> Option<ColumnChromeSpaceInfo> {
+        let scale = self.scale;
+        let active_idx = self.active_column_idx;
+        for (col_idx, (col, col_pos)) in self.columns_with_render_positions().enumerate() {
+            if col.id().get() != col_id {
+                continue;
+            }
+            let rect = col.chrome_rect()?;
+            let target_size = col.chrome_target_size()?;
+            let chrome_loc = (col_pos + rect.loc)
+                .to_physical_precise_round(scale)
+                .to_logical(scale);
+            return Some(ColumnChromeSpaceInfo {
+                workspace_rect: Rectangle::new(chrome_loc, rect.size),
+                target_size,
+                is_moving_between_workspaces: col.is_moving_between_workspaces(),
+                is_active_column: col_idx == active_idx,
+            });
+        }
+        None
+    }
+
     pub fn window_under(&self, pos: Point<f64, Logical>) -> Option<(&W, HitType)> {
         // This matches self.tiles_with_render_positions().
         let scale = self.scale;
         for (col, col_pos) in self.columns_with_render_positions() {
-            // Hit the tab indicator.
-            if col.display_mode == ColumnDisplay::Tabbed && col.sizing_mode().is_normal() {
+            // Hit the tab indicator (only when no external shell chrome owns the slot).
+            if col.chrome_slot.is_none()
+                && col.display_mode == ColumnDisplay::Tabbed
+                && col.sizing_mode().is_normal()
+            {
                 let col_pos = col_pos.to_physical_precise_round(scale).to_logical(scale);
 
-                if let Some(idx) = col.tab_indicator.hit(
+                if let Some(tab_idx) = col.tab_indicator.hit(
                     col.tab_indicator_area(),
                     col.tiles.len(),
                     scale,
                     pos - col_pos,
                 ) {
-                    let hit = HitType::Activate {
-                        is_tab_indicator: true,
-                    };
-                    return Some((col.tiles[idx].window(), hit));
+                    if let Some(tile) = col.tiles.get(tab_idx) {
+                        let hit = HitType::Activate {
+                            is_tab_indicator: true,
+                        };
+                        return Some((tile.window(), hit));
+                    }
                 }
             }
 
@@ -3169,6 +3785,84 @@ impl<W: LayoutElement> ScrollingSpace<W> {
         self.interactive_resize = None;
     }
 
+    fn view_pos_bounds(&self) -> (f64, f64) {
+        if self.columns.is_empty() {
+            return (0., 0.);
+        }
+        let gaps = self.options.layout.gaps;
+        let first = &self.columns[0];
+        let first_mode = first.sizing_mode();
+        let first_w = first.width();
+        let first_area = if first_mode.is_maximized() {
+            self.parent_area
+        } else {
+            self.working_area
+        };
+        let min_vp = if self.is_centering_focused_column() {
+            if first_mode.is_fullscreen() {
+                0.
+            } else if first_area.size.w <= first_w {
+                -first_area.loc.x
+            } else {
+                -(first_area.size.w - first_w) / 2. - first_area.loc.x
+            }
+        } else if first_mode.is_fullscreen() {
+            0.
+        } else {
+            let padding = if first_mode.is_maximized() {
+                0.
+            } else {
+                ((first_area.size.w - first_w) / 2.).clamp(0., gaps)
+            };
+            -padding - first_area.loc.x
+        };
+
+        let last_idx = self.columns.len() - 1;
+        let last = &self.columns[last_idx];
+        let last_x = self.column_x(last_idx);
+        let last_w = last.width();
+        let last_mode = last.sizing_mode();
+        let last_area = if last_mode.is_maximized() {
+            self.parent_area
+        } else {
+            self.working_area
+        };
+        let right_strut = self.view_size.w - last_area.size.w - last_area.loc.x;
+        let max_vp = if self.is_centering_focused_column() {
+            if last_mode.is_fullscreen() {
+                last_x
+            } else if last_area.size.w <= last_w {
+                last_x - last_area.loc.x
+            } else {
+                last_x - (last_area.size.w - last_w) / 2. - last_area.loc.x
+            }
+        } else if last_mode.is_fullscreen() {
+            last_x
+        } else {
+            let padding = if last_mode.is_maximized() {
+                0.
+            } else {
+                ((last_area.size.w - last_w) / 2.).clamp(0., gaps)
+            };
+            (last_x + last_w + padding + right_strut - self.view_size.w).max(min_vp)
+        };
+
+        (min_vp.min(max_vp), min_vp.max(max_vp))
+    }
+
+    fn view_offset_rubber_band(&self) -> (RubberBand, f64, f64) {
+        let band = RubberBand {
+            stiffness: 0.55,
+            limit: (self.working_area.size.w * 0.22).max(120.0),
+        };
+        if self.columns.is_empty() {
+            return (band, 0., 0.);
+        }
+        let active_col_x = self.column_x(self.active_column_idx);
+        let (min_vp, max_vp) = self.view_pos_bounds();
+        (band, min_vp - active_col_x, max_vp - active_col_x)
+    }
+
     pub fn view_offset_gesture_update(
         &mut self,
         delta_x: f64,
@@ -3191,8 +3885,19 @@ impl<W: LayoutElement> ScrollingSpace<W> {
             1.
         };
         let pos = gesture.tracker.pos() * norm_factor;
-        let view_offset = pos + gesture.delta_from_tracker;
-        gesture.current_view_offset = view_offset;
+        let raw_view_offset = pos + gesture.delta_from_tracker;
+        let _ = gesture;
+
+        let (band, min_off, max_off) = self.view_offset_rubber_band();
+        let clamped_offset = if self.columns.is_empty() {
+            raw_view_offset
+        } else {
+            band.clamp(min_off, max_off, raw_view_offset)
+        };
+
+        if let ViewOffset::Gesture(gesture) = &mut self.view_offset {
+            gesture.current_view_offset = clamped_offset;
+        }
 
         Some(true)
     }
@@ -3294,9 +3999,10 @@ impl<W: LayoutElement> ScrollingSpace<W> {
         } else {
             1.
         };
-        let velocity = gesture.tracker.velocity() * norm_factor;
+        let raw_velocity = gesture.tracker.velocity() * norm_factor;
         let pos = gesture.tracker.pos() * norm_factor;
-        let current_view_offset = pos + gesture.delta_from_tracker;
+        let raw_current_view_offset = pos + gesture.delta_from_tracker;
+        let current_view_offset = gesture.current_view_offset;
 
         if self.columns.is_empty() {
             self.view_offset = ViewOffset::Static(current_view_offset);
@@ -3306,6 +4012,12 @@ impl<W: LayoutElement> ScrollingSpace<W> {
         // Figure out where the gesture would stop after deceleration.
         let end_pos = gesture.tracker.projected_end_pos() * norm_factor;
         let target_view_offset = end_pos + gesture.delta_from_tracker;
+        let _ = gesture;
+
+        let (band, min_off, max_off) = self.view_offset_rubber_band();
+        let velocity =
+            raw_velocity * band.clamp_derivative(min_off, max_off, raw_current_view_offset);
+        let target_view_offset = band.clamp(min_off, max_off, target_view_offset);
 
         // Compute the snapping points. These are where the view aligns with column boundaries on
         // either side.
@@ -3940,6 +4652,7 @@ impl TileData {
             height,
             size: Size::default(),
             interactively_resizing_by_left_edge: false,
+            pinned: false,
         };
         rv.update(tile);
         rv
@@ -4004,6 +4717,7 @@ impl<W: LayoutElement> Column<W> {
             .iter()
             .position(|preset| width == ColumnWidth::from(*preset));
 
+        let tab_group = tile.window().rules().tab_group.clone();
         let mut rv = Self {
             tiles: vec![],
             data: vec![],
@@ -4014,7 +4728,11 @@ impl<W: LayoutElement> Column<W> {
             is_pending_maximized: false,
             is_pending_fullscreen: false,
             display_mode,
-            tab_indicator: TabIndicator::new(options.layout.tab_indicator),
+            tab_indicator: TabIndicator::new(options.layout.tab_indicator.clone()),
+            chrome_slot: None,
+            tab_locked: false,
+            tab_group,
+            last_active_tile_id: None,
             move_x_animation: None,
             move_y_animation: None,
             view_size,
@@ -4052,6 +4770,71 @@ impl<W: LayoutElement> Column<W> {
 
     pub fn id(&self) -> ColumnId {
         self.id
+    }
+
+    pub fn chrome_rect(&self) -> Option<Rectangle<f64, Logical>> {
+        let slot = self.chrome_slot?;
+        if self.tiles.is_empty() || !self.sizing_mode().is_normal() || slot.thickness <= 0. {
+            return None;
+        }
+
+        let area = self.tab_indicator_area();
+        let round = |logical: f64| crate::utils::round_logical_in_physical(self.scale, logical);
+        let thickness = round(slot.thickness);
+        let gap = round(slot.gap);
+
+        let rect = match slot.edge {
+            TabIndicatorPosition::Top => Rectangle::new(
+                Point::from((area.loc.x, area.loc.y - gap - thickness)),
+                Size::from((area.size.w, thickness)),
+            ),
+            TabIndicatorPosition::Bottom => Rectangle::new(
+                Point::from((area.loc.x, area.loc.y + area.size.h + gap)),
+                Size::from((area.size.w, thickness)),
+            ),
+            TabIndicatorPosition::Left => Rectangle::new(
+                Point::from((area.loc.x - gap - thickness, area.loc.y)),
+                Size::from((thickness, area.size.h)),
+            ),
+            TabIndicatorPosition::Right => Rectangle::new(
+                Point::from((area.loc.x + area.size.w + gap, area.loc.y)),
+                Size::from((thickness, area.size.h)),
+            ),
+        };
+        Some(rect)
+    }
+
+    pub fn chrome_target_size(&self) -> Option<Size<i32, Logical>> {
+        let slot = self.chrome_slot?;
+        if self.tiles.is_empty() || slot.thickness <= 0. {
+            return None;
+        }
+
+        let thickness = slot.thickness.round().max(1.) as i32;
+        let max_tile_h = self
+            .data
+            .iter()
+            .map(|d| d.size.h)
+            .fold(0.0_f64, f64::max)
+            .round()
+            .max(1.) as i32;
+        let target_w = self
+            .data
+            .iter()
+            .map(|d| d.size.w)
+            .fold(0.0_f64, f64::max)
+            .round()
+            .max(1.) as i32;
+
+        let size = match slot.edge {
+            TabIndicatorPosition::Top | TabIndicatorPosition::Bottom => {
+                Size::from((target_w, thickness))
+            }
+            TabIndicatorPosition::Left | TabIndicatorPosition::Right => {
+                Size::from((thickness, max_tile_h))
+            }
+        };
+        Some(size)
     }
 
     fn update_config(
@@ -4102,7 +4885,7 @@ impl<W: LayoutElement> Column<W> {
         }
 
         self.tab_indicator
-            .update_config(options.layout.tab_indicator);
+            .update_config(options.layout.tab_indicator.clone());
         self.view_size = view_size;
         self.working_area = working_area;
         self.parent_area = parent_area;
@@ -4185,11 +4968,35 @@ impl<W: LayoutElement> Column<W> {
 
     pub fn update_render_elements(&mut self, is_active: bool, view_rect: Rectangle<f64, Logical>) {
         let active_idx = self.active_tile_idx;
+        let merge_slot = self
+            .chrome_slot
+            .filter(|s| s.gap <= 0. && self.sizing_mode().is_normal());
+        let tile_count = self.tiles.len();
+        let is_tabbed = self.display_mode == ColumnDisplay::Tabbed;
         for (tile_idx, (tile, tile_off)) in self.tiles_mut().enumerate() {
             let is_active = is_active && tile_idx == active_idx;
 
             let mut tile_view_rect = view_rect;
             tile_view_rect.loc -= tile_off + tile.render_offset();
+            tile.shadow_elevation = if tile.interactive_move_offset != Point::default() {
+                1.75
+            } else if is_active {
+                1.0
+            } else {
+                0.75
+            };
+            let merge_edge = merge_slot.and_then(|s| match s.edge {
+                TabIndicatorPosition::Top if is_tabbed || tile_idx == 0 => {
+                    Some(TabIndicatorPosition::Top)
+                }
+                TabIndicatorPosition::Bottom if is_tabbed || tile_idx + 1 == tile_count => {
+                    Some(TabIndicatorPosition::Bottom)
+                }
+                TabIndicatorPosition::Left => Some(TabIndicatorPosition::Left),
+                TabIndicatorPosition::Right => Some(TabIndicatorPosition::Right),
+                _ => None,
+            });
+            tile.set_chrome_merge_edge(merge_edge);
             tile.update_render_elements(is_active, tile_view_rect);
         }
 
@@ -4204,11 +5011,10 @@ impl<W: LayoutElement> Column<W> {
                 TabInfo::from_tile(tile, tile_pos, is_active, is_urgent, &config)
             });
 
-        // Hide the tab indicator in fullscreen. If you have it configured to overlap the window,
-        // you don't want that to happen in fullscreen. Also, laying things out correctly when the
-        // tab indicator is within the column and the column goes fullscreen, would require too
-        // many changes to the code for too little benefit (it's mostly invisible anyway).
-        let enabled = self.display_mode == ColumnDisplay::Tabbed && self.sizing_mode().is_normal();
+        // Hide the tab indicator when an external shell chrome is attached or in fullscreen.
+        let enabled = self.chrome_slot.is_none()
+            && self.display_mode == ColumnDisplay::Tabbed
+            && self.sizing_mode().is_normal();
 
         self.tab_indicator.update_render_elements(
             enabled,
@@ -4416,6 +5222,11 @@ impl<W: LayoutElement> Column<W> {
             return false;
         }
 
+        let prev_idx = self.active_tile_idx;
+        if let Some(prev_tile) = self.tiles.get(prev_idx) {
+            self.last_active_tile_id = Some(prev_tile.window().id().clone());
+        }
+
         self.active_tile_idx = idx;
 
         self.tiles[idx].ensure_alpha_animates_to_1();
@@ -4513,8 +5324,17 @@ impl<W: LayoutElement> Column<W> {
         }
     }
 
-    /// Extra size taken up by elements in the column such as the tab indicator.
+    /// Extra size taken up by elements in the column such as external chrome or the tab indicator.
     fn extra_size(&self) -> Size<f64, Logical> {
+        if let Some(slot) = self.chrome_slot {
+            let round = |logical: f64| crate::utils::round_logical_in_physical(self.scale, logical);
+            let size = f64::max(0., round(slot.thickness) + round(slot.gap));
+            return match slot.edge {
+                TabIndicatorPosition::Left | TabIndicatorPosition::Right => Size::from((size, 0.)),
+                TabIndicatorPosition::Top | TabIndicatorPosition::Bottom => Size::from((0., size)),
+            };
+        }
+
         if self.display_mode == ColumnDisplay::Tabbed {
             self.tab_indicator.extra_size(self.tiles.len(), self.scale)
         } else {
@@ -4861,9 +5681,10 @@ impl<W: LayoutElement> Column<W> {
             .map(NotNan::into_inner)
             .unwrap();
 
-        if self.display_mode == ColumnDisplay::Tabbed && self.sizing_mode().is_normal() {
-            let extra_size = self.tab_indicator.extra_size(self.tiles.len(), self.scale);
-            tiles_width += extra_size.w;
+        if self.sizing_mode().is_normal()
+            && (self.display_mode == ColumnDisplay::Tabbed || self.chrome_slot.is_some())
+        {
+            tiles_width += self.extra_size().w;
         }
 
         tiles_width
@@ -5318,7 +6139,14 @@ impl<W: LayoutElement> Column<W> {
 
         origin.y += self.working_area.loc.y + self.options.layout.gaps;
 
-        if self.display_mode == ColumnDisplay::Tabbed {
+        if let Some(slot) = self.chrome_slot {
+            match slot.edge {
+                TabIndicatorPosition::Left | TabIndicatorPosition::Top => {
+                    origin += self.extra_size().to_point();
+                }
+                TabIndicatorPosition::Right | TabIndicatorPosition::Bottom => (),
+            }
+        } else if self.display_mode == ColumnDisplay::Tabbed {
             origin += self
                 .tab_indicator
                 .content_offset(self.tiles.len(), self.scale);
@@ -5356,6 +6184,7 @@ impl<W: LayoutElement> Column<W> {
             height: WindowHeight::auto_1(),
             size: Size::default(),
             interactively_resizing_by_left_edge: false,
+            pinned: false,
         };
         let data = data.chain(iter::once(dummy));
 

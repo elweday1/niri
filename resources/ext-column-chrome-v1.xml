@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="ext_column_chrome_v1">
+  <copyright>
+    Copyright (C) 2026 Niri Contributors
+    Permission is hereby granted, free of charge, to any person obtaining a
+    copy of this software and associated documentation files (the "Software"),
+    to deal in the Software without restriction, including without limitation
+    the rights to use, copy, modify, merge, publish, distribute, sublicense,
+    and/or sell copies of the Software, and to permit persons to whom the
+    Software is furnished to do so, subject to the following conditions:
+    The above copyright notice and this permission notice (including the next
+    paragraph) shall be included in all copies or substantial portions of the
+    Software.
+  </copyright>
+
+  <interface name="ext_column_chrome_manager_v1" version="1">
+    <description summary="attach external surfaces as scrolling column chrome">
+      Allows a privileged desktop shell to attach an xdg_toplevel surface as
+      column chrome along an edge of a compositor scrolling column. The
+      compositor configures the toplevel to match the column span, reserves
+      space in the column layout, renders the surface locked in-step with
+      column scroll and overview zoom, and routes pointer/touch/popup input
+      directly to it.
+    </description>
+
+    <request name="destroy" type="destructor"/>
+
+    <request name="attach_surface">
+      <description summary="attach a wl_surface as column chrome">
+        Promote an xdg_toplevel surface to column chrome for the column identified by
+        (column_id_hi, column_id_lo). Should be sent before the surface's first
+        buffer commit so the initial configure reflects the requested geometry.
+      </description>
+      <arg name="id" type="new_id" interface="ext_column_chrome_v1"/>
+      <arg name="surface" type="object" interface="wl_surface"/>
+      <arg name="column_id_hi" type="uint"/>
+      <arg name="column_id_lo" type="uint"/>
+      <arg name="edge" type="uint" summary="chrome edge: 0=top, 1=bottom, 2=left, 3=right"/>
+      <arg name="thickness" type="uint" summary="chrome thickness in logical pixels"/>
+      <arg name="gap" type="uint" summary="gap between chrome and column tiles in logical pixels"/>
+    </request>
+  </interface>
+
+  <interface name="ext_column_chrome_v1" version="1">
+    <description summary="column chrome handle for an attached xdg_toplevel">
+      Handle returned by ext_column_chrome_manager_v1.attach_toplevel.
+    </description>
+
+    <enum name="edge">
+      <entry name="top" value="0"/>
+      <entry name="bottom" value="1"/>
+      <entry name="left" value="2"/>
+      <entry name="right" value="3"/>
+    </enum>
+
+    <request name="destroy" type="destructor">
+      <description summary="detach and destroy column chrome"/>
+    </request>
+
+    <request name="set_geometry">
+      <description summary="update chrome edge, thickness, or gap"/>
+      <arg name="edge" type="uint" enum="edge"/>
+      <arg name="thickness" type="uint"/>
+      <arg name="gap" type="uint"/>
+    </request>
+
+    <event name="closed">
+      <description summary="target column no longer exists">
+        Sent when the attached column is removed or closed by the compositor.
+        The client should destroy this object and its toplevel.
+      </description>
+    </event>
+  </interface>
+</protocol>

@@ -49,6 +49,9 @@ pub struct ResolvedWindowRules {
     /// Default column display for this window.
     pub default_column_display: Option<ColumnDisplay>,
 
+    /// Optional named tab group for smart auto-tabbing.
+    pub tab_group: Option<String>,
+
     /// Default floating position for this window.
     pub default_floating_position: Option<FloatingPosition>,
 
@@ -253,6 +256,10 @@ impl ResolvedWindowRules {
 
                 if let Some(x) = rule.default_column_display {
                     resolved.default_column_display = Some(x);
+                }
+
+                if let Some(x) = &rule.tab_group {
+                    resolved.tab_group = Some(x.clone());
                 }
 
                 if let Some(x) = rule.default_floating_position {

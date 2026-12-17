@@ -1,3 +1,4 @@
+pub mod column_chrome;
 pub mod ext_workspace;
 pub mod foreign_toplevel;
 pub mod gamma_control;

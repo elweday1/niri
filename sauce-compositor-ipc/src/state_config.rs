@@ -549,6 +549,16 @@ pub struct StrutsConfig {
 }
 
 /// Scrollable-tiling layout configuration.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct AutoTabConfig {
+    pub same_app: bool,
+    pub same_category: bool,
+    pub on_viewport_full: bool,
+    pub with_parent: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LayoutConfig {
@@ -574,6 +584,7 @@ pub struct LayoutConfig {
     pub background_color: String,
     pub struts: StrutsConfig,
     pub tab_indicator_enabled: bool,
+    pub auto_tab: AutoTabConfig,
     pub magnetic_snap_px: f64,
 }
 
@@ -602,6 +613,7 @@ impl Default for LayoutConfig {
             background_color: String::from("#1a1b26"),
             struts: StrutsConfig::default(),
             tab_indicator_enabled: true,
+            auto_tab: AutoTabConfig::default(),
             magnetic_snap_px: 12.0,
         }
     }
@@ -676,6 +688,7 @@ pub struct LayoutPatch {
     pub background_color: Option<String>,
     pub struts: Option<StrutsConfig>,
     pub tab_indicator_enabled: Option<bool>,
+    pub auto_tab: Option<AutoTabConfig>,
     pub magnetic_snap_px: Option<f64>,
 }
 
@@ -741,6 +754,7 @@ impl LayoutPatch {
         if let Some(ref v) = self.background_color { target.background_color = v.clone(); }
         if let Some(v) = self.struts { target.struts = v; }
         if let Some(v) = self.tab_indicator_enabled { target.tab_indicator_enabled = v; }
+        if let Some(v) = self.auto_tab { target.auto_tab = v; }
         if let Some(v) = self.magnetic_snap_px { target.magnetic_snap_px = v; }
     }
 }
@@ -1019,6 +1033,7 @@ pub struct WindowRule {
     pub shadow_off: Option<bool>,
     pub border_off: Option<bool>,
     pub focus_ring_off: Option<bool>,
+    pub tab_group: Option<String>,
 }
 
 impl WindowRule {
@@ -1089,6 +1104,7 @@ pub struct LayerRule {
     pub shadow_off: Option<bool>,
     pub open_animation_off: Option<bool>,
     pub close_animation_off: Option<bool>,
+    pub animation_style: Option<String>,
 }
 
 impl LayerRule {
@@ -1116,6 +1132,13 @@ impl LayerRule {
         }
         if let Some(ref sh) = self.popup_backdrop_shader {
             sh.validate()?;
+        }
+        if let Some(ref style) = self.animation_style {
+            if !matches!(style.as_str(), "auto" | "scale" | "slide" | "fade") {
+                return Err(format!(
+                    "layer_rule.animation_style must be 'auto', 'scale', 'slide', or 'fade', got '{style}'"
+                ));
+            }
         }
         Ok(())
     }
@@ -1390,6 +1413,8 @@ pub struct ShaderConfig {
     pub window_resize: Option<String>,
     pub popup_open: Option<String>,
     pub popup_close: Option<String>,
+    pub layer_open: Option<String>,
+    pub layer_close: Option<String>,
     pub backdrop: Option<String>,
     pub surface: Option<String>,
     pub slots: BTreeMap<ShaderSlot, ShaderProgramSpec>,
@@ -1405,6 +1430,8 @@ pub struct ShaderPatch {
     pub window_resize: Option<Option<String>>,
     pub popup_open: Option<Option<String>>,
     pub popup_close: Option<Option<String>>,
+    pub layer_open: Option<Option<String>>,
+    pub layer_close: Option<Option<String>>,
     pub backdrop: Option<Option<String>>,
     pub surface: Option<Option<String>>,
     pub slots: Option<BTreeMap<ShaderSlot, Option<ShaderProgramSpec>>>,
@@ -1417,6 +1444,8 @@ impl ShaderPatch {
         if let Some(ref v) = self.window_resize { target.window_resize = v.clone(); }
         if let Some(ref v) = self.popup_open { target.popup_open = v.clone(); }
         if let Some(ref v) = self.popup_close { target.popup_close = v.clone(); }
+        if let Some(ref v) = self.layer_open { target.layer_open = v.clone(); }
+        if let Some(ref v) = self.layer_close { target.layer_close = v.clone(); }
         if let Some(ref v) = self.backdrop { target.backdrop = v.clone(); }
         if let Some(ref v) = self.surface { target.surface = v.clone(); }
         if let Some(ref slots) = self.slots {
@@ -1440,6 +1469,8 @@ impl ShaderPatch {
 pub struct AnimationConfig {
     pub off: bool,
     pub slowdown: f64,
+    pub layer_open_off: Option<bool>,
+    pub layer_close_off: Option<bool>,
 }
 
 impl Default for AnimationConfig {
@@ -1447,6 +1478,8 @@ impl Default for AnimationConfig {
         Self {
             off: false,
             slowdown: 1.0,
+            layer_open_off: None,
+            layer_close_off: None,
         }
     }
 }
@@ -1469,6 +1502,8 @@ impl AnimationConfig {
 pub struct AnimationPatch {
     pub off: Option<bool>,
     pub slowdown: Option<f64>,
+    pub layer_open_off: Option<Option<bool>>,
+    pub layer_close_off: Option<Option<bool>>,
 }
 
 impl AnimationPatch {
@@ -1484,6 +1519,8 @@ impl AnimationPatch {
     pub fn apply_to(&self, target: &mut AnimationConfig) {
         if let Some(v) = self.off { target.off = v; }
         if let Some(v) = self.slowdown { target.slowdown = v; }
+        if let Some(v) = self.layer_open_off { target.layer_open_off = v; }
+        if let Some(v) = self.layer_close_off { target.layer_close_off = v; }
     }
 }
 

@@ -10,6 +10,8 @@ pub struct Animations {
     pub window_close: WindowCloseAnim,
     pub popup_open: PopupOpenAnim,
     pub popup_close: PopupCloseAnim,
+    pub layer_open: LayerOpenAnim,
+    pub layer_close: LayerCloseAnim,
     pub horizontal_view_movement: HorizontalViewMovementAnim,
     pub window_movement: WindowMovementAnim,
     pub window_resize: WindowResizeAnim,
@@ -32,6 +34,8 @@ impl Default for Animations {
             window_close: Default::default(),
             popup_open: Default::default(),
             popup_close: Default::default(),
+            layer_open: Default::default(),
+            layer_close: Default::default(),
             window_resize: Default::default(),
             config_notification_open_close: Default::default(),
             exit_confirmation_open_close: Default::default(),
@@ -60,6 +64,10 @@ pub struct AnimationsPart {
     pub popup_open: Option<PopupOpenAnim>,
     
     pub popup_close: Option<PopupCloseAnim>,
+    
+    pub layer_open: Option<LayerOpenAnim>,
+    
+    pub layer_close: Option<LayerCloseAnim>,
     
     pub horizontal_view_movement: Option<HorizontalViewMovementAnim>,
     
@@ -96,6 +104,8 @@ impl MergeWith<AnimationsPart> for Animations {
             window_close,
             popup_open,
             popup_close,
+            layer_open,
+            layer_close,
             horizontal_view_movement,
             window_movement,
             window_resize,
@@ -238,6 +248,50 @@ impl Default for PopupCloseAnim {
                 kind: Kind::Spring(SpringParams {
                     damping_ratio: 1.0,
                     stiffness: 560,
+                    epsilon: 0.001,
+                }),
+            },
+            custom_shader: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct LayerOpenAnim {
+    pub anim: Animation,
+    pub custom_shader: Option<String>,
+}
+
+impl Default for LayerOpenAnim {
+    fn default() -> Self {
+        Self {
+            anim: Animation {
+                off: true,
+                kind: Kind::Spring(SpringParams {
+                    damping_ratio: 0.92,
+                    stiffness: 520,
+                    epsilon: 0.0005,
+                }),
+            },
+            custom_shader: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct LayerCloseAnim {
+    pub anim: Animation,
+    pub custom_shader: Option<String>,
+}
+
+impl Default for LayerCloseAnim {
+    fn default() -> Self {
+        Self {
+            anim: Animation {
+                off: true,
+                kind: Kind::Spring(SpringParams {
+                    damping_ratio: 1.0,
+                    stiffness: 680,
                     epsilon: 0.001,
                 }),
             },

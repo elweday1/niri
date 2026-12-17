@@ -20,7 +20,7 @@ use smithay::wayland::shm::{ShmHandler, ShmState};
 use super::xdg_shell::add_mapped_toplevel_pre_commit_hook;
 use crate::handlers::XDG_ACTIVATION_TOKEN_TIMEOUT;
 use crate::layout::{ActivateWindow, AddWindowTarget, LayoutElement as _};
-use crate::niri::{CastTarget, ClientState, LockState, State};
+use crate::niri::{CastTarget, ClientState, ColumnChrome, LockState, PendingColumnChrome, State};
 use crate::utils::transaction::Transaction;
 use crate::utils::{is_mapped, send_scale_transform, with_toplevel_role};
 use crate::window::{InitialConfigureState, Mapped, ResolvedWindowRules, Unmapped};
@@ -284,6 +284,98 @@ impl CompositorHandler for State {
                 return;
             }
 
+            if let Entry::Occupied(entry) = self.niri.pending_column_chromes.entry(surface.clone())
+            {
+                if is_mapped(surface) {
+                    let pending = entry.remove();
+                    if !self.niri.layout.has_column(pending.col_id) {
+                        if pending.resource.is_alive() {
+                            pending.resource.closed();
+                        }
+                        self.niri
+                            .release_column_chrome_slot_if_unused(pending.col_id);
+                        return;
+                    }
+
+                    pending.window.on_commit();
+
+                    let hook = add_pre_commit_hook::<State, _>(surface, |_, _, _| {});
+                    let mut mapped = {
+                        let config = self.niri.config.borrow();
+                        Mapped::new(
+                            pending.window,
+                            ResolvedWindowRules::default(),
+                            hook,
+                            self.niri.clock.clone(),
+                            &config,
+                        )
+                    };
+                    {
+                        let config = self.niri.config.borrow();
+                        mapped.recompute_window_rules(&config.window_rules, self.niri.is_at_startup);
+                    }
+                    let target_size = self.niri.layout.column_chrome_target_size(pending.col_id);
+                    let is_active = self.niri.column_chrome_is_active(pending.col_id);
+                    let col_id = pending.col_id;
+                    self.niri.column_chromes.push(ColumnChrome {
+                        col_id,
+                        slot: pending.slot,
+                        resource: pending.resource,
+                        mapped,
+                        last_configured_size: target_size,
+                        last_configured_active: Some(is_active),
+                    });
+                    if let Some(output) = self.niri.column_chrome_output(col_id).cloned() {
+                        self.niri.queue_redraw(&output);
+                    } else {
+                        self.niri.queue_redraw_all();
+                    }
+                    return;
+                }
+
+                let toplevel = entry.get().window.toplevel().expect("no X11 support").clone();
+                if !toplevel.is_initial_configure_sent() {
+                    self.queue_initial_configure(toplevel);
+                }
+                return;
+            }
+
+            if let Some(pos) = self
+                .niri
+                .column_chromes
+                .iter()
+                .position(|c| c.mapped.toplevel().wl_surface() == surface)
+            {
+                let is_mapped = is_mapped(surface);
+                if !is_mapped {
+                    let chrome = self.niri.column_chromes.remove(pos);
+                    chrome.mapped.window.on_commit();
+                    self.niri.pending_column_chromes.insert(
+                        surface.clone(),
+                        PendingColumnChrome {
+                            col_id: chrome.col_id,
+                            slot: chrome.slot,
+                            resource: chrome.resource.clone(),
+                            window: chrome.mapped.window.clone(),
+                        },
+                    );
+                    self.niri.queue_redraw_all();
+                    return;
+                }
+
+                let (col_id, window) = {
+                    let chrome = &mut self.niri.column_chromes[pos];
+                    chrome.mapped.window.on_commit();
+                    chrome.mapped.sync_toplevel_icon_if_dirty();
+                    (chrome.col_id, chrome.mapped.window.clone())
+                };
+                self.update_reactive_popups(&window);
+                if let Some(output) = self.niri.column_chrome_output(col_id).cloned() {
+                    self.niri.queue_redraw(&output);
+                }
+                return;
+            }
+
             // This is a commit of a previously-mapped root or a non-toplevel root.
             if let Some((mapped, output)) = self.niri.layout.find_window_and_output(surface) {
                 let window = mapped.window.clone();
@@ -377,6 +469,9 @@ impl CompositorHandler for State {
                 }
 
                 // The toplevel remains mapped.
+                if let Some((mapped, _)) = self.niri.layout.find_window_and_output_mut(surface) {
+                    mapped.sync_toplevel_icon_if_dirty();
+                }
                 self.niri.window_mru_ui.update_window(&self.niri.layout, id);
                 self.niri.layout.update_window(&window, serial);
 
@@ -422,6 +517,22 @@ impl CompositorHandler for State {
             if let Some(output) = output {
                 self.niri.queue_redraw(&output);
                 self.niri.queue_redraw_mru_output();
+            }
+            return;
+        }
+
+        // This might be a commit of a subsurface/popup belonging to an attached column chrome.
+        if let Some(chrome) = self
+            .niri
+            .column_chromes
+            .iter()
+            .find(|c| c.mapped.toplevel().wl_surface() == &root_surface)
+        {
+            let col_id = chrome.col_id;
+            let window = chrome.mapped.window.clone();
+            window.on_commit();
+            if let Some(output) = self.niri.column_chrome_output(col_id).cloned() {
+                self.niri.queue_redraw(&output);
             }
             return;
         }
@@ -546,6 +657,9 @@ impl CompositorHandler for State {
         // subsequent toplevel_destroyed() call.
         if let Some(hook) = self.niri.dmabuf_pre_commit_hook.remove(surface) {
             remove_pre_commit_hook(surface, &hook);
+        }
+        if let Some(meta) = self.niri.pending_column_chrome_meta.remove(surface) {
+            self.niri.release_column_chrome_slot_if_unused(meta.col_id);
         }
     }
 }

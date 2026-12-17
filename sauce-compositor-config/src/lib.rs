@@ -37,7 +37,7 @@ pub use crate::debug::Debug;
 pub use crate::error::ConfigError;
 pub use crate::gestures::Gestures;
 pub use crate::input::{Input, ModKey, ScrollMethod, TrackLayout, WarpMouseToFocusMode, Xkb};
-pub use crate::layer_rule::LayerRule;
+pub use crate::layer_rule::{LayerAnimationStyle, LayerRule, LayerRuleAnim};
 pub use crate::layout::*;
 pub use crate::misc::*;
 pub use crate::output::{Output, OutputName, Outputs, Position, Vrr};

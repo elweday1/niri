@@ -7,7 +7,7 @@ use std::os::fd::{AsFd, OwnedFd};
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use std::{io, mem};
 
 use anyhow::{anyhow, bail, ensure, Context};
@@ -389,6 +389,56 @@ struct Surface {
     /// Plot name for the presentation misprediction plot.
     presentation_misprediction_plot_name: tracy_client::PlotName,
     sequence_delta_plot_name: tracy_client::PlotName,
+    overlay_governor: OverlayPlaneGovernor,
+}
+
+/// Self-healing adaptive governor for hardware DRM overlay plane promotion.
+///
+/// Opportunistically probes overlay scanout to bypass GPU composition on eligible scenes, while
+/// tripping an exponential backoff cooldown if KMS `TEST_ONLY` probing causes frame budget spikes
+/// or repeatedly yields zero overlay promotions.
+#[derive(Debug, Default)]
+struct OverlayPlaneGovernor {
+    cooldown_frames: u32,
+    consecutive_misses: u32,
+    backoff_level: u32,
+}
+
+impl OverlayPlaneGovernor {
+    fn should_probe(&mut self, explicit_enable: bool) -> bool {
+        if explicit_enable {
+            return true;
+        }
+        if self.cooldown_frames > 0 {
+            self.cooldown_frames -= 1;
+            return false;
+        }
+        true
+    }
+
+    fn record_frame(
+        &mut self,
+        render_dur: Duration,
+        refresh_interval: Option<Duration>,
+        used_overlay: bool,
+    ) {
+        let refresh = refresh_interval.unwrap_or(Duration::from_millis(16));
+        let budget_limit = (refresh * 3) / 5;
+        if render_dur > budget_limit {
+            self.backoff_level = (self.backoff_level + 1).min(4);
+            self.cooldown_frames = 30 << self.backoff_level;
+            self.consecutive_misses = 0;
+        } else if used_overlay {
+            self.backoff_level = 0;
+            self.consecutive_misses = 0;
+        } else {
+            self.consecutive_misses = self.consecutive_misses.saturating_add(1);
+            if self.consecutive_misses >= 16 {
+                self.cooldown_frames = 60;
+                self.consecutive_misses = 0;
+            }
+        }
+    }
 }
 
 pub struct SurfaceDmabufFeedback {
@@ -878,6 +928,12 @@ impl Tty {
             }
             if let Some(src) = config.animations.popup_open.custom_shader.as_deref() {
                 shaders::set_custom_popup_open_program(gles_renderer, Some(src));
+            }
+            if let Some(src) = config.animations.layer_close.custom_shader.as_deref() {
+                shaders::set_custom_layer_close_program(gles_renderer, Some(src));
+            }
+            if let Some(src) = config.animations.layer_open.custom_shader.as_deref() {
+                shaders::set_custom_layer_open_program(gles_renderer, Some(src));
             }
             shaders::sync_custom_effect_programs(gles_renderer, &config);
             drop(config);
@@ -1584,6 +1640,7 @@ impl Tty {
             time_since_presentation_plot_name,
             presentation_misprediction_plot_name,
             sequence_delta_plot_name,
+            overlay_governor: OverlayPlaneGovernor::default(),
         };
 
         let res = device.surfaces.insert(crtc, surface);
@@ -1816,6 +1873,10 @@ impl Tty {
                 feedback.presented::<_, smithay::utils::Monotonic>(time, refresh, seq, flags);
 
                 if !presentation_time.is_zero() {
+                    output_state
+                        .frame_clock
+                        .record_presentation_result(presentation_time, target_presentation_time);
+
                     let misprediction_s =
                         presentation_time.as_secs_f64() - target_presentation_time.as_secs_f64();
                     tracy_client::Client::running().unwrap().plot(
@@ -1971,10 +2032,14 @@ impl Tty {
             draw_damage(&mut output_state.debug_damage_tracker, &mut elements);
         }
 
-        // Overlay planes are disabled by default as they cause weird performance issues on my
-        // system.
-        let flags = {
+        // Self-healing overlay plane probing: allow direct overlay scanout opportunistically,
+        // backing off automatically if KMS probing spikes render latency or finds no eligible plane.
+        let (flags, probe_overlay) = {
             let debug = &self.config.borrow().debug;
+            let probe_overlay = !debug.disable_direct_scanout
+                && surface
+                    .overlay_governor
+                    .should_probe(debug.enable_overlay_planes);
 
             let primary_scanout_flag = if debug.restrict_primary_scanout_to_matching_format {
                 FrameFlags::ALLOW_PRIMARY_PLANE_SCANOUT
@@ -1983,7 +2048,7 @@ impl Tty {
             };
             let mut flags = primary_scanout_flag | FrameFlags::ALLOW_CURSOR_PLANE_SCANOUT;
 
-            if debug.enable_overlay_planes {
+            if probe_overlay {
                 flags.insert(FrameFlags::ALLOW_OVERLAY_PLANE_SCANOUT);
             }
             if debug.disable_direct_scanout {
@@ -2000,13 +2065,15 @@ impl Tty {
                 }
             }
 
-            flags
+            (flags, probe_overlay)
         };
 
         // Hand them over to the DRM.
+        let render_start = Instant::now();
         let drm_compositor = &mut surface.compositor;
         match drm_compositor.render_frame::<_, _>(&mut renderer, &elements, [0.; 4], flags) {
             Ok(res) => {
+                let used_overlay = !res.overlay_elements.is_empty();
                 let needs_sync = res.needs_sync()
                     || self
                         .config
@@ -2022,9 +2089,22 @@ impl Tty {
                     }
                 }
 
+                let render_dur = render_start.elapsed();
                 niri.update_primary_scanout_output(output, &res.states);
                 if let Some(dmabuf_feedback) = surface.dmabuf_feedback.as_ref() {
                     niri.send_dmabuf_feedbacks(output, dmabuf_feedback, &res.states);
+                }
+
+                let refresh = if let Some(output_state) = niri.output_state.get_mut(output) {
+                    output_state.frame_clock.record_render_duration(render_dur);
+                    output_state.frame_clock.refresh_interval()
+                } else {
+                    None
+                };
+                if probe_overlay {
+                    surface
+                        .overlay_governor
+                        .record_frame(render_dur, refresh, used_overlay);
                 }
 
                 if !res.is_empty {

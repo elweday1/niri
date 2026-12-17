@@ -22,7 +22,7 @@ use sauce_compositor_config::{
     WorkspaceReference, Xkb,
 };
 use smithay::backend::allocator::Fourcc;
-use smithay::backend::input::{InputTime, Keycode};
+use smithay::backend::input::{InputTime, Keycode, TouchSlot};
 use smithay::backend::renderer::damage::OutputDamageTracker;
 use smithay::backend::renderer::element::memory::MemoryRenderBufferRenderElement;
 use smithay::backend::renderer::element::surface::WaylandSurfaceRenderElement;
@@ -61,7 +61,9 @@ use smithay::reexports::calloop::{
     Interest, LoopHandle, LoopSignal, Mode, PostAction, RegistrationToken,
 };
 use smithay::reexports::wayland_protocols::ext::session_lock::v1::server::ext_session_lock_v1::ExtSessionLockV1;
-use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::WmCapabilities;
+use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::{
+    self, WmCapabilities,
+};
 use smithay::reexports::wayland_protocols_misc::server_decoration as _server_decoration;
 use smithay::reexports::wayland_protocols_wlr::screencopy::v1::server::zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1;
 use smithay::reexports::wayland_server::backend::{
@@ -107,7 +109,7 @@ use smithay::wayland::session_lock::{LockSurface, SessionLockManagerState, Sessi
 use smithay::wayland::shell::kde::decoration::KdeDecorationState;
 use smithay::wayland::shell::wlr_layer::{self, Layer, WlrLayerShellState};
 use smithay::wayland::shell::xdg::decoration::XdgDecorationState;
-use smithay::wayland::shell::xdg::XdgShellState;
+use smithay::wayland::shell::xdg::{ToplevelSurface, XdgShellState};
 use smithay::wayland::shm::ShmState;
 #[cfg(test)]
 use smithay::wayland::single_pixel_buffer::SinglePixelBufferState;
@@ -118,6 +120,7 @@ use smithay::wayland::viewporter::ViewporterState;
 use smithay::wayland::virtual_keyboard::VirtualKeyboardManagerState;
 use smithay::wayland::virtual_pointer::VirtualPointerManagerState;
 use smithay::wayland::xdg_activation::XdgActivationState;
+use smithay::wayland::xdg_toplevel_icon::XdgToplevelIconManager;
 use smithay::wayland::xdg_foreign::XdgForeignState;
 use wayland_server::protocol::wl_output::WlOutput;
 
@@ -154,19 +157,22 @@ use crate::input::{
 };
 use crate::ipc::server::IpcServer;
 use crate::layer::mapped::LayerSurfaceRenderElement;
-use crate::layer::MappedLayer;
+use crate::layer::{ClosingLayer, MappedLayer};
 use crate::layout::tile::TileRenderElement;
 use crate::layout::workspace::{Workspace, WorkspaceId};
 use crate::layout::{
-    HitType, Layout, LayoutElement as _, LayoutElementRenderElement, MonitorRenderElement,
+    ColumnChromeRenderInfo, ColumnChromeSlot, HitType, Layout, LayoutElement as _,
+    LayoutElementRenderElement, MonitorRenderElement,
 };
 use crate::niri_render_elements;
+use crate::protocols::column_chrome::{ColumnChromeManagerState, ExtColumnChromeV1};
 use crate::protocols::ext_workspace::{self, ExtWorkspaceManagerState};
 use crate::protocols::foreign_toplevel::{self, ForeignToplevelManagerState};
 use crate::protocols::gamma_control::GammaControlManagerState;
 use crate::protocols::mutter_x11_interop::MutterX11InteropManagerState;
 use crate::protocols::output_management::OutputManagementManagerState;
 use crate::protocols::screencopy::{Screencopy, ScreencopyManagerState};
+use crate::render_helpers::background_effect::BackgroundEffectElement;
 use crate::render_helpers::blur::BlurOptions;
 use crate::render_helpers::debug::push_opaque_regions;
 use crate::render_helpers::primary_gpu_texture::PrimaryGpuTextureRenderElement;
@@ -190,12 +196,12 @@ use crate::utils::xwayland::satellite::Satellite;
 use crate::utils::{
     center, center_f64, get_monotonic_time, ipc_transform_to_smithay, is_mapped, logical_output,
     make_screenshot_path, output_matches_name, output_size, panel_orientation,
-    send_scale_transform, winit_scale, write_png_rgba8, xwayland,
+    send_scale_transform, update_tiled_state, winit_scale, write_png_rgba8, xwayland,
 };
 use crate::window::mapped::{MappedId, WindowCastRenderElements};
 use crate::window::{InitialConfigureState, Mapped, ResolvedWindowRules, Unmapped, WindowRef};
 
-const CLEAR_COLOR_LOCKED: [f32; 4] = [0.3, 0.1, 0.1, 1.];
+const CLEAR_COLOR_LOCKED: [f32; 4] = [0.0, 0.0, 0.0, 1.];
 
 // We'll try to send frame callbacks at least once a second. We'll make a timer that fires once a
 // second, so with the worst timing the maximum interval between two frame callbacks for a surface
@@ -217,6 +223,31 @@ pub struct PendingLaunchOrigin {
     pub output: Option<String>,
     pub rect: Rectangle<f64, Logical>,
     pub expires_at: Instant,
+}
+
+#[derive(Debug)]
+pub struct PendingColumnChromeMeta {
+    pub col_id: u64,
+    pub slot: ColumnChromeSlot,
+    pub resource: ExtColumnChromeV1,
+}
+
+#[derive(Debug)]
+pub struct PendingColumnChrome {
+    pub col_id: u64,
+    pub slot: ColumnChromeSlot,
+    pub resource: ExtColumnChromeV1,
+    pub window: Window,
+}
+
+#[derive(Debug)]
+pub struct ColumnChrome {
+    pub col_id: u64,
+    pub slot: ColumnChromeSlot,
+    pub resource: ExtColumnChromeV1,
+    pub mapped: Mapped,
+    pub last_configured_size: Option<Size<i32, Logical>>,
+    pub last_configured_active: Option<bool>,
 }
 
 pub struct Niri {
@@ -263,6 +294,15 @@ pub struct Niri {
 
     // Windows which don't have a buffer attached yet.
     pub unmapped_windows: HashMap<WlSurface, Unmapped>,
+
+    /// Column chrome attachments created before `xdg_toplevel` was constructed.
+    pub pending_column_chrome_meta: HashMap<WlSurface, PendingColumnChromeMeta>,
+
+    /// Column chrome toplevels waiting for their first buffer commit.
+    pub pending_column_chromes: HashMap<WlSurface, PendingColumnChrome>,
+
+    /// Mapped external shell surfaces attached to scrolling columns (`ext_column_chrome_v1`).
+    pub column_chromes: Vec<ColumnChrome>,
 
     /// Layer surfaces which don't have a buffer attached yet.
     pub unmapped_layer_surfaces: HashSet<WlSurface>,
@@ -350,9 +390,11 @@ pub struct Niri {
     pub security_context_state: SecurityContextState,
     pub gamma_control_manager_state: GammaControlManagerState,
     pub activation_state: XdgActivationState,
+    pub toplevel_icon_manager: XdgToplevelIconManager,
     pub pending_launch_origins: Vec<PendingLaunchOrigin>,
     pub app_origins: HashMap<(String, Option<String>), Rectangle<f64, Logical>>,
     pub mutter_x11_interop_state: MutterX11InteropManagerState,
+    pub column_chrome_state: ColumnChromeManagerState,
 
     // This will not work as is outside of tests, so it is gated with #[cfg(test)] for now. In
     // particular, shaders will need to learn about the single pixel buffer. Also, it must be
@@ -436,6 +478,7 @@ pub struct Niri {
     pub pointer_constraint_position_hint: Option<Point<f64, Logical>>,
     pub tablet_cursor_location: Option<Point<f64, Logical>>,
     pub gesture_swipe_3f_cumulative: Option<(f64, f64)>,
+    pub touch_gesture: TouchGestureState,
     pub overview_scroll_swipe_gesture: ScrollSwipeGesture,
     pub vertical_wheel_tracker: ScrollTracker,
     pub horizontal_wheel_tracker: ScrollTracker,
@@ -522,6 +565,50 @@ impl PointerVisibility {
     }
 }
 
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+pub enum TouchGestureMode {
+    #[default]
+    None,
+    /// 1 finger on empty desktop/gaps, waiting for 16px threshold to scroll columns/workspaces.
+    OneFingerScrollPending(f64, f64),
+    /// 1 finger on bottom edge, waiting for upward swipe to open overview.
+    EdgeOverviewPending(f64, f64),
+    /// 3 fingers down, waiting for threshold to pick view scroll vs workspace switch.
+    ThreeFingerPending(f64, f64),
+    /// 1-finger empty-space or 3-finger horizontal view scroll / vertical workspace switch active.
+    ScrollActive,
+    /// 4-finger or bottom-edge overview gesture active.
+    OverviewActive,
+    /// Gesture ended while fingers remain down; suppress client touch until all lift.
+    Draining,
+}
+
+#[derive(Debug, Default)]
+pub struct TouchGestureState {
+    pub slots: HashMap<TouchSlot, Point<f64, Logical>>,
+    pub mode: TouchGestureMode,
+    pub last_centroid: Option<Point<f64, Logical>>,
+    pub pending_timestamp: Option<Duration>,
+    pub start_timestamp: Option<Duration>,
+    pub overview_moved: bool,
+    pub stylus_in_proximity: bool,
+    pub output: Option<Output>,
+}
+
+impl TouchGestureState {
+    pub fn centroid(&self) -> Option<Point<f64, Logical>> {
+        let count = self.slots.len();
+        if count == 0 {
+            return None;
+        }
+        let (sum_x, sum_y) = self
+            .slots
+            .values()
+            .fold((0., 0.), |(ax, ay), p| (ax + p.x, ay + p.y));
+        Some(Point::from((sum_x / count as f64, sum_y / count as f64)))
+    }
+}
+
 #[derive(Debug)]
 pub struct DndIcon {
     pub surface: WlSurface,
@@ -566,6 +653,8 @@ pub struct OutputState {
     pub lock_surface: Option<LockSurface>,
     pub lock_color_buffer: SolidColorBuffer,
     screen_transition: Option<ScreenTransition>,
+    /// Active snapshot-based closing layer-shell surface animations for this output.
+    pub closing_layers: Vec<ClosingLayer>,
     /// Damage tracker used for the debug damage visualization.
     pub debug_damage_tracker: OutputDamageTracker,
 }
@@ -888,6 +977,7 @@ impl State {
 
         // Needs to be called after updating the keyboard focus.
         self.niri.refresh_layout();
+        self.niri.refresh_column_chromes();
 
         self.niri.cursor_manager.check_cursor_image_surface_alive();
         self.niri.refresh_pointer_outputs();
@@ -1323,6 +1413,59 @@ impl State {
                 self.niri.popup_grab = None;
             }
         }
+    }
+
+    pub fn dismiss_popup_grab_for_surface(
+        &mut self,
+        surface: Option<&WlSurface>,
+        serial: smithay::utils::Serial,
+        time: InputTime,
+    ) {
+        let Some(grab) = self.niri.popup_grab.as_mut() else {
+            return;
+        };
+
+        if grab.grab.has_ended() {
+            self.niri.popup_grab = None;
+            return;
+        }
+
+        let same_client = surface.is_some_and(|s| {
+            grab.grab
+                .current_grab()
+                .is_some_and(|current| current.id().same_client_as(&s.id()))
+        });
+        if same_client {
+            return;
+        }
+
+        trace!(
+            "touch/tablet press outside popup grab client (surface {:?}), ungrabbing",
+            surface
+        );
+
+        let grab = self.niri.popup_grab.take().unwrap();
+        let mut popup_grab = grab.grab;
+        let grab_serial = popup_grab.serial();
+        let prev_serial = popup_grab.previous_serial();
+
+        popup_grab.ungrab(PopupUngrabStrategy::All);
+
+        if grab.has_keyboard_grab {
+            let keyboard = self.niri.seat.get_keyboard().unwrap();
+            if keyboard.has_grab(grab_serial)
+                || prev_serial.is_some_and(|s| keyboard.has_grab(s))
+            {
+                keyboard.unset_grab(self);
+            }
+        }
+
+        let pointer = self.niri.seat.get_pointer().unwrap();
+        if pointer.has_grab(grab_serial) || prev_serial.is_some_and(|s| pointer.has_grab(s)) {
+            pointer.unset_grab(self, serial, time);
+        }
+
+        self.niri.queue_redraw_all();
     }
 
     pub fn update_keyboard_focus(&mut self) {
@@ -2355,6 +2498,26 @@ impl State {
             shaders_changed = true;
         }
 
+        if config.animations.layer_close.custom_shader
+            != old_config.animations.layer_close.custom_shader
+        {
+            let src = config.animations.layer_close.custom_shader.as_deref();
+            self.backend.with_primary_renderer(|renderer| {
+                shaders::set_custom_layer_close_program(renderer, src);
+            });
+            shaders_changed = true;
+        }
+
+        if config.animations.layer_open.custom_shader
+            != old_config.animations.layer_open.custom_shader
+        {
+            let src = config.animations.layer_open.custom_shader.as_deref();
+            self.backend.with_primary_renderer(|renderer| {
+                shaders::set_custom_layer_open_program(renderer, src);
+            });
+            shaders_changed = true;
+        }
+
         if config.cursor.hide_after_inactive_ms != old_config.cursor.hide_after_inactive_ms {
             cursor_inactivity_timeout_changed = true;
         }
@@ -3134,6 +3297,8 @@ impl Niri {
                 is_tty && !client.get_data::<ClientState>().unwrap().restricted
             });
         let activation_state = XdgActivationState::new::<State>(&display_handle);
+        let mut toplevel_icon_manager = XdgToplevelIconManager::new::<State>(&display_handle);
+        toplevel_icon_manager.replace_icon_sizes([16, 24, 32, 48]);
         event_loop
             .insert_source(
                 Timer::from_duration(XDG_ACTIVATION_TOKEN_TIMEOUT),
@@ -3148,6 +3313,8 @@ impl Niri {
 
         let mutter_x11_interop_state =
             MutterX11InteropManagerState::new::<State, _>(&display_handle, move |_| true);
+        let column_chrome_state =
+            ColumnChromeManagerState::new::<State, _>(&display_handle, client_is_unrestricted);
 
         #[cfg(test)]
         let single_pixel_buffer_state = SinglePixelBufferState::new::<State>(&display_handle);
@@ -3281,6 +3448,9 @@ impl Niri {
             sorted_outputs: Vec::default(),
             output_state: HashMap::new(),
             unmapped_windows: HashMap::new(),
+            pending_column_chrome_meta: HashMap::new(),
+            pending_column_chromes: HashMap::new(),
+            column_chromes: Vec::new(),
             unmapped_layer_surfaces: HashSet::new(),
             mapped_layer_surfaces: HashMap::new(),
             root_surface: HashMap::new(),
@@ -3347,9 +3517,11 @@ impl Niri {
             security_context_state,
             gamma_control_manager_state,
             activation_state,
+            toplevel_icon_manager,
             pending_launch_origins: Vec::new(),
             app_origins: HashMap::new(),
             mutter_x11_interop_state,
+            column_chrome_state,
             #[cfg(test)]
             single_pixel_buffer_state,
 
@@ -3376,6 +3548,7 @@ impl Niri {
             pointer_constraint_position_hint: None,
             tablet_cursor_location: None,
             gesture_swipe_3f_cumulative: None,
+            touch_gesture: TouchGestureState::default(),
             overview_scroll_swipe_gesture: ScrollSwipeGesture::new(),
             vertical_wheel_tracker: ScrollTracker::new(120),
             horizontal_wheel_tracker: ScrollTracker::new(120),
@@ -3689,6 +3862,7 @@ impl Niri {
             lock_surface: None,
             lock_color_buffer: SolidColorBuffer::new(size, CLEAR_COLOR_LOCKED),
             screen_transition: None,
+            closing_layers: Vec::new(),
             debug_damage_tracker: OutputDamageTracker::from_output(&output),
         };
         let rv = self.output_state.insert(output.clone(), state);
@@ -4191,6 +4365,27 @@ impl Niri {
                 .map(mapped_hit_data)
         };
 
+        let column_chrome_under = |popup: bool| {
+            self.column_chromes.iter().rev().find_map(|chrome| {
+                let info = self.layout.column_chrome_render_info(output, chrome.col_id)?;
+                let surface_type = if popup {
+                    WindowSurfaceType::POPUP
+                } else {
+                    WindowSurfaceType::TOPLEVEL
+                } | WindowSurfaceType::SUBSURFACE;
+                chrome
+                    .mapped
+                    .window
+                    .surface_under(pos_within_output - info.output_rect.loc, surface_type)
+                    .map(|(surface, pos_within_win)| {
+                        (
+                            Some((surface, pos_within_win.to_f64() + info.output_rect.loc)),
+                            (None, None),
+                        )
+                    })
+            })
+        };
+
         let mon = self.layout.monitor_for_output(output).unwrap();
 
         let mut under =
@@ -4226,6 +4421,12 @@ impl Niri {
                 under = under
                     .or_else(|| layer_popup_under(Layer::Bottom))
                     .or_else(|| layer_popup_under(Layer::Background));
+            }
+
+            if !is_overview_open {
+                under = under
+                    .or_else(|| column_chrome_under(true))
+                    .or_else(|| column_chrome_under(false));
             }
 
             under = under.or_else(window_under);
@@ -4432,6 +4633,19 @@ impl Niri {
         let layout_output = win_out.map(|(_, output)| output);
         if let Some(output) = layout_output {
             return output;
+        }
+
+        // Check attached column chromes.
+        if let Some(col_id) = self
+            .column_chromes
+            .iter()
+            .find(|c| c.mapped.toplevel().wl_surface() == root)
+            .map(|c| c.col_id)
+            .or_else(|| self.pending_column_chromes.get(root).map(|p| p.col_id))
+        {
+            if let Some(output) = self.column_chrome_output(col_id) {
+                return Some(output);
+            }
         }
 
         // Check layer-shell.
@@ -4897,6 +5111,282 @@ impl Niri {
         }
     }
 
+    pub fn configure_column_chrome_toplevel(
+        toplevel: &ToplevelSurface,
+        size: Option<Size<i32, Logical>>,
+        is_active: bool,
+    ) {
+        toplevel.with_pending_state(|state| {
+            state.bounds = None;
+            if let Some(size) = size {
+                state.size = Some(size);
+            }
+            if is_active {
+                state.states.set(xdg_toplevel::State::Activated);
+            } else {
+                state.states.unset(xdg_toplevel::State::Activated);
+            }
+            state.states.unset(xdg_toplevel::State::Fullscreen);
+            state.states.unset(xdg_toplevel::State::Maximized);
+        });
+        update_tiled_state(toplevel, true, Some(true));
+    }
+
+    pub fn column_chrome_output(&self, col_id: u64) -> Option<&Output> {
+        self.layout.outputs().find(|output| {
+            self.layout
+                .column_chrome_render_info(output, col_id)
+                .is_some()
+        })
+    }
+
+    pub fn column_chrome_is_active(&self, col_id: u64) -> bool {
+        self.layout.outputs().any(|output| {
+            self.layout
+                .column_chrome_render_info(output, col_id)
+                .is_some_and(|info| info.is_active)
+        })
+    }
+
+    pub fn release_column_chrome_slot_if_unused(&mut self, col_id: u64) {
+        let still_used = self
+            .pending_column_chrome_meta
+            .values()
+            .any(|m| m.col_id == col_id && m.resource.is_alive())
+            || self
+                .pending_column_chromes
+                .values()
+                .any(|p| p.col_id == col_id && p.resource.is_alive())
+            || self
+                .column_chromes
+                .iter()
+                .any(|c| c.col_id == col_id && c.resource.is_alive());
+        if !still_used {
+            self.layout.set_column_chrome_slot(col_id, None);
+        }
+    }
+
+    pub fn refresh_column_chromes(&mut self) {
+        if self.pending_column_chrome_meta.is_empty()
+            && self.pending_column_chromes.is_empty()
+            && self.column_chromes.is_empty()
+        {
+            return;
+        }
+
+        let mut removed_cols = Vec::new();
+        let mut active_slots = Vec::new();
+
+        self.pending_column_chrome_meta.retain(|surface, meta| {
+            let alive = surface.is_alive() && meta.resource.is_alive();
+            let has_col = self.layout.has_column(meta.col_id);
+            if alive && has_col {
+                active_slots.push((meta.col_id, meta.slot));
+                true
+            } else {
+                if !has_col && meta.resource.is_alive() {
+                    meta.resource.closed();
+                }
+                removed_cols.push(meta.col_id);
+                false
+            }
+        });
+
+        self.pending_column_chromes.retain(|surface, pending| {
+            let alive =
+                surface.is_alive() && pending.window.alive() && pending.resource.is_alive();
+            let has_col = self.layout.has_column(pending.col_id);
+            if alive && has_col {
+                active_slots.push((pending.col_id, pending.slot));
+                true
+            } else {
+                if !has_col && pending.resource.is_alive() {
+                    pending.resource.closed();
+                }
+                removed_cols.push(pending.col_id);
+                false
+            }
+        });
+
+        self.column_chromes.retain(|chrome| {
+            let alive = chrome.mapped.window.alive() && chrome.resource.is_alive();
+            let has_col = self.layout.has_column(chrome.col_id);
+            if alive && has_col {
+                active_slots.push((chrome.col_id, chrome.slot));
+                true
+            } else {
+                if !has_col && chrome.resource.is_alive() {
+                    chrome.resource.closed();
+                }
+                removed_cols.push(chrome.col_id);
+                false
+            }
+        });
+
+        for (col_id, slot) in active_slots {
+            self.layout.set_column_chrome_slot(col_id, Some(slot));
+        }
+        for col_id in removed_cols {
+            self.release_column_chrome_slot_if_unused(col_id);
+        }
+
+        let blur_config = self.config.borrow().blur;
+        let mut outputs_to_redraw = Vec::new();
+
+        let outputs: Vec<Output> = self.layout.outputs().cloned().collect();
+        for chrome in &mut self.column_chromes {
+            chrome.mapped.update_config(blur_config);
+            let target_size = self.layout.column_chrome_target_size(chrome.col_id);
+            let mut is_active = false;
+            let mut chrome_output = None;
+            for output in &outputs {
+                if let Some(info) = self.layout.column_chrome_render_info(output, chrome.col_id) {
+                    is_active = info.is_active;
+                    chrome_output = Some(output.clone());
+                    break;
+                }
+            }
+
+            if chrome.last_configured_size != target_size
+                || chrome.last_configured_active != Some(is_active)
+            {
+                chrome.last_configured_size = target_size;
+                chrome.last_configured_active = Some(is_active);
+                Self::configure_column_chrome_toplevel(
+                    chrome.mapped.toplevel(),
+                    target_size,
+                    is_active,
+                );
+                chrome.mapped.toplevel().send_configure();
+                if let Some(out) = chrome_output {
+                    outputs_to_redraw.push(out);
+                }
+            }
+        }
+
+        for out in outputs_to_redraw {
+            self.queue_redraw(&out);
+        }
+    }
+
+    fn render_column_chromes<R: NiriRenderer>(
+        &self,
+        mut ctx: RenderCtx<R>,
+        output: &Output,
+        output_scale: Scale<f64>,
+        push: &mut dyn FnMut(OutputRenderElements<R>),
+    ) {
+        let mut visible: Vec<(&ColumnChrome, ColumnChromeRenderInfo)> = Vec::new();
+        for chrome in self.column_chromes.iter().rev() {
+            if let Some(info) = self.layout.column_chrome_render_info(output, chrome.col_id) {
+                visible.push((chrome, info));
+            }
+        }
+        if visible.is_empty() {
+            return;
+        }
+
+        // Render column chrome popups on top of all chrome surfaces and windows.
+        for (chrome, info) in &visible {
+            let alpha = chrome.mapped.rules().opacity.unwrap_or(1.).clamp(0., 1.);
+            let xray_pos = XrayPos::new(info.workspace_geo.loc, info.overview_zoom)
+                .offset(info.workspace_rect.loc);
+            chrome.mapped.render_popups(
+                ctx.r(),
+                info.workspace_rect.loc,
+                output_scale,
+                alpha,
+                xray_pos,
+                &mut |elem| {
+                    if let Some(elem) = scale_relocate_crop(
+                        elem,
+                        output_scale,
+                        info.overview_zoom,
+                        info.workspace_geo,
+                    ) {
+                        push(OutputRenderElements::ColumnChrome(elem));
+                    }
+                },
+            );
+        }
+
+        // Render chrome surfaces and their backdrop blur (m3-glass.glsl) locked to workspace coords.
+        for (chrome, info) in &visible {
+            let rules = chrome.mapped.rules();
+            let alpha = rules.opacity.unwrap_or(1.).clamp(0., 1.);
+            let xray_pos = XrayPos::new(info.workspace_geo.loc, info.overview_zoom)
+                .offset(info.workspace_rect.loc);
+
+            chrome.mapped.render_normal(
+                ctx.r(),
+                info.workspace_rect.loc,
+                output_scale,
+                alpha,
+                &mut |elem| {
+                    if let Some(elem) = scale_relocate_crop(
+                        elem,
+                        output_scale,
+                        info.overview_zoom,
+                        info.workspace_geo,
+                    ) {
+                        push(OutputRenderElements::ColumnChrome(elem));
+                    }
+                },
+            );
+
+            let win_geo_size = chrome.mapped.window.geometry().size.to_f64();
+            let bg_size = if win_geo_size.w > 0. && win_geo_size.h > 0. {
+                win_geo_size
+            } else {
+                info.workspace_rect.size
+            };
+            let bg_geo = Rectangle::new(info.workspace_rect.loc, bg_size);
+            let mut radius = rules.geometry_corner_radius.unwrap_or_default();
+            if chrome.slot.gap <= 0.0 {
+                match chrome.slot.edge {
+                    sauce_compositor_config::TabIndicatorPosition::Top => {
+                        radius.bottom_left = 0.;
+                        radius.bottom_right = 0.;
+                    }
+                    sauce_compositor_config::TabIndicatorPosition::Bottom => {
+                        radius.top_left = 0.;
+                        radius.top_right = 0.;
+                    }
+                    sauce_compositor_config::TabIndicatorPosition::Left => {
+                        radius.top_right = 0.;
+                        radius.bottom_right = 0.;
+                    }
+                    sauce_compositor_config::TabIndicatorPosition::Right => {
+                        radius.top_left = 0.;
+                        radius.bottom_left = 0.;
+                    }
+                }
+            }
+            let radius = radius.fit_to(bg_geo.size.w as f32, bg_geo.size.h as f32);
+            let clip_to_geometry = rules.clip_to_geometry == Some(true);
+
+            chrome.mapped.render_background_effect(
+                ctx.as_gles(),
+                bg_geo,
+                output_scale.x,
+                clip_to_geometry,
+                Scale::from((1.0, 1.0)),
+                radius,
+                xray_pos,
+                &mut |elem| {
+                    if let Some(elem) = scale_relocate_crop(
+                        elem,
+                        output_scale,
+                        info.overview_zoom,
+                        info.workspace_geo,
+                    ) {
+                        push(OutputRenderElements::ColumnChromeBackdrop(elem));
+                    }
+                },
+            );
+        }
+    }
+
     pub fn advance_animations(&mut self) {
         let _span = tracy_client::span!("Niri::advance_animations");
 
@@ -4909,6 +5399,7 @@ impl Niri {
                     state.screen_transition = None;
                 }
             }
+            state.closing_layers.retain(|c| !c.is_done());
         }
     }
 
@@ -5220,6 +5711,7 @@ impl Niri {
 
         // Get layer-shell elements.
         let layer_map = layer_map_for_output(output);
+        let closing_layers = &self.output_state.get(output).unwrap().closing_layers;
 
         // We use macros instead of closures to avoid borrowing issues (renderer and push() go
         // into different functions).
@@ -5258,6 +5750,7 @@ impl Niri {
                     $layer,
                     $xray_pos,
                     $backdrop,
+                    closing_layers,
                     $push,
                 );
             }};
@@ -5327,6 +5820,8 @@ impl Niri {
                 push_popups_from_layer!(Layer::Background, ns, xray_pos, process!(geo));
             }
 
+            self.render_column_chromes(ctx.r(), output, output_scale, push);
+
             mon.render_workspaces(ctx.r(), focus_ring, &mut |elem| push(elem.into()));
 
             for (ws, geo) in mon.workspaces_with_render_geo() {
@@ -5389,6 +5884,7 @@ impl Niri {
                 Layer::Background,
                 XrayPos::default(),
                 false,
+                &[],
                 &mut |elem| elements.push(elem.into()),
             );
             // Avoid unused capacity remaining forever.
@@ -5406,6 +5902,7 @@ impl Niri {
                 Layer::Background,
                 XrayPos::default(),
                 true,
+                &[],
                 &mut |elem| elements.push(elem.into()),
             );
             // Avoid unused capacity remaining forever.
@@ -5470,12 +5967,21 @@ impl Niri {
         layer: Layer,
         xray_pos: XrayPos,
         for_backdrop: bool,
+        closing_layers: &[ClosingLayer],
         push: &mut dyn FnMut(LayerSurfaceRenderElement<R>),
     ) {
         for (mapped, geo) in self.layers_in_render_order(layer_map, layer, for_backdrop) {
             let loc = geo.loc.to_f64();
             let xray_pos = xray_pos.offset(loc);
             mapped.render_normal(ctx.r(), ns, loc, xray_pos, push);
+        }
+        for closing in closing_layers {
+            if !closing.is_done()
+                && closing.layer == layer
+                && closing.place_within_backdrop == for_backdrop
+            {
+                closing.render(ctx.r(), ns, xray_pos, push);
+            }
         }
     }
 
@@ -5520,6 +6026,7 @@ impl Niri {
             state.unfinished_animations_remain = self.layout.are_animations_ongoing(Some(output));
             state.unfinished_animations_remain |= self.window_mru_ui.are_animations_ongoing();
             state.unfinished_animations_remain |= state.screen_transition.is_some();
+            state.unfinished_animations_remain |= !state.closing_layers.is_empty();
 
             // Also keep redrawing if the current cursor is animated.
             state.unfinished_animations_remain |= self
@@ -5544,6 +6051,7 @@ impl Niri {
             if !state.unfinished_animations_remain {
                 state.unfinished_animations_remain |=
                     self.layout.are_animations_ongoing(Some(output));
+                state.unfinished_animations_remain |= !state.closing_layers.is_empty();
                 state.unfinished_animations_remain |= layer_map_for_output(output)
                     .layers()
                     .filter_map(|surface| self.mapped_layer_surfaces.get(surface))
@@ -5788,6 +6296,26 @@ impl Niri {
             });
         }
 
+        for chrome in &self.column_chromes {
+            if self
+                .layout
+                .column_chrome_render_info(output, chrome.col_id)
+                .is_none()
+            {
+                continue;
+            }
+            chrome.mapped.window.with_surfaces(|surface, states| {
+                update_surface_primary_scanout_output(
+                    surface,
+                    output,
+                    states,
+                    None,
+                    render_element_states,
+                    |_, _, output, _| output,
+                );
+            });
+        }
+
         let xray = &self.output_state[output].xray;
         let xray_bg = xray.background[RenderTarget::Output as usize].borrow();
         let xray_bd = xray.backdrop[RenderTarget::Output as usize].borrow();
@@ -5884,6 +6412,28 @@ impl Niri {
         // is currently invisible, this is the DMABUF feedback that it should know about.
         for mapped in self.layout.windows_for_output(output) {
             mapped.window.send_dmabuf_feedback(
+                output,
+                |_, _| Some(output.clone()),
+                |surface, _| {
+                    select_dmabuf_feedback(
+                        surface,
+                        render_element_states,
+                        &feedback.render,
+                        &feedback.scanout,
+                    )
+                },
+            );
+        }
+
+        for chrome in &self.column_chromes {
+            if self
+                .layout
+                .column_chrome_render_info(output, chrome.col_id)
+                .is_none()
+            {
+                continue;
+            }
+            chrome.mapped.window.send_dmabuf_feedback(
                 output,
                 |_, _| Some(output.clone()),
                 |surface, _| {
@@ -6008,6 +6558,22 @@ impl Niri {
 
         for mapped in self.layout.windows_for_output_mut(output) {
             mapped.send_frame(
+                output,
+                frame_callback_time,
+                FRAME_CALLBACK_THROTTLE,
+                should_send,
+            );
+        }
+
+        for chrome in &self.column_chromes {
+            if self
+                .layout
+                .column_chrome_render_info(output, chrome.col_id)
+                .is_none()
+            {
+                continue;
+            }
+            chrome.mapped.window.send_frame(
                 output,
                 frame_callback_time,
                 FRAME_CALLBACK_THROTTLE,
@@ -7625,12 +8191,7 @@ impl Niri {
                 let (window, hit) = window;
 
                 // Don't trigger focus-follows-mouse over the tab indicator.
-                if matches!(
-                    hit,
-                    HitType::Activate {
-                        is_tab_indicator: true
-                    }
-                ) {
+                if matches!(hit, HitType::Activate { is_tab_indicator: true }) {
                     return;
                 }
 
@@ -7759,7 +8320,16 @@ impl Niri {
                     windows.push(mapped.window.clone());
                 }
             });
-            let changed = !windows.is_empty();
+            let mut chrome_changed = false;
+            for chrome in &mut self.column_chromes {
+                if chrome
+                    .mapped
+                    .recompute_window_rules(window_rules, self.is_at_startup)
+                {
+                    chrome_changed = true;
+                }
+            }
+            let changed = !windows.is_empty() || chrome_changed;
             for win in windows {
                 self.layout.update_window(&win, None);
             }
@@ -7941,6 +8511,12 @@ niri_render_elements! {
 niri_render_elements! {
     OutputRenderElements<R> => {
         Monitor = MonitorRenderElement<R>,
+        ColumnChrome = CropRenderElement<RelocateRenderElement<RescaleRenderElement<
+            LayoutElementRenderElement<R>
+        >>>,
+        ColumnChromeBackdrop = CropRenderElement<RelocateRenderElement<RescaleRenderElement<
+            BackgroundEffectElement
+        >>>,
         RescaledTile = RescaleRenderElement<TileRenderElement<R>>,
         LayerSurface = LayerSurfaceRenderElement<R>,
         RelocatedLayerSurface = CropRenderElement<RelocateRenderElement<RescaleRenderElement<

@@ -131,6 +131,7 @@ pub struct WorkspaceSwitchGesture {
 pub(super) enum InsertPosition {
     NewColumn(usize),
     InColumn(usize, usize),
+    AsTab(usize, usize),
     Floating,
 }
 
@@ -657,6 +658,27 @@ impl<W: LayoutElement> Monitor<W> {
 
         // Since we're adding window to an existing column, the workspace isn't empty, and
         // therefore cannot be the last one, so we never need to insert a new empty workspace.
+
+        if allow_to_activate_workspace && activate {
+            self.activate_workspace(workspace_idx);
+        }
+    }
+
+    pub fn add_tile_as_tab(
+        &mut self,
+        workspace_idx: usize,
+        column_idx: usize,
+        tile_idx: Option<usize>,
+        tile: Tile<W>,
+        activate: bool,
+        allow_to_activate_workspace: bool,
+    ) {
+        let workspace = &mut self.workspaces[workspace_idx];
+        workspace.add_tile_as_tab(column_idx, tile_idx, tile, activate);
+
+        if workspace.name().is_none() {
+            workspace.original_outputs = vec![OutputId::new(&self.output)];
+        }
 
         if allow_to_activate_workspace && activate {
             self.activate_workspace(workspace_idx);

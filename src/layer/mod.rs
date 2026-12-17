@@ -1,14 +1,14 @@
-use sauce_compositor_config::layer_rule::{LayerRule, Match};
+use sauce_compositor_config::layer_rule::{LayerAnimationStyle, LayerRule, Match};
 use sauce_compositor_config::utils::MergeWith as _;
 use sauce_compositor_config::{
-    BackgroundEffect, BlockOutFrom, CornerRadius, CustomShaderEffect, ResolvedPopupsRules,
-    ShadowRule,
+    Animation, BackgroundEffect, BlockOutFrom, CornerRadius, CustomShaderEffect,
+    ResolvedPopupsRules, ShadowRule,
 };
 use smithay::desktop::LayerSurface;
 use smithay::wayland::shell::wlr_layer::Layer;
 
 pub mod mapped;
-pub use mapped::MappedLayer;
+pub use mapped::{ClosingLayer, MappedLayer};
 
 /// Rules fully resolved for a layer-shell surface.
 #[derive(Debug, Default, PartialEq)]
@@ -33,6 +33,15 @@ pub struct ResolvedLayerRules {
 
     /// Whether to bob this window up and down.
     pub baba_is_float: bool,
+
+    /// Per-layer override for the open animation.
+    pub open_animation: Option<Animation>,
+
+    /// Per-layer override for the close animation.
+    pub close_animation: Option<Animation>,
+
+    /// Visual style of open/close animations.
+    pub animation_style: LayerAnimationStyle,
 
     /// Background effect configuration.
     pub background_effect: BackgroundEffect,
@@ -107,6 +116,15 @@ impl ResolvedLayerRules {
             }
             if let Some(x) = rule.baba_is_float {
                 resolved.baba_is_float = x;
+            }
+            if let Some(x) = rule.open_animation {
+                resolved.open_animation = Some(x.0);
+            }
+            if let Some(x) = rule.close_animation {
+                resolved.close_animation = Some(x.0);
+            }
+            if let Some(x) = rule.animation_style {
+                resolved.animation_style = x;
             }
 
             resolved.shadow.merge_with(&rule.shadow);

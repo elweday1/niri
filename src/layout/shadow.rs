@@ -39,6 +39,7 @@ impl Shadow {
         radius: CornerRadius,
         scale: f64,
         alpha: f32,
+        elevation: f64,
     ) {
         let ceil = |logical: f64| (logical * scale).ceil() / scale;
 
@@ -48,14 +49,15 @@ impl Shadow {
         // * We do not divide anything, only add, subtract and multiply by integers.
         // * At rendering time, tile positions are rounded to physical pixels.
 
-        let width = self.config.softness;
+        let elevation = elevation.clamp(0.5, 2.0);
+        let width = self.config.softness * elevation;
         // Like in CSS box-shadow.
         let sigma = width / 2.;
         // Adjust width to draw all necessary pixels.
         let width = ceil(sigma * 3.);
 
         let offset = self.config.offset;
-        let offset = Point::from((ceil(offset.x.0), ceil(offset.y.0)));
+        let offset = Point::from((ceil(offset.x.0), ceil(offset.y.0 * elevation)));
 
         let spread = self.config.spread;
         let spread = ceil(spread.abs()).copysign(spread);

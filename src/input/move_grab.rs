@@ -71,6 +71,19 @@ impl MoveGrab {
         })
     }
 
+    pub fn new_immediate(
+        state: &mut State,
+        start_data: AnyStartData<State>,
+        window: Window,
+        move_icon: Option<CursorIcon>,
+    ) -> Option<Self> {
+        let mut grab = Self::new(state, start_data, window, false, move_icon)?;
+        if !grab.begin_move(state) {
+            return None;
+        }
+        Some(grab)
+    }
+
     pub fn is_move(&self) -> bool {
         self.gesture == GestureState::Move
     }

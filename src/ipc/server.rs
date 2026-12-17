@@ -779,7 +779,7 @@ fn make_ipc_window(
         sticky: mapped.is_sticky(),
         above_fullscreen: mapped.above_fullscreen(),
         minimized: mapped.is_minimized(),
-        icon_name: None,
+        icon_name: mapped.resolved_icon_name_for_app_id(role.app_id.as_deref()),
     })
 }
 
@@ -978,7 +978,10 @@ impl State {
                 ipc_win.workspace_id != workspace_id || ipc_win.is_floating != mapped.is_floating();
 
             changed |= with_toplevel_role(mapped.toplevel(), |role| {
-                ipc_win.title != role.title || ipc_win.app_id != role.app_id
+                ipc_win.title != role.title
+                    || ipc_win.app_id != role.app_id
+                    || ipc_win.icon_name
+                        != mapped.resolved_icon_name_for_app_id(role.app_id.as_deref())
             });
 
             if changed {

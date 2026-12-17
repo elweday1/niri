@@ -20,6 +20,7 @@ pub struct Layout {
     pub always_center_single_column: bool,
     pub empty_workspace_above_first: bool,
     pub default_column_display: ColumnDisplay,
+    pub auto_tab: AutoTab,
     pub gaps: f64,
     pub struts: Struts,
     pub background_color: Color,
@@ -45,6 +46,7 @@ impl Default for Layout {
             always_center_single_column: false,
             empty_workspace_above_first: false,
             default_column_display: ColumnDisplay::Normal,
+            auto_tab: AutoTab::default(),
             gaps: 16.,
             struts: Struts::default(),
             preset_window_heights: vec![
@@ -70,6 +72,7 @@ impl MergeWith<LayoutPart> for Layout {
             insert_hint,
             always_center_single_column,
             empty_workspace_above_first,
+            auto_tab,
             gaps,
         );
 
@@ -125,6 +128,8 @@ pub struct LayoutPart {
     
     pub default_column_display: Option<ColumnDisplay>,
     
+    pub auto_tab: Option<AutoTabPart>,
+    
     pub gaps: Option<FloatOrInt<0, 65535>>,
     
     pub struts: Option<Struts>,
@@ -132,6 +137,34 @@ pub struct LayoutPart {
     pub background_color: Option<Color>,
     
     pub fullscreen_backdrop_color: Option<Color>,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct AutoTab {
+    pub same_app: bool,
+    pub same_category: bool,
+    pub on_viewport_full: bool,
+    pub with_parent: bool,
+}
+
+impl MergeWith<AutoTabPart> for AutoTab {
+    fn merge_with(&mut self, part: &AutoTabPart) {
+        merge!(
+            (self, part),
+            same_app,
+            same_category,
+            on_viewport_full,
+            with_parent,
+        );
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct AutoTabPart {
+    pub same_app: Option<Flag>,
+    pub same_category: Option<Flag>,
+    pub on_viewport_full: Option<Flag>,
+    pub with_parent: Option<Flag>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
