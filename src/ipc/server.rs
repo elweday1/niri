@@ -580,6 +580,58 @@ async fn process(ctx: &ClientCtx, request: Request) -> Reply {
                 manual_override,
             }
         }
+        Request::SetShader { slot, spec } => {
+            let (tx, rx) = async_channel::bounded(1);
+            ctx.event_loop.insert_idle(move |state| {
+                let _ = tx.send_blocking(state.set_shader_slot(slot, spec));
+            });
+            rx.recv()
+                .await
+                .map_err(|_| String::from("error setting shader slot"))??;
+            Response::Handled
+        }
+        Request::ClearShader { slot } => {
+            let (tx, rx) = async_channel::bounded(1);
+            ctx.event_loop.insert_idle(move |state| {
+                state.clear_shader_slot(slot);
+                let _ = tx.send_blocking(());
+            });
+            rx.recv()
+                .await
+                .map_err(|_| String::from("error clearing shader slot"))?;
+            Response::Handled
+        }
+        Request::ListShaders => {
+            let (tx, rx) = async_channel::bounded(1);
+            ctx.event_loop.insert_idle(move |state| {
+                let _ = tx.send_blocking(state.list_shaders());
+            });
+            let list = rx
+                .recv()
+                .await
+                .map_err(|_| String::from("error listing shaders"))?;
+            Response::Shaders(list)
+        }
+        Request::RegisterLuminanceProbe { id, rect } => {
+            let (tx, rx) = async_channel::bounded(1);
+            ctx.event_loop.insert_idle(move |state| {
+                let _ = tx.send_blocking(state.register_luminance_probe(id, rect));
+            });
+            rx.recv()
+                .await
+                .map_err(|_| String::from("error registering luminance probe"))??;
+            Response::Handled
+        }
+        Request::UnregisterLuminanceProbe { id } => {
+            let (tx, rx) = async_channel::bounded(1);
+            ctx.event_loop.insert_idle(move |state| {
+                let _ = tx.send_blocking(state.unregister_luminance_probe(&id));
+            });
+            rx.recv()
+                .await
+                .map_err(|_| String::from("error unregistering luminance probe"))??;
+            Response::Handled
+        }
     };
 
     Ok(response)

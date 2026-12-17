@@ -458,6 +458,8 @@ pub struct Niri {
     pub minimized_windows: std::collections::BTreeMap<u64, crate::layout::hybrid::MinimizedWindowEntry>,
     pub gaming_mode: crate::layout::hybrid::GamingModeTracker,
     pub dwt_override: Option<bool>,
+    pub shader_pipeline: crate::render_helpers::shader_pipeline::ShaderPipeline,
+    pub luminance_probes: crate::render_helpers::shader_pipeline::BackdropLuminanceProbeRegistry,
 
     pub debug_draw_opaque_regions: bool,
     pub debug_draw_damage: bool,
@@ -1721,12 +1723,23 @@ impl State {
         let base = self.current_compositor_state();
         let next = base.apply_patch(&patch)?;
         let config = Config::from_compositor_state(&next).map_err(|e| e.0)?;
+        // Validate any shader slots in the patched state before mutating live state.
+        for (&slot, spec) in &next.shaders.slots {
+            if let Err(err) = crate::render_helpers::shader_pipeline::resolve_shader_source(spec) {
+                self.ipc_emit_event(sauce_compositor_ipc::Event::CompositorError {
+                    message: format!("shader slot '{slot}' error: {err}"),
+                    code: String::from("SHADER_COMPILE_ERROR"),
+                });
+                return Err(err);
+            }
+        }
         if patch.ephemeral {
-            self.niri.preview_state = Some(next);
+            self.niri.preview_state = Some(next.clone());
         } else {
-            self.niri.committed_state = next;
+            self.niri.committed_state = next.clone();
             self.niri.preview_state = None;
         }
+        let _ = self.niri.shader_pipeline.sync_from_map(&next.shaders.slots);
         self.reload_config(Ok(config));
         self.ipc_emit_event(sauce_compositor_ipc::Event::StateChanged {
             ephemeral: patch.ephemeral,
@@ -1739,6 +1752,19 @@ impl State {
         new_state: sauce_compositor_ipc::CompositorState,
     ) -> Result<(), String> {
         let config = Config::from_compositor_state(&new_state).map_err(|e| e.0)?;
+        for (&slot, spec) in &new_state.shaders.slots {
+            if let Err(err) = crate::render_helpers::shader_pipeline::resolve_shader_source(spec) {
+                self.ipc_emit_event(sauce_compositor_ipc::Event::CompositorError {
+                    message: format!("shader slot '{slot}' error: {err}"),
+                    code: String::from("SHADER_COMPILE_ERROR"),
+                });
+                return Err(err);
+            }
+        }
+        let _ = self
+            .niri
+            .shader_pipeline
+            .sync_from_map(&new_state.shaders.slots);
         self.niri.committed_state = new_state;
         self.niri.preview_state = None;
         self.reload_config(Ok(config));
@@ -1750,6 +1776,10 @@ impl State {
         if self.niri.preview_state.take().is_some() {
             let config =
                 Config::from_compositor_state(&self.niri.committed_state).map_err(|e| e.0)?;
+            let _ = self
+                .niri
+                .shader_pipeline
+                .sync_from_map(&self.niri.committed_state.shaders.slots);
             self.reload_config(Ok(config));
             self.ipc_emit_event(sauce_compositor_ipc::Event::StateChanged { ephemeral: false });
         }
@@ -2037,6 +2067,74 @@ impl State {
                 window_id,
             });
             self.niri.queue_redraw_all();
+        }
+    }
+
+    pub fn set_shader_slot(
+        &mut self,
+        slot: sauce_compositor_ipc::ShaderSlot,
+        spec: sauce_compositor_ipc::ShaderProgramSpec,
+    ) -> Result<(), String> {
+        let enabled = spec.enabled;
+        match self.niri.shader_pipeline.set_slot(slot, spec.clone()) {
+            Ok(revision) => {
+                self.niri.committed_state.shaders.slots.insert(slot, spec);
+                self.ipc_emit_event(sauce_compositor_ipc::Event::ShaderUpdated {
+                    slot,
+                    enabled,
+                    revision,
+                });
+                self.niri.queue_redraw_all();
+                Ok(())
+            }
+            Err(err) => {
+                self.ipc_emit_event(sauce_compositor_ipc::Event::CompositorError {
+                    message: format!("shader slot '{slot}' failed: {err}"),
+                    code: String::from("SHADER_COMPILE_ERROR"),
+                });
+                Err(err)
+            }
+        }
+    }
+
+    pub fn clear_shader_slot(&mut self, slot: sauce_compositor_ipc::ShaderSlot) {
+        let revision = self.niri.shader_pipeline.clear_slot(slot);
+        self.niri.committed_state.shaders.slots.remove(&slot);
+        self.ipc_emit_event(sauce_compositor_ipc::Event::ShaderUpdated {
+            slot,
+            enabled: false,
+            revision,
+        });
+        self.niri.queue_redraw_all();
+    }
+
+    pub fn list_shaders(&self) -> Vec<sauce_compositor_ipc::ShaderSlotInfo> {
+        self.niri.shader_pipeline.list_slots()
+    }
+
+    pub fn register_luminance_probe(
+        &mut self,
+        id: String,
+        rect: sauce_compositor_ipc::Rect,
+    ) -> Result<(), String> {
+        self.niri.luminance_probes.register(id, rect)
+    }
+
+    pub fn unregister_luminance_probe(&mut self, id: &str) -> Result<(), String> {
+        if self.niri.luminance_probes.unregister(id) {
+            Ok(())
+        } else {
+            Err(format!("luminance probe '{id}' not found"))
+        }
+    }
+
+    pub fn record_luminance_sample(&mut self, id: &str, luminance: f32) {
+        if let Some((lum, is_light)) = self.niri.luminance_probes.sample(id, luminance) {
+            self.ipc_emit_event(sauce_compositor_ipc::Event::BackdropLuminanceChanged {
+                id: id.to_owned(),
+                luminance: lum,
+                is_light,
+            });
         }
     }
 
@@ -3287,6 +3385,8 @@ impl Niri {
             minimized_windows: std::collections::BTreeMap::new(),
             gaming_mode: crate::layout::hybrid::GamingModeTracker::default(),
             dwt_override: None,
+            shader_pipeline: crate::render_helpers::shader_pipeline::ShaderPipeline::new(),
+            luminance_probes: crate::render_helpers::shader_pipeline::BackdropLuminanceProbeRegistry::default(),
 
             debug_draw_opaque_regions: false,
             debug_draw_damage: false,

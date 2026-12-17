@@ -13,7 +13,7 @@ use sauce_compositor_ipc::{
 };
 use serde_json::json;
 
-use crate::cli::Msg;
+use crate::cli::{LuminanceProbeCmd, Msg, ShaderCmd};
 use crate::utils::version;
 
 pub fn handle_msg(mut msg: Msg, json: bool, print_request: bool) -> anyhow::Result<()> {
@@ -125,6 +125,59 @@ pub fn handle_msg(mut msg: Msg, json: bool, print_request: bool) -> anyhow::Resu
         Msg::GamingMode => Request::GamingModeState,
         Msg::ToggleDwt => Request::Action(Action::ToggleDwt {}),
         Msg::SetDwt { enabled } => Request::Action(Action::SetDwt { enabled: *enabled }),
+        Msg::Shader { cmd } => match cmd {
+            ShaderCmd::Set {
+                slot,
+                file,
+                source,
+                uniforms,
+                disabled,
+            } => {
+                let mut uniform_map = std::collections::BTreeMap::new();
+                for kv in uniforms {
+                    let Some((k, v)) = kv.split_once('=') else {
+                        bail!("invalid --uniform '{kv}': expected name=value");
+                    };
+                    let val: sauce_compositor_ipc::UniformValue =
+                        v.parse().map_err(|e: String| anyhow!(e))?;
+                    uniform_map.insert(k.trim().to_owned(), val);
+                }
+                let path = match file {
+                    Some(p) => {
+                        let abs = if p.is_absolute() {
+                            p.clone()
+                        } else {
+                            env::current_dir()?.join(p)
+                        };
+                        Some(abs.display().to_string())
+                    }
+                    None => None,
+                };
+                if path.is_none() && source.is_none() {
+                    bail!("specify either --file <path> or --source <glsl>");
+                }
+                Request::SetShader {
+                    slot: *slot,
+                    spec: sauce_compositor_ipc::ShaderProgramSpec {
+                        source: source.clone(),
+                        path,
+                        enabled: !*disabled,
+                        uniforms: uniform_map,
+                    },
+                }
+            }
+            ShaderCmd::Clear { slot } => Request::ClearShader { slot: *slot },
+            ShaderCmd::List => Request::ListShaders,
+        },
+        Msg::LuminanceProbe { cmd } => match cmd {
+            LuminanceProbeCmd::Register { id, rect } => Request::RegisterLuminanceProbe {
+                id: id.clone(),
+                rect: *rect,
+            },
+            LuminanceProbeCmd::Unregister { id } => {
+                Request::UnregisterLuminanceProbe { id: id.clone() }
+            }
+        },
         Msg::Version => Request::Version,
         Msg::Outputs => Request::Outputs,
         Msg::FocusedWindow => Request::FocusedWindow,
@@ -540,7 +593,11 @@ pub fn handle_msg(mut msg: Msg, json: bool, print_request: bool) -> anyhow::Resu
         | Msg::ToggleScratchpad { .. }
         | Msg::SetGamingMode { .. }
         | Msg::ToggleDwt
-        | Msg::SetDwt { .. } => {
+        | Msg::SetDwt { .. }
+        | Msg::LuminanceProbe { .. }
+        | Msg::Shader {
+            cmd: ShaderCmd::Set { .. } | ShaderCmd::Clear { .. },
+        } => {
             let Response::Handled = response else {
                 bail!("unexpected response: expected Handled, got {response:?}");
             };
@@ -559,6 +616,23 @@ pub fn handle_msg(mut msg: Msg, json: bool, print_request: bool) -> anyhow::Resu
                     println!(
                         "{}: visible={} window_id={:?} edge={:?}",
                         sp.name, sp.visible, sp.window_id, sp.edge
+                    );
+                }
+            }
+        }
+        Msg::Shader {
+            cmd: ShaderCmd::List,
+        } => {
+            let Response::Shaders(list) = response else {
+                bail!("unexpected response: expected Shaders, got {response:?}");
+            };
+            if json {
+                println!("{}", serde_json::to_string(&list)?);
+            } else {
+                for s in list {
+                    println!(
+                        "{}: enabled={} rev={} uniforms={} path={:?}",
+                        s.slot, s.enabled, s.revision, s.uniform_count, s.path
                     );
                 }
             }
@@ -738,6 +812,22 @@ pub fn handle_msg(mut msg: Msg, json: bool, print_request: bool) -> anyhow::Resu
                     }
                     Event::DwtToggled { enabled } => {
                         println!("Touchpad DWT enabled: {enabled}");
+                    }
+                    Event::ShaderUpdated {
+                        slot,
+                        enabled,
+                        revision,
+                    } => {
+                        println!("Shader '{slot}' updated: enabled={enabled} rev={revision}");
+                    }
+                    Event::BackdropLuminanceChanged {
+                        id,
+                        luminance,
+                        is_light,
+                    } => {
+                        println!(
+                            "Backdrop luminance '{id}': luminance={luminance:.3} is_light={is_light}"
+                        );
                     }
                 }
             }

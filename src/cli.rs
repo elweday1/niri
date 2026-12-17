@@ -142,6 +142,16 @@ pub enum Msg {
         /// `true` or `false`.
         enabled: bool,
     },
+    /// Manage programmable GLSL shader slots (`set`, `clear`, `list`).
+    Shader {
+        #[command(subcommand)]
+        cmd: ShaderCmd,
+    },
+    /// Manage opt-in GPU backdrop luminance probes (`register`, `unregister`).
+    LuminanceProbe {
+        #[command(subcommand)]
+        cmd: LuminanceProbeCmd,
+    },
     /// List connected outputs.
     Outputs,
     /// List workspaces.
@@ -187,6 +197,52 @@ pub enum Msg {
     Casts,
     /// Send a raw JSON request to the compositor, reading from stdin.
     RawRequest,
+}
+
+#[derive(Subcommand)]
+pub enum ShaderCmd {
+    /// Load/hot-reload a GLSL shader and optional uniforms into a pipeline slot.
+    Set {
+        /// Target shader slot (`backdrop`, `clip-mask`, `window`, `unfocused-window`, `focus-ring`, `post-process`).
+        #[arg(value_enum)]
+        slot: sauce_compositor_ipc::ShaderSlot,
+        /// Path to a `.frag`/`.glsl` file on disk.
+        #[arg(long)]
+        file: Option<PathBuf>,
+        /// Inline GLSL fragment shader source.
+        #[arg(long)]
+        source: Option<String>,
+        /// Uniform assignment in `name=value` form (e.g. `--uniform u_strength=0.6`, repeatable).
+        #[arg(long = "uniform")]
+        uniforms: Vec<String>,
+        /// Load in disabled state.
+        #[arg(long)]
+        disabled: bool,
+    },
+    /// Unload/clear a shader slot.
+    Clear {
+        /// Target shader slot.
+        #[arg(value_enum)]
+        slot: sauce_compositor_ipc::ShaderSlot,
+    },
+    /// List all 6 shader slots and their active status.
+    List,
+}
+
+#[derive(Subcommand)]
+pub enum LuminanceProbeCmd {
+    /// Register an opt-in luminance probe for a logical screen rect (`x,y,width,height`).
+    Register {
+        /// Unique probe ID.
+        id: String,
+        /// Logical rect (`x,y,width,height`).
+        rect: sauce_compositor_ipc::Rect,
+    },
+    /// Unregister a luminance probe by ID.
+    Unregister {
+        /// Probe ID.
+        id: String,
+    },
 }
 
 #[derive(Clone, Debug, clap::ValueEnum)]

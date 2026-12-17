@@ -298,3 +298,91 @@ fn phase2_hybrid_workspace_layout_scratchpads_dwt_and_gaming_mode() {
     f.niri_state().set_gaming_mode(None);
     assert!(!f.niri().gaming_mode.active);
 }
+
+#[test]
+fn phase3_shader_pipeline_ephemeral_preview_revert_and_luminance_probes() {
+    use std::collections::BTreeMap;
+    use sauce_compositor_ipc::{Rect, ShaderPatch, ShaderProgramSpec, ShaderSlot, UniformValue};
+
+    let (state, config) = Config::rescue_defaults();
+    let mut f = Fixture::with_config(config);
+    f.add_output(1, (1920, 1080));
+    f.niri().committed_state = state;
+
+    let valid_src = "void main() { gl_FragColor = vec4(1.0); }".to_owned();
+    let mut uniforms = BTreeMap::new();
+    uniforms.insert("u_refraction".into(), UniformValue::Float(0.01));
+
+    // Set committed shader on Backdrop slot.
+    f.niri_state()
+        .set_shader_slot(
+            ShaderSlot::Backdrop,
+            ShaderProgramSpec {
+                source: Some(valid_src.clone()),
+                path: None,
+                enabled: true,
+                uniforms,
+            },
+        )
+        .unwrap();
+    assert_eq!(f.niri().shader_pipeline.get(ShaderSlot::Backdrop).unwrap().revision, 1);
+
+    // Invalid GLSL must fail and preserve revision 1.
+    let bad = f.niri_state().set_shader_slot(
+        ShaderSlot::Backdrop,
+        ShaderProgramSpec {
+            source: Some("void main() { broken".into()),
+            ..Default::default()
+        },
+    );
+    assert!(bad.is_err());
+    assert_eq!(f.niri().shader_pipeline.get(ShaderSlot::Backdrop).unwrap().revision, 1);
+
+    // Ephemeral patch updates PostProcess slot, then revert clears it cleanly.
+    let mut patch_slots = BTreeMap::new();
+    patch_slots.insert(
+        ShaderSlot::PostProcess,
+        Some(ShaderProgramSpec {
+            source: Some(valid_src),
+            path: None,
+            enabled: true,
+            uniforms: BTreeMap::new(),
+        }),
+    );
+    f.niri_state()
+        .apply_state_patch(StatePatch {
+            ephemeral: true,
+            shaders: Some(ShaderPatch {
+                slots: Some(patch_slots),
+                ..Default::default()
+            }),
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(f.niri().shader_pipeline.get(ShaderSlot::PostProcess).is_some());
+
+    f.niri_state().revert_ephemeral_state().unwrap();
+    assert!(f.niri().shader_pipeline.get(ShaderSlot::PostProcess).is_none());
+    assert!(f.niri().shader_pipeline.get(ShaderSlot::Backdrop).is_some());
+
+    // Luminance probe register, sample, unregister.
+    f.niri_state()
+        .register_luminance_probe(
+            "pill".into(),
+            Rect {
+                x: 0.0,
+                y: 0.0,
+                width: 200.0,
+                height: 36.0,
+            },
+        )
+        .unwrap();
+    f.niri_state().record_luminance_sample("pill", 0.72);
+    assert!(f.niri().luminance_probes.get("pill").unwrap().is_light);
+    f.niri_state().unregister_luminance_probe("pill").unwrap();
+    assert!(f.niri().luminance_probes.is_empty());
+
+    // Clear Backdrop shader.
+    f.niri_state().clear_shader_slot(ShaderSlot::Backdrop);
+    assert!(f.niri().shader_pipeline.get(ShaderSlot::Backdrop).is_none());
+}

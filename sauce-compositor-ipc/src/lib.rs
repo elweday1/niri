@@ -67,8 +67,9 @@ pub use state_config::{
     AnimationConfig, AnimationPatch, BindAction, BindSpec, CompositorState, GamingModeConfig,
     GamingModePatch, GlassConfig, GlassPatch, InputConfig, InputPatch, LayerRule, LayoutConfig,
     LayoutPatch, OutputConfig, OverviewConfig, OverviewPatch, Rect, ScratchpadConfig,
-    ScratchpadEdge, ScratchpadInfo, ShaderConfig, ShaderPatch, StatePatch, StrutsConfig,
-    WindowRule, WorkspaceConfig, WorkspaceLayoutMode,
+    ScratchpadEdge, ScratchpadInfo, ShaderConfig, ShaderPatch, ShaderProgramSpec, ShaderSlot,
+    ShaderSlotInfo, StatePatch, StrutsConfig, UniformValue, WindowRule, WorkspaceConfig,
+    WorkspaceLayoutMode,
 };
 
 /// Request from client to niri.
@@ -160,6 +161,32 @@ pub enum Request {
     ListScratchpads,
     /// Query current Gaming Mode status.
     GamingModeState,
+    /// Load/hot-reload a programmable GLSL shader and uniforms into a slot.
+    SetShader {
+        /// Target shader slot.
+        slot: ShaderSlot,
+        /// Shader program source/path, enabled flag, and custom uniforms.
+        spec: ShaderProgramSpec,
+    },
+    /// Clear/unload a programmable GLSL shader from a slot.
+    ClearShader {
+        /// Target shader slot.
+        slot: ShaderSlot,
+    },
+    /// List all programmable shader slots and their active status.
+    ListShaders,
+    /// Register an opt-in GPU backdrop luminance probe for a logical screen rect.
+    RegisterLuminanceProbe {
+        /// Unique probe identifier.
+        id: String,
+        /// Logical screen region to measure.
+        rect: Rect,
+    },
+    /// Unregister a previously registered backdrop luminance probe.
+    UnregisterLuminanceProbe {
+        /// Probe identifier.
+        id: String,
+    },
 }
 
 /// Reply from niri to client.
@@ -224,6 +251,8 @@ pub enum Response {
         /// Manual override (`Some(true)` = forced on, `Some(false)` = forced off, `None` = auto).
         manual_override: Option<bool>,
     },
+    /// Status of programmable GLSL shader slots.
+    Shaders(Vec<ShaderSlotInfo>),
 }
 
 /// Overview information.
@@ -2066,6 +2095,24 @@ pub enum Event {
     DwtToggled {
         /// Whether DWT is now enabled.
         enabled: bool,
+    },
+    /// A programmable GLSL shader slot was updated or cleared.
+    ShaderUpdated {
+        /// Target shader slot.
+        slot: ShaderSlot,
+        /// Whether the slot currently has an active enabled shader.
+        enabled: bool,
+        /// Monotonic revision counter for the slot.
+        revision: u64,
+    },
+    /// An opt-in backdrop luminance probe crossed threshold or updated.
+    BackdropLuminanceChanged {
+        /// Probe identifier.
+        id: String,
+        /// Measured relative luminance in `[0.0, 1.0]`.
+        luminance: f32,
+        /// Hysteresis-filtered light/dark boolean (`true` = light backdrop).
+        is_light: bool,
     },
 }
 

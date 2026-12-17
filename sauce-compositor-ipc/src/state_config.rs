@@ -1017,26 +1017,220 @@ impl BindSpec {
     }
 }
 
+/// Programmable GLSL shader pipeline slot (zero hardcoded aesthetics in compositor).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub enum ShaderSlot {
+    /// Backdrop blur / vibrancy / refraction pass behind translucent surfaces.
+    Backdrop,
+    /// Superellipse / SDF clip mask pass.
+    ClipMask,
+    /// Active/general window surface fragment pass.
+    Window,
+    /// Unfocused window fragment pass (e.g. dim/desaturate).
+    UnfocusedWindow,
+    /// Focus ring / border fragment pass.
+    FocusRing,
+    /// Full-output post-processing pass (e.g. night-light / color grading).
+    PostProcess,
+}
+
+impl ShaderSlot {
+    pub const ALL: [Self; 6] = [
+        Self::Backdrop,
+        Self::ClipMask,
+        Self::Window,
+        Self::UnfocusedWindow,
+        Self::FocusRing,
+        Self::PostProcess,
+    ];
+}
+
+impl fmt::Display for ShaderSlot {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Backdrop => f.write_str("backdrop"),
+            Self::ClipMask => f.write_str("clip-mask"),
+            Self::Window => f.write_str("window"),
+            Self::UnfocusedWindow => f.write_str("unfocused-window"),
+            Self::FocusRing => f.write_str("focus-ring"),
+            Self::PostProcess => f.write_str("post-process"),
+        }
+    }
+}
+
+impl FromStr for ShaderSlot {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.to_ascii_lowercase().replace('_', "-").as_str() {
+            "backdrop" => Ok(Self::Backdrop),
+            "clip-mask" | "clipmask" => Ok(Self::ClipMask),
+            "window" => Ok(Self::Window),
+            "unfocused-window" | "unfocusedwindow" => Ok(Self::UnfocusedWindow),
+            "focus-ring" | "focusring" => Ok(Self::FocusRing),
+            "post-process" | "postprocess" => Ok(Self::PostProcess),
+            other => Err(format!(
+                "unknown shader slot '{other}' (expected backdrop, clip-mask, window, unfocused-window, focus-ring, or post-process)"
+            )),
+        }
+    }
+}
+
+/// Typed GLSL uniform value pushed over JSON-RPC.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub enum UniformValue {
+    Float(f32),
+    Vec2([f32; 2]),
+    Vec3([f32; 3]),
+    Vec4([f32; 4]),
+    Int(i32),
+}
+
+impl UniformValue {
+    pub fn validate(&self) -> Result<(), String> {
+        match self {
+            Self::Float(v) => {
+                if !v.is_finite() {
+                    return Err(String::from("uniform Float must be finite"));
+                }
+            }
+            Self::Vec2(v) => {
+                if !v.iter().all(|x| x.is_finite()) {
+                    return Err(String::from("uniform Vec2 components must be finite"));
+                }
+            }
+            Self::Vec3(v) => {
+                if !v.iter().all(|x| x.is_finite()) {
+                    return Err(String::from("uniform Vec3 components must be finite"));
+                }
+            }
+            Self::Vec4(v) => {
+                if !v.iter().all(|x| x.is_finite()) {
+                    return Err(String::from("uniform Vec4 components must be finite"));
+                }
+            }
+            Self::Int(_) => {}
+        }
+        Ok(())
+    }
+}
+
+impl FromStr for UniformValue {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let trimmed = s.trim();
+        if let Some(int_str) = trimmed.strip_suffix('i') {
+            let v: i32 = int_str
+                .parse()
+                .map_err(|_| format!("invalid int uniform '{s}'"))?;
+            return Ok(Self::Int(v));
+        }
+        let parts: Vec<&str> = trimmed.split(',').collect();
+        match parts.len() {
+            1 => {
+                let v: f32 = parts[0]
+                    .trim()
+                    .parse()
+                    .map_err(|_| format!("invalid float uniform '{s}'"))?;
+                Ok(Self::Float(v))
+            }
+            2 => Ok(Self::Vec2([
+                parts[0].trim().parse().map_err(|_| format!("invalid vec2[0] in '{s}'"))?,
+                parts[1].trim().parse().map_err(|_| format!("invalid vec2[1] in '{s}'"))?,
+            ])),
+            3 => Ok(Self::Vec3([
+                parts[0].trim().parse().map_err(|_| format!("invalid vec3[0] in '{s}'"))?,
+                parts[1].trim().parse().map_err(|_| format!("invalid vec3[1] in '{s}'"))?,
+                parts[2].trim().parse().map_err(|_| format!("invalid vec3[2] in '{s}'"))?,
+            ])),
+            4 => Ok(Self::Vec4([
+                parts[0].trim().parse().map_err(|_| format!("invalid vec4[0] in '{s}'"))?,
+                parts[1].trim().parse().map_err(|_| format!("invalid vec4[1] in '{s}'"))?,
+                parts[2].trim().parse().map_err(|_| format!("invalid vec4[2] in '{s}'"))?,
+                parts[3].trim().parse().map_err(|_| format!("invalid vec4[3] in '{s}'"))?,
+            ])),
+            _ => Err(format!("uniform '{s}' must be 1..=4 comma-separated floats or '<int>i'")),
+        }
+    }
+}
+
+/// Declarative specification for a programmable GLSL shader bound to a [`ShaderSlot`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct ShaderProgramSpec {
+    pub source: Option<String>,
+    pub path: Option<String>,
+    pub enabled: bool,
+    pub uniforms: BTreeMap<String, UniformValue>,
+}
+
+impl Default for ShaderProgramSpec {
+    fn default() -> Self {
+        Self {
+            source: None,
+            path: None,
+            enabled: true,
+            uniforms: BTreeMap::new(),
+        }
+    }
+}
+
+impl ShaderProgramSpec {
+    pub fn validate(&self) -> Result<(), String> {
+        for (name, val) in &self.uniforms {
+            if name.trim().is_empty()
+                || !name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_')
+            {
+                return Err(format!("invalid uniform identifier '{name}'"));
+            }
+            val.validate()?;
+        }
+        Ok(())
+    }
+}
+
+/// Runtime status of a programmable shader slot returned over IPC.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct ShaderSlotInfo {
+    pub slot: ShaderSlot,
+    pub enabled: bool,
+    pub revision: u64,
+    pub uniform_count: usize,
+    pub path: Option<String>,
+}
+
 /// Custom GLSL shader configuration.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct ShaderConfig {
     pub window_open: Option<String>,
     pub window_close: Option<String>,
     pub window_resize: Option<String>,
     pub backdrop: Option<String>,
     pub surface: Option<String>,
+    pub slots: BTreeMap<ShaderSlot, ShaderProgramSpec>,
 }
 
 /// Partial patch for [`ShaderConfig`].
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct ShaderPatch {
     pub window_open: Option<Option<String>>,
     pub window_close: Option<Option<String>>,
     pub window_resize: Option<Option<String>>,
     pub backdrop: Option<Option<String>>,
     pub surface: Option<Option<String>>,
+    pub slots: Option<BTreeMap<ShaderSlot, Option<ShaderProgramSpec>>>,
 }
 
 impl ShaderPatch {
@@ -1046,6 +1240,18 @@ impl ShaderPatch {
         if let Some(ref v) = self.window_resize { target.window_resize = v.clone(); }
         if let Some(ref v) = self.backdrop { target.backdrop = v.clone(); }
         if let Some(ref v) = self.surface { target.surface = v.clone(); }
+        if let Some(ref slots) = self.slots {
+            for (slot, maybe_spec) in slots {
+                match maybe_spec {
+                    Some(spec) => {
+                        target.slots.insert(*slot, spec.clone());
+                    }
+                    None => {
+                        target.slots.remove(slot);
+                    }
+                }
+            }
+        }
     }
 }
 
