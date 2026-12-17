@@ -13,17 +13,15 @@ use crate::utils::version;
 #[command(subcommand_value_name = "SUBCOMMAND")]
 #[command(subcommand_help_heading = "Subcommands")]
 pub struct Cli {
-    /// Path to config file (default: `$XDG_CONFIG_HOME/niri/config.kdl`).
+    /// Path to JSON state file (default: `$XDG_CONFIG_HOME/sauce-compositor/state.json`).
     ///
-    /// This can also be set with the `NIRI_CONFIG` environment variable. If both are set, the
-    /// command line argument takes precedence.
+    /// Can also be set with `SAUCE_COMPOSITOR_STATE`.
     #[arg(short, long)]
     pub config: Option<PathBuf>,
+    /// Run in isolated headless mode (virtual output, no DRM/winit display required).
+    #[arg(long)]
+    pub headless: bool,
     /// Import environment globally to systemd and D-Bus, run D-Bus services.
-    ///
-    /// Set this flag in a systemd service started by your display manager, or when running
-    /// manually as your main compositor instance. Do not set when running as a nested window, or
-    /// on a TTY as your non-main compositor instance, to avoid messing up the global environment.
     #[arg(long)]
     pub session: bool,
     /// Command to run upon compositor startup.
@@ -36,8 +34,9 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 pub enum Sub {
-    /// Communicate with the running niri instance.
-    Msg {
+    /// Communicate with the running sauce-compositor instance over JSON-RPC IPC.
+    #[command(visible_alias = "msg")]
+    Ctl {
         #[command(subcommand)]
         msg: Msg,
         /// Format output as JSON.
@@ -47,12 +46,9 @@ pub enum Sub {
         #[arg(long)]
         print_request: bool,
     },
-    /// Validate the config file.
+    /// Validate a JSON state file.
     Validate {
-        /// Path to config file (default: `$XDG_CONFIG_HOME/niri/config.kdl`).
-        ///
-        /// This can also be set with the `NIRI_CONFIG` environment variable. If both are set, the
-        /// command line argument takes precedence.
+        /// Path to JSON state file (default: `$XDG_CONFIG_HOME/sauce-compositor/state.json`).
         #[arg(short, long)]
         config: Option<PathBuf>,
     },
@@ -64,6 +60,51 @@ pub enum Sub {
 
 #[derive(Subcommand)]
 pub enum Msg {
+    /// Return the full live compositor state as JSON.
+    GetState,
+    /// Atomically apply a partial JSON StatePatch.
+    Patch {
+        /// JSON string representing a StatePatch (or `-` to read from stdin).
+        json_patch: String,
+        /// Apply as an ephemeral 60fps preview (zero disk writes, revertible via `revert`).
+        #[arg(long)]
+        ephemeral: bool,
+    },
+    /// Atomically replace the full compositor state from a JSON string or file path.
+    Apply {
+        /// Inline JSON object or path to a JSON state file.
+        json_or_file: String,
+    },
+    /// Atomically persist the current committed state to `$XDG_CONFIG_HOME/sauce-compositor/state.json`.
+    Save,
+    /// Revert any active ephemeral preview back to the last committed state.
+    Revert,
+    /// Add, replace, or remove a keybind at runtime.
+    Bind {
+        /// Key combination string (e.g. `"Super+Space"`).
+        key: String,
+        /// Remove the keybind instead of adding it.
+        #[arg(long)]
+        remove: bool,
+        /// Emit a custom IPC event topic (`BindAction::Emit`).
+        #[arg(long)]
+        emit: Option<String>,
+        /// Spawn a shell command (`BindAction::SpawnSh`).
+        #[arg(long)]
+        spawn_sh: Option<String>,
+        /// Raw JSON `BindAction` (e.g. `'{"Spawn":["foot"]}'`).
+        #[arg(long)]
+        action_json: Option<String>,
+    },
+    /// Add a window rule or layer rule at runtime (JSON).
+    Rule {
+        /// JSON `WindowRule` object.
+        #[arg(long)]
+        window: Option<String>,
+        /// JSON `LayerRule` object.
+        #[arg(long)]
+        layer: Option<String>,
+    },
     /// List connected outputs.
     Outputs,
     /// List workspaces.
@@ -88,25 +129,20 @@ pub enum Msg {
         action: Action,
     },
     /// Change output configuration temporarily.
-    ///
-    /// The configuration is changed temporarily and not saved into the config file. If the output
-    /// configuration subsequently changes in the config file, these temporary changes will be
-    /// forgotten.
     Output {
         /// Output name.
-        ///
-        /// Run `niri msg outputs` to see the output names.
         #[arg()]
         output: String,
         /// Configuration to apply.
         #[command(subcommand)]
         action: OutputAction,
     },
-    /// Start continuously receiving events from the compositor.
-    EventStream,
-    /// Print the version of the running niri instance.
+    /// Subscribe to the live NDJSON event stream from the compositor.
+    #[command(visible_alias = "event-stream")]
+    Subscribe,
+    /// Print the version of the running instance.
     Version,
-    /// Request an error from the running niri instance.
+    /// Request an error from the running instance.
     RequestError,
     /// Print the overview state.
     OverviewState,

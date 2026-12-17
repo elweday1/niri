@@ -949,6 +949,9 @@ impl State {
                 let (token, _) = self.niri.activation_state.create_external_token(None);
                 spawn_sh(command, Some(token.clone()));
             }
+            Action::Emit(topic) => {
+                self.ipc_emit_event(sauce_compositor_ipc::Event::CustomBindTriggered { topic });
+            }
             Action::DoScreenTransition(delay_ms) => {
                 self.backend.with_primary_renderer(|renderer| {
                     self.niri.do_screen_transition(renderer, delay_ms);
@@ -2477,8 +2480,25 @@ impl State {
                 self.niri.queue_redraw_all();
             }
             Action::LoadConfigFile(path) => {
-                if let Some(watcher) = &self.niri.config_file_watcher {
-                    watcher.load_config(path);
+                let target = path
+                    .map(std::path::PathBuf::from)
+                    .unwrap_or_else(|| self.niri.state_path.clone());
+                match sauce_compositor_config::load_state_file(&target) {
+                    Ok((new_state, config)) => {
+                        self.niri.committed_state = new_state;
+                        self.niri.preview_state = None;
+                        self.reload_config(Ok(config));
+                        self.ipc_emit_event(sauce_compositor_ipc::Event::StateChanged {
+                            ephemeral: false,
+                        });
+                    }
+                    Err(err) => {
+                        warn!("failed to load state file {}: {err}", target.display());
+                        self.ipc_emit_event(sauce_compositor_ipc::Event::CompositorError {
+                            message: err.0,
+                            code: String::from("STATE_LOAD_ERROR"),
+                        });
+                    }
                 }
             }
             Action::MruConfirm => {

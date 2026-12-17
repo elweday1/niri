@@ -186,7 +186,6 @@ use crate::ui::screen_transition::{self, ScreenTransition};
 use crate::utils::scale::{closest_representable_scale, guess_monitor_scale};
 use crate::utils::spawning::{CHILD_DISPLAY, CHILD_ENV};
 use crate::utils::vblank_throttle::VBlankThrottle;
-use crate::utils::watcher::Watcher;
 use crate::utils::xwayland::satellite::Satellite;
 use crate::utils::{
     center, center_f64, get_monotonic_time, ipc_transform_to_smithay, is_mapped, logical_output,
@@ -220,8 +219,6 @@ pub struct Niri {
     /// reloading the config from disk to determine if the output configuration should be reloaded
     /// (and transient changes dropped).
     pub config_file_output_config: sauce_compositor_config::Outputs,
-
-    pub config_file_watcher: Option<Watcher>,
 
     pub event_loop: LoopHandle<'static, State>,
     pub scheduler: Scheduler<()>,
@@ -452,6 +449,10 @@ pub struct Niri {
 
     pub pick_window: Option<async_channel::Sender<Option<MappedId>>>,
     pub pick_color: Option<async_channel::Sender<Option<sauce_compositor_ipc::PickedColor>>>,
+
+    pub committed_state: sauce_compositor_ipc::CompositorState,
+    pub preview_state: Option<sauce_compositor_ipc::CompositorState>,
+    pub state_path: PathBuf,
 
     pub debug_draw_opaque_regions: bool,
     pub debug_draw_damage: bool,
@@ -1701,6 +1702,102 @@ impl State {
         self.ipc_keyboard_layouts_changed();
     }
 
+    pub fn current_compositor_state(&self) -> &sauce_compositor_ipc::CompositorState {
+        self.niri
+            .preview_state
+            .as_ref()
+            .unwrap_or(&self.niri.committed_state)
+    }
+
+    pub fn apply_state_patch(
+        &mut self,
+        patch: sauce_compositor_ipc::StatePatch,
+    ) -> Result<(), String> {
+        let base = self.current_compositor_state();
+        let next = base.apply_patch(&patch)?;
+        let config = Config::from_compositor_state(&next).map_err(|e| e.0)?;
+        if patch.ephemeral {
+            self.niri.preview_state = Some(next);
+        } else {
+            self.niri.committed_state = next;
+            self.niri.preview_state = None;
+        }
+        self.reload_config(Ok(config));
+        self.ipc_emit_event(sauce_compositor_ipc::Event::StateChanged {
+            ephemeral: patch.ephemeral,
+        });
+        Ok(())
+    }
+
+    pub fn apply_full_state(
+        &mut self,
+        new_state: sauce_compositor_ipc::CompositorState,
+    ) -> Result<(), String> {
+        let config = Config::from_compositor_state(&new_state).map_err(|e| e.0)?;
+        self.niri.committed_state = new_state;
+        self.niri.preview_state = None;
+        self.reload_config(Ok(config));
+        self.ipc_emit_event(sauce_compositor_ipc::Event::StateChanged { ephemeral: false });
+        Ok(())
+    }
+
+    pub fn revert_ephemeral_state(&mut self) -> Result<(), String> {
+        if self.niri.preview_state.take().is_some() {
+            let config =
+                Config::from_compositor_state(&self.niri.committed_state).map_err(|e| e.0)?;
+            self.reload_config(Ok(config));
+            self.ipc_emit_event(sauce_compositor_ipc::Event::StateChanged { ephemeral: false });
+        }
+        Ok(())
+    }
+
+    pub fn save_committed_state(&self) -> Result<String, String> {
+        sauce_compositor_config::save_state_atomic(
+            &self.niri.state_path,
+            &self.niri.committed_state,
+        )
+        .map_err(|e| e.0)?;
+        Ok(self.niri.state_path.display().to_string())
+    }
+
+    pub fn add_bind(&mut self, spec: sauce_compositor_ipc::BindSpec) -> Result<(), String> {
+        spec.validate()?;
+        let mut next = self.niri.committed_state.clone();
+        next.binds.retain(|b| b.key != spec.key);
+        next.binds.push(spec);
+        self.apply_full_state(next)
+    }
+
+    pub fn remove_bind(&mut self, key: &str) -> Result<(), String> {
+        let mut next = self.niri.committed_state.clone();
+        let before = next.binds.len();
+        next.binds.retain(|b| b.key != key);
+        if next.binds.len() == before {
+            return Err(format!("bind '{key}' not found"));
+        }
+        self.apply_full_state(next)
+    }
+
+    pub fn add_window_rule(
+        &mut self,
+        rule: sauce_compositor_ipc::WindowRule,
+    ) -> Result<(), String> {
+        rule.validate()?;
+        let mut next = self.niri.committed_state.clone();
+        next.window_rules.push(rule);
+        self.apply_full_state(next)
+    }
+
+    pub fn add_layer_rule(
+        &mut self,
+        rule: sauce_compositor_ipc::LayerRule,
+    ) -> Result<(), String> {
+        rule.validate()?;
+        let mut next = self.niri.committed_state.clone();
+        next.layer_rules.push(rule);
+        self.apply_full_state(next)
+    }
+
     pub fn reload_config(&mut self, config: Result<Config, ()>) {
         let _span = tracy_client::span!("State::reload_config");
 
@@ -2803,7 +2900,6 @@ impl Niri {
         let mut niri = Self {
             config,
             config_file_output_config,
-            config_file_watcher: None,
 
             event_loop,
             scheduler,
@@ -2937,6 +3033,10 @@ impl Niri {
 
             pick_window: None,
             pick_color: None,
+
+            committed_state: sauce_compositor_ipc::CompositorState::rescue_defaults(),
+            preview_state: None,
+            state_path: sauce_compositor_config::default_state_path(),
 
             debug_draw_opaque_regions: false,
             debug_draw_damage: false,

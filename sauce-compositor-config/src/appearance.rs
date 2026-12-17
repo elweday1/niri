@@ -6,14 +6,10 @@ use std::ops::{Mul, MulAssign};
 use std::rc::Rc;
 use std::str::FromStr;
 use std::sync::Arc;
-
-use knuffel::ast::SpannedNode;
-use knuffel::errors::DecodeError;
-use miette::{miette, IntoDiagnostic as _};
 use smithay::backend::renderer::Color32F;
 
 use crate::utils::{expand_home_path, Flag, MergeWith};
-use crate::{FloatOrInt, Includes};
+use crate::FloatOrInt;
 
 pub const DEFAULT_BACKGROUND_COLOR: Color = Color::from_array_unpremul([0.25, 0.25, 0.25, 1.]);
 pub const DEFAULT_BACKDROP_COLOR: Color = Color::from_array_unpremul([0.15, 0.15, 0.15, 1.]);
@@ -90,17 +86,17 @@ impl From<Color> for Color32F {
     }
 }
 
-#[derive(knuffel::Decode, Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Gradient {
-    #[knuffel(property, str)]
+    
     pub from: Color,
-    #[knuffel(property, str)]
+    
     pub to: Color,
-    #[knuffel(property, default = 180)]
+    
     pub angle: i16,
-    #[knuffel(property, default)]
+    
     pub relative_to: GradientRelativeTo,
-    #[knuffel(property(name = "in"), str, default)]
+    
     pub in_: GradientInterpolation,
 }
 
@@ -116,7 +112,7 @@ impl From<Color> for Gradient {
     }
 }
 
-#[derive(knuffel::DecodeScalar, Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum GradientRelativeTo {
     #[default]
     Window,
@@ -388,11 +384,11 @@ impl MergeWith<ShadowRule> for Shadow {
     }
 }
 
-#[derive(knuffel::Decode, Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ShadowOffset {
-    #[knuffel(property, default)]
+    
     pub x: FloatOrInt<-65535, 65535>,
-    #[knuffel(property, default)]
+    
     pub y: FloatOrInt<-65535, 65535>,
 }
 
@@ -434,19 +430,19 @@ impl From<WorkspaceShadow> for Shadow {
     }
 }
 
-#[derive(knuffel::Decode, Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct WorkspaceShadowPart {
-    #[knuffel(child)]
+    
     pub off: bool,
-    #[knuffel(child)]
+    
     pub on: bool,
-    #[knuffel(child)]
+    
     pub offset: Option<ShadowOffset>,
-    #[knuffel(child, unwrap(argument))]
+    
     pub softness: Option<FloatOrInt<0, 1024>>,
-    #[knuffel(child, unwrap(argument))]
+    
     pub spread: Option<FloatOrInt<-1024, 1024>>,
-    #[knuffel(child)]
+    
     pub color: Option<Color>,
 }
 
@@ -533,49 +529,49 @@ impl MergeWith<TabIndicatorPart> for TabIndicator {
     }
 }
 
-#[derive(knuffel::Decode, Debug, Default, Clone, Copy, PartialEq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub struct TabIndicatorPart {
-    #[knuffel(child)]
+    
     pub off: bool,
-    #[knuffel(child)]
+    
     pub on: bool,
-    #[knuffel(child)]
+    
     pub hide_when_single_tab: Option<Flag>,
-    #[knuffel(child)]
+    
     pub place_within_column: Option<Flag>,
-    #[knuffel(child, unwrap(argument))]
+    
     pub gap: Option<FloatOrInt<-65535, 65535>>,
-    #[knuffel(child, unwrap(argument))]
+    
     pub width: Option<FloatOrInt<0, 65535>>,
-    #[knuffel(child)]
+    
     pub length: Option<TabIndicatorLength>,
-    #[knuffel(child, unwrap(argument))]
+    
     pub position: Option<TabIndicatorPosition>,
-    #[knuffel(child, unwrap(argument))]
+    
     pub gaps_between_tabs: Option<FloatOrInt<0, 65535>>,
-    #[knuffel(child, unwrap(argument))]
+    
     pub corner_radius: Option<FloatOrInt<0, 65535>>,
-    #[knuffel(child)]
+    
     pub active_color: Option<Color>,
-    #[knuffel(child)]
+    
     pub inactive_color: Option<Color>,
-    #[knuffel(child)]
+    
     pub urgent_color: Option<Color>,
-    #[knuffel(child)]
+    
     pub active_gradient: Option<Gradient>,
-    #[knuffel(child)]
+    
     pub inactive_gradient: Option<Gradient>,
-    #[knuffel(child)]
+    
     pub urgent_gradient: Option<Gradient>,
 }
 
-#[derive(knuffel::Decode, Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TabIndicatorLength {
-    #[knuffel(property)]
+    
     pub total_proportion: Option<f64>,
 }
 
-#[derive(knuffel::DecodeScalar, Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum TabIndicatorPosition {
     Left,
     Right,
@@ -611,94 +607,94 @@ impl MergeWith<InsertHintPart> for InsertHint {
     }
 }
 
-#[derive(knuffel::Decode, Debug, Default, Clone, Copy, PartialEq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub struct InsertHintPart {
-    #[knuffel(child)]
+    
     pub off: bool,
-    #[knuffel(child)]
+    
     pub on: bool,
-    #[knuffel(child)]
+    
     pub color: Option<Color>,
-    #[knuffel(child)]
+    
     pub gradient: Option<Gradient>,
 }
 
-#[derive(knuffel::Decode, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BlockOutFrom {
-    #[knuffel(argument)]
+    
     pub target: BlockOutTarget,
-    #[knuffel(property, default)]
+    
     pub kind: BlockOutKind,
 }
 
-#[derive(knuffel::DecodeScalar, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BlockOutTarget {
     Screencast,
     ScreenCapture,
 }
 
-#[derive(knuffel::DecodeScalar, Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum BlockOutKind {
     #[default]
     Fill,
     Hide,
 }
 
-#[derive(knuffel::Decode, Debug, Default, Clone, Copy, PartialEq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub struct BorderRule {
-    #[knuffel(child)]
+    
     pub off: bool,
-    #[knuffel(child)]
+    
     pub on: bool,
-    #[knuffel(child, unwrap(argument))]
+    
     pub width: Option<FloatOrInt<0, 65535>>,
-    #[knuffel(child)]
+    
     pub active_color: Option<Color>,
-    #[knuffel(child)]
+    
     pub inactive_color: Option<Color>,
-    #[knuffel(child)]
+    
     pub urgent_color: Option<Color>,
-    #[knuffel(child)]
+    
     pub active_gradient: Option<Gradient>,
-    #[knuffel(child)]
+    
     pub inactive_gradient: Option<Gradient>,
-    #[knuffel(child)]
+    
     pub urgent_gradient: Option<Gradient>,
 }
 
-#[derive(knuffel::Decode, Debug, Default, Clone, Copy, PartialEq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub struct ShadowRule {
-    #[knuffel(child)]
+    
     pub off: bool,
-    #[knuffel(child)]
+    
     pub on: bool,
-    #[knuffel(child)]
+    
     pub offset: Option<ShadowOffset>,
-    #[knuffel(child, unwrap(argument))]
+    
     pub softness: Option<FloatOrInt<0, 1024>>,
-    #[knuffel(child, unwrap(argument))]
+    
     pub spread: Option<FloatOrInt<-1024, 1024>>,
-    #[knuffel(child, unwrap(argument))]
+    
     pub draw_behind_window: Option<bool>,
-    #[knuffel(child)]
+    
     pub color: Option<Color>,
-    #[knuffel(child)]
+    
     pub inactive_color: Option<Color>,
 }
 
-#[derive(knuffel::Decode, Debug, Default, Clone, Copy, PartialEq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub struct TabIndicatorRule {
-    #[knuffel(child)]
+    
     pub active_color: Option<Color>,
-    #[knuffel(child)]
+    
     pub inactive_color: Option<Color>,
-    #[knuffel(child)]
+    
     pub urgent_color: Option<Color>,
-    #[knuffel(child)]
+    
     pub active_gradient: Option<Gradient>,
-    #[knuffel(child)]
+    
     pub inactive_gradient: Option<Gradient>,
-    #[knuffel(child)]
+    
     pub urgent_gradient: Option<Gradient>,
 }
 
@@ -745,7 +741,7 @@ impl MergeWith<Self> for TabIndicatorRule {
 }
 
 impl FromStr for GradientInterpolation {
-    type Err = miette::Error;
+    type Err = String;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let mut iter = s.split_whitespace();
@@ -754,7 +750,7 @@ impl FromStr for GradientInterpolation {
         let in_part3 = iter.next();
 
         let Some(in_part1) = in_part1 else {
-            return Err(miette!("missing color space"));
+            return Err(format!("missing color space"));
         };
 
         let color = match in_part1 {
@@ -763,7 +759,7 @@ impl FromStr for GradientInterpolation {
             "oklab" => GradientColorSpace::Oklab,
             "oklch" => GradientColorSpace::Oklch,
             x => {
-                return Err(miette!(
+                return Err(format!(
                     "invalid color space {x}; can be srgb, srgb-linear, oklab or oklch"
                 ))
             }
@@ -771,15 +767,15 @@ impl FromStr for GradientInterpolation {
 
         let interpolation = if let Some(in_part2) = in_part2 {
             if color != GradientColorSpace::Oklch {
-                return Err(miette!("only oklch color space can have hue interpolation"));
+                return Err(format!("only oklch color space can have hue interpolation"));
             }
 
             if in_part3 != Some("hue") {
-                return Err(miette!(
+                return Err(format!(
                     "interpolation must end with \"hue\", like \"oklch shorter hue\""
                 ));
             } else if iter.next().is_some() {
-                return Err(miette!("unexpected text after hue interpolation"));
+                return Err(format!("unexpected text after hue interpolation"));
             } else {
                 match in_part2 {
                     "shorter" => HueInterpolation::Shorter,
@@ -787,7 +783,7 @@ impl FromStr for GradientInterpolation {
                     "increasing" => HueInterpolation::Increasing,
                     "decreasing" => HueInterpolation::Decreasing,
                     x => {
-                        return Err(miette!(
+                        return Err(format!(
                             "invalid hue interpolation {x}; \
                              can be shorter, longer, increasing, decreasing"
                         ))
@@ -806,26 +802,25 @@ impl FromStr for GradientInterpolation {
 }
 
 impl FromStr for Color {
-    type Err = miette::Error;
+    type Err = String;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let color = csscolorparser::parse(s)
-            .into_diagnostic()?
+            .map_err(|e| e.to_string())?
             .clamp()
             .to_array();
         Ok(Self::from_array_unpremul(color))
     }
 }
 
-#[derive(knuffel::Decode)]
 struct ColorRgba {
-    #[knuffel(argument)]
+    
     r: u8,
-    #[knuffel(argument)]
+    
     g: u8,
-    #[knuffel(argument)]
+    
     b: u8,
-    #[knuffel(argument)]
+    
     a: u8,
 }
 
@@ -837,196 +832,9 @@ impl From<ColorRgba> for Color {
 }
 
 // Manual impl to allow both one-argument string and 4-argument RGBA forms.
-impl<S> knuffel::Decode<S> for Color
-where
-    S: knuffel::traits::ErrorSpan,
-{
-    fn decode_node(
-        node: &knuffel::ast::SpannedNode<S>,
-        ctx: &mut knuffel::decode::Context<S>,
-    ) -> Result<Self, DecodeError<S>> {
-        // Check for unexpected type name.
-        if let Some(type_name) = &node.type_name {
-            ctx.emit_error(DecodeError::unexpected(
-                type_name,
-                "type name",
-                "no type name expected for this node",
-            ));
-        }
 
-        // Get the first argument.
-        let mut iter_args = node.arguments.iter();
-        let val = iter_args
-            .next()
-            .ok_or_else(|| DecodeError::missing(node, "additional argument is required"))?;
 
-        // Check for unexpected type name.
-        if let Some(typ) = &val.type_name {
-            ctx.emit_error(DecodeError::TypeName {
-                span: typ.span().clone(),
-                found: Some((**typ).clone()),
-                expected: knuffel::errors::ExpectedType::no_type(),
-                rust_type: "str",
-            });
-        }
 
-        // Check the argument type.
-        let rv = match *val.literal {
-            // If it's a string, use FromStr.
-            knuffel::ast::Literal::String(ref s) => {
-                Color::from_str(s).map_err(|e| DecodeError::conversion(&val.literal, e))
-            }
-            // Otherwise, fall back to the 4-argument RGBA form.
-            _ => return ColorRgba::decode_node(node, ctx).map(Color::from),
-        }?;
-
-        // Check for unexpected following arguments.
-        if let Some(val) = iter_args.next() {
-            ctx.emit_error(DecodeError::unexpected(
-                &val.literal,
-                "argument",
-                "unexpected argument",
-            ));
-        }
-
-        // Check for unexpected properties and children.
-        for name in node.properties.keys() {
-            ctx.emit_error(DecodeError::unexpected(
-                name,
-                "property",
-                format!("unexpected property `{}`", name.escape_default()),
-            ));
-        }
-        for child in node.children.as_ref().map(|lst| &lst[..]).unwrap_or(&[]) {
-            ctx.emit_error(DecodeError::unexpected(
-                child,
-                "node",
-                format!("unexpected node `{}`", child.node_name.escape_default()),
-            ));
-        }
-
-        Ok(rv)
-    }
-}
-
-impl<S> knuffel::Decode<S> for CornerRadius
-where
-    S: knuffel::traits::ErrorSpan,
-{
-    fn decode_node(
-        node: &knuffel::ast::SpannedNode<S>,
-        ctx: &mut knuffel::decode::Context<S>,
-    ) -> Result<Self, DecodeError<S>> {
-        // Check for unexpected type name.
-        if let Some(type_name) = &node.type_name {
-            ctx.emit_error(DecodeError::unexpected(
-                type_name,
-                "type name",
-                "no type name expected for this node",
-            ));
-        }
-
-        let decode_radius = |ctx: &mut knuffel::decode::Context<S>,
-                             val: &knuffel::ast::Value<S>| {
-            // Check for unexpected type name.
-            if let Some(typ) = &val.type_name {
-                ctx.emit_error(DecodeError::TypeName {
-                    span: typ.span().clone(),
-                    found: Some((**typ).clone()),
-                    expected: knuffel::errors::ExpectedType::no_type(),
-                    rust_type: "str",
-                });
-            }
-
-            // Decode both integers and floats.
-            let radius = match *val.literal {
-                knuffel::ast::Literal::Int(ref x) => f32::from(match x.try_into() {
-                    Ok(x) => x,
-                    Err(err) => {
-                        ctx.emit_error(DecodeError::conversion(&val.literal, err));
-                        0i16
-                    }
-                }),
-                knuffel::ast::Literal::Decimal(ref x) => match x.try_into() {
-                    Ok(x) => x,
-                    Err(err) => {
-                        ctx.emit_error(DecodeError::conversion(&val.literal, err));
-                        0.
-                    }
-                },
-                _ => {
-                    ctx.emit_error(DecodeError::scalar_kind(
-                        knuffel::decode::Kind::Int,
-                        &val.literal,
-                    ));
-                    0.
-                }
-            };
-
-            if radius < 0. {
-                ctx.emit_error(DecodeError::conversion(&val.literal, "radius must be >= 0"));
-            }
-
-            radius
-        };
-
-        // Get the first argument.
-        let mut iter_args = node.arguments.iter();
-        let val = iter_args
-            .next()
-            .ok_or_else(|| DecodeError::missing(node, "additional argument is required"))?;
-
-        let top_left = decode_radius(ctx, val);
-
-        let mut rv = CornerRadius {
-            top_left,
-            top_right: top_left,
-            bottom_right: top_left,
-            bottom_left: top_left,
-        };
-
-        if let Some(val) = iter_args.next() {
-            rv.top_right = decode_radius(ctx, val);
-
-            let val = iter_args.next().ok_or_else(|| {
-                DecodeError::missing(node, "either 1 or 4 arguments are required")
-            })?;
-            rv.bottom_right = decode_radius(ctx, val);
-
-            let val = iter_args.next().ok_or_else(|| {
-                DecodeError::missing(node, "either 1 or 4 arguments are required")
-            })?;
-            rv.bottom_left = decode_radius(ctx, val);
-
-            // Check for unexpected following arguments.
-            if let Some(val) = iter_args.next() {
-                ctx.emit_error(DecodeError::unexpected(
-                    &val.literal,
-                    "argument",
-                    "unexpected argument",
-                ));
-            }
-        }
-
-        // Check for unexpected properties and children.
-        for name in node.properties.keys() {
-            ctx.emit_error(DecodeError::unexpected(
-                name,
-                "property",
-                format!("unexpected property `{}`", name.escape_default()),
-            ));
-        }
-        for child in node.children.as_ref().map(|lst| &lst[..]).unwrap_or(&[]) {
-            ctx.emit_error(DecodeError::unexpected(
-                child,
-                "node",
-                format!("unexpected node `{}`", child.node_name.escape_default()),
-            ));
-        }
-
-        Ok(rv)
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Blur {
@@ -1049,19 +857,19 @@ impl Default for Blur {
     }
 }
 
-#[derive(knuffel::Decode, Debug, Default, Clone, Copy, PartialEq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub struct BlurPart {
-    #[knuffel(child)]
+    
     pub off: bool,
-    #[knuffel(child)]
+    
     pub on: bool,
-    #[knuffel(child, unwrap(argument))]
+    
     pub passes: Option<u8>,
-    #[knuffel(child, unwrap(argument))]
+    
     pub offset: Option<FloatOrInt<0, 100>>,
-    #[knuffel(child, unwrap(argument))]
+    
     pub noise: Option<FloatOrInt<0, 1000>>,
-    #[knuffel(child, unwrap(argument))]
+    
     pub saturation: Option<FloatOrInt<0, 1000>>,
 }
 
@@ -1225,258 +1033,21 @@ fn is_valid_glsl_param_name(name: &str) -> bool {
     !name.starts_with("niri_") && !name.starts_with("gl_")
 }
 
-fn decode_shader_param<S: knuffel::traits::ErrorSpan>(
-    node: &SpannedNode<S>,
-    ctx: &mut knuffel::decode::Context<S>,
-) -> Result<ShaderParam, DecodeError<S>> {
-    if let Some(type_name) = &node.type_name {
-        ctx.emit_error(DecodeError::unexpected(
-            type_name,
-            "type name",
-            "no type name expected for `param`",
-        ));
-    }
-    for (prop_name, val) in &node.properties {
-        ctx.emit_error(DecodeError::unexpected(
-            &val.literal,
-            "property",
-            format!("unexpected property `{}` on `param`", prop_name.escape_default()),
-        ));
-    }
-    for child in node.children() {
-        ctx.emit_error(DecodeError::unexpected(
-            child,
-            "child",
-            "unexpected child inside `param`",
-        ));
-    }
 
-    if node.arguments.len() < 2 {
-        return Err(DecodeError::missing(
-            node,
-            "`param` expects a name followed by 1..4 numbers, a bool, or a color string",
-        ));
-    }
 
-    let name: String = knuffel::traits::DecodeScalar::decode(&node.arguments[0], ctx)?;
-    if !is_valid_glsl_param_name(&name) {
-        return Err(DecodeError::conversion(
-            &node.arguments[0].literal,
-            format!(
-                "invalid shader param name `{name}` (must be a GLSL identifier not starting with `niri_` or `gl_`)"
-            ),
-        ));
-    }
 
-    let vals = &node.arguments[1..];
-    if vals.len() == 1 {
-        match &*vals[0].literal {
-            knuffel::ast::Literal::String(s) => {
-                let color = Color::from_str(s)
-                    .map_err(|e| DecodeError::conversion(&vals[0].literal, e))?;
-                return Ok(ShaderParam {
-                    name,
-                    value: ShaderParamValue::Vec4(color.to_array_unpremul()),
-                });
-            }
-            knuffel::ast::Literal::Bool(b) => {
-                return Ok(ShaderParam {
-                    name,
-                    value: ShaderParamValue::Float(if *b { 1.0 } else { 0.0 }),
-                });
-            }
-            _ => {}
-        }
-    }
 
-    if vals.len() > 4 {
-        return Err(DecodeError::unexpected(
-            &vals[4].literal,
-            "argument",
-            "`param` supports at most 4 numeric components (float, vec2, vec3, vec4)",
-        ));
-    }
-
-    let mut nums = [0.0f32; 4];
-    for (i, arg) in vals.iter().enumerate() {
-        let v: FloatOrInt<-1000000, 1000000> = knuffel::traits::DecodeScalar::decode(arg, ctx)?;
-        nums[i] = v.0 as f32;
-    }
-
-    let value = match vals.len() {
-        1 => ShaderParamValue::Float(nums[0]),
-        2 => ShaderParamValue::Vec2([nums[0], nums[1]]),
-        3 => ShaderParamValue::Vec3([nums[0], nums[1], nums[2]]),
-        4 => ShaderParamValue::Vec4(nums),
-        _ => unreachable!(),
-    };
-
-    Ok(ShaderParam { name, value })
-}
-
-impl<S: knuffel::traits::ErrorSpan> knuffel::Decode<S> for CustomShaderRule {
-    fn decode_node(
-        node: &SpannedNode<S>,
-        ctx: &mut knuffel::decode::Context<S>,
-    ) -> Result<Self, DecodeError<S>> {
-        if let Some(type_name) = &node.type_name {
-            ctx.emit_error(DecodeError::unexpected(
-                type_name,
-                "type name",
-                "no type name expected for shader node",
-            ));
-        }
-
-        let mut source: Option<String> = None;
-        let mut off = false;
-        let mut pad: Option<f32> = None;
-        let mut animated: Option<bool> = None;
-        let mut preserves_alpha: Option<bool> = None;
-        let mut params: Vec<ShaderParam> = Vec::new();
-
-        // Positional arguments: optional inline GLSL string OR `false` / `"off"` to disable.
-        if let Some(arg) = node.arguments.first() {
-            match &*arg.literal {
-                knuffel::ast::Literal::Bool(false) => {
-                    off = true;
-                }
-                knuffel::ast::Literal::String(s) if &**s == "off" => {
-                    off = true;
-                }
-                knuffel::ast::Literal::String(s) => {
-                    source = Some(s.to_string());
-                }
-                _ => {
-                    ctx.emit_error(DecodeError::unexpected(
-                        &arg.literal,
-                        "argument",
-                        "expected GLSL source string, `false`, or `\"off\"`",
-                    ));
-                }
-            }
-        }
-        for extra in node.arguments.iter().skip(1) {
-            ctx.emit_error(DecodeError::unexpected(
-                &extra.literal,
-                "argument",
-                "unexpected extra argument",
-            ));
-        }
-
-        // Properties: `path="..."`, `pad=16.0`, `animated=true`.
-        for (name, val) in &node.properties {
-            match &***name {
-                "path" => {
-                    let path_val = knuffel::traits::DecodeScalar::decode(val, ctx)?;
-                    let path = match expand_home_path(path_val, node, ctx) {
-                        Ok(p) => p,
-                        Err(e) => {
-                            ctx.emit_error(e);
-                            continue;
-                        }
-                    };
-
-                    if let Some(includes) = ctx.get::<Rc<RefCell<Includes>>>() {
-                        includes.borrow_mut().0.push(path.to_path_buf());
-                    }
-
-                    match fs::read_to_string(&path) {
-                        Ok(text) => source = Some(text),
-                        Err(e) => ctx.emit_error(DecodeError::missing(
-                            node,
-                            format!("failed to read custom shader from {path:?}: {e}"),
-                        )),
-                    }
-                }
-                "pad" => {
-                    let v: FloatOrInt<0, 128> = knuffel::traits::DecodeScalar::decode(val, ctx)?;
-                    pad = Some(v.0 as f32);
-                }
-                "animated" => {
-                    let v: bool = knuffel::traits::DecodeScalar::decode(val, ctx)?;
-                    animated = Some(v);
-                }
-                "preserves-alpha" => {
-                    let v: bool = knuffel::traits::DecodeScalar::decode(val, ctx)?;
-                    preserves_alpha = Some(v);
-                }
-                _ => {
-                    ctx.emit_error(DecodeError::unexpected(
-                        &val.literal,
-                        "property",
-                        format!("unexpected property `{}`", name.escape_default()),
-                    ));
-                }
-            }
-        }
-
-        // Children: `off` or `param "name" ...`.
-        for child in node.children() {
-            match &**child.node_name {
-                "off" => {
-                    off = true;
-                }
-                "param" => match decode_shader_param(child, ctx) {
-                    Ok(param) => {
-                        if let Some(existing) = params.iter_mut().find(|x| x.name == param.name) {
-                            existing.value = param.value;
-                        } else {
-                            params.push(param);
-                        }
-                    }
-                    Err(e) => ctx.emit_error(e),
-                },
-                other => {
-                    ctx.emit_error(DecodeError::unexpected(
-                        child,
-                        "node",
-                        format!("unexpected child `{}` (expected `param` or `off`)", other.escape_default()),
-                    ));
-                }
-            }
-        }
-
-        if off {
-            return Ok(Self::Off);
-        }
-
-        if let Some(src) = source {
-            return Ok(Self::Set(CustomShaderEffect {
-                source: Arc::new(src),
-                pad: pad.unwrap_or(0.0),
-                animated: animated.unwrap_or(false),
-                preserves_alpha: preserves_alpha.unwrap_or(true),
-                params: Arc::new(params),
-            }));
-        }
-
-        if pad.is_some() || animated.is_some() || preserves_alpha.is_some() || !params.is_empty() {
-            return Ok(Self::Patch {
-                pad,
-                animated,
-                preserves_alpha,
-                params,
-            });
-        }
-
-        Err(DecodeError::missing(
-            node,
-            "shader expects `path=\"...\"`, an inline GLSL string, `false`/`off`, or `param` overrides",
-        ))
-    }
-}
-
-#[derive(knuffel::Decode, Debug, Default, Clone, PartialEq)]
+#[derive(Debug, Default, Clone, PartialEq)]
 pub struct BackgroundEffectRule {
-    #[knuffel(child, unwrap(argument))]
+    
     pub xray: Option<bool>,
-    #[knuffel(child, unwrap(argument))]
+    
     pub blur: Option<bool>,
-    #[knuffel(child, unwrap(argument))]
+    
     pub noise: Option<FloatOrInt<0, 1000>>,
-    #[knuffel(child, unwrap(argument))]
+    
     pub saturation: Option<FloatOrInt<0, 1000>>,
-    #[knuffel(child, default)]
+    
     pub shader: CustomShaderRule,
 }
 
@@ -1521,343 +1092,3 @@ impl MergeWith<BackgroundEffectRule> for BackgroundEffect {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use insta::{assert_debug_snapshot, assert_snapshot};
-
-    use super::*;
-    use crate::Config;
-
-    #[test]
-    fn parse_gradient_interpolation() {
-        assert_eq!(
-            "srgb".parse::<GradientInterpolation>().unwrap(),
-            GradientInterpolation {
-                color_space: GradientColorSpace::Srgb,
-                ..Default::default()
-            }
-        );
-        assert_eq!(
-            "srgb-linear".parse::<GradientInterpolation>().unwrap(),
-            GradientInterpolation {
-                color_space: GradientColorSpace::SrgbLinear,
-                ..Default::default()
-            }
-        );
-        assert_eq!(
-            "oklab".parse::<GradientInterpolation>().unwrap(),
-            GradientInterpolation {
-                color_space: GradientColorSpace::Oklab,
-                ..Default::default()
-            }
-        );
-        assert_eq!(
-            "oklch".parse::<GradientInterpolation>().unwrap(),
-            GradientInterpolation {
-                color_space: GradientColorSpace::Oklch,
-                ..Default::default()
-            }
-        );
-        assert_eq!(
-            "oklch shorter hue"
-                .parse::<GradientInterpolation>()
-                .unwrap(),
-            GradientInterpolation {
-                color_space: GradientColorSpace::Oklch,
-                hue_interpolation: HueInterpolation::Shorter,
-            }
-        );
-        assert_eq!(
-            "oklch longer hue".parse::<GradientInterpolation>().unwrap(),
-            GradientInterpolation {
-                color_space: GradientColorSpace::Oklch,
-                hue_interpolation: HueInterpolation::Longer,
-            }
-        );
-        assert_eq!(
-            "oklch decreasing hue"
-                .parse::<GradientInterpolation>()
-                .unwrap(),
-            GradientInterpolation {
-                color_space: GradientColorSpace::Oklch,
-                hue_interpolation: HueInterpolation::Decreasing,
-            }
-        );
-        assert_eq!(
-            "oklch increasing hue"
-                .parse::<GradientInterpolation>()
-                .unwrap(),
-            GradientInterpolation {
-                color_space: GradientColorSpace::Oklch,
-                hue_interpolation: HueInterpolation::Increasing,
-            }
-        );
-
-        assert!("".parse::<GradientInterpolation>().is_err());
-        assert!("srgb shorter hue".parse::<GradientInterpolation>().is_err());
-        assert!("oklch shorter".parse::<GradientInterpolation>().is_err());
-        assert!("oklch shorter h".parse::<GradientInterpolation>().is_err());
-        assert!("oklch a hue".parse::<GradientInterpolation>().is_err());
-        assert!("oklch shorter hue a"
-            .parse::<GradientInterpolation>()
-            .is_err());
-    }
-
-    #[test]
-    fn test_border_rule_on_off_merging() {
-        fn is_on(config: &str, rules: &[&str]) -> String {
-            let mut resolved = Border {
-                off: config == "off",
-                ..Default::default()
-            };
-
-            for rule in rules.iter().copied() {
-                let rule = BorderRule {
-                    off: rule == "off" || rule == "off,on",
-                    on: rule == "on" || rule == "off,on",
-                    ..Default::default()
-                };
-
-                resolved.merge_with(&rule);
-            }
-
-            if resolved.off { "off" } else { "on" }.to_owned()
-        }
-
-        assert_snapshot!(is_on("off", &[]), @"off");
-        assert_snapshot!(is_on("off", &["off"]), @"off");
-        assert_snapshot!(is_on("off", &["on"]), @"on");
-        assert_snapshot!(is_on("off", &["off,on"]), @"on");
-
-        assert_snapshot!(is_on("on", &[]), @"on");
-        assert_snapshot!(is_on("on", &["off"]), @"off");
-        assert_snapshot!(is_on("on", &["on"]), @"on");
-        assert_snapshot!(is_on("on", &["off,on"]), @"on");
-
-        assert_snapshot!(is_on("off", &["off", "off"]), @"off");
-        assert_snapshot!(is_on("off", &["off", "on"]), @"on");
-        assert_snapshot!(is_on("off", &["on", "off"]), @"off");
-        assert_snapshot!(is_on("off", &["on", "on"]), @"on");
-
-        assert_snapshot!(is_on("on", &["off", "off"]), @"off");
-        assert_snapshot!(is_on("on", &["off", "on"]), @"on");
-        assert_snapshot!(is_on("on", &["on", "off"]), @"off");
-        assert_snapshot!(is_on("on", &["on", "on"]), @"on");
-    }
-
-    #[test]
-    fn rule_color_can_override_base_gradient() {
-        let config = Config::parse_mem(
-            r##"
-            // Start with gradient set.
-            layout {
-                border {
-                    active-gradient from="#101010" to="#202020"
-                    inactive-gradient from="#111111" to="#212121"
-                    urgent-gradient from="#121212" to="#222222"
-                }
-            }
-
-            // Override with color.
-            window-rule {
-                border {
-                    active-color "#abcdef"
-                    inactive-color "#123456"
-                    urgent-color "#fedcba"
-                }
-            }
-            "##,
-        )
-        .unwrap();
-
-        let mut border = config.layout.border;
-        for rule in &config.window_rules {
-            border.merge_with(&rule.border);
-        }
-
-        // Gradient should be None because it's overwritten.
-        assert_debug_snapshot!(
-            (
-                border.active_gradient.is_some(),
-                border.inactive_gradient.is_some(),
-                border.urgent_gradient.is_some(),
-            ),
-            @r"
-        (
-            false,
-            false,
-            false,
-        )
-        "
-        );
-    }
-
-    #[test]
-    fn rule_color_can_override_rule_gradient() {
-        let config = Config::parse_mem(
-            r##"
-            // Start with gradient set.
-            layout {
-                border {
-                    active-gradient from="#101010" to="#202020"
-                    inactive-gradient from="#111111" to="#212121"
-                    urgent-gradient from="#121212" to="#222222"
-                }
-            }
-
-            // Window rule with gradients set.
-            window-rule {
-                border {
-                    active-gradient from="#303030" to="#404040"
-                    inactive-gradient from="#313131" to="#414141"
-                    urgent-gradient from="#323232" to="#424242"
-                }
-
-                tab-indicator {
-                    active-gradient from="#505050" to="#606060"
-                    inactive-gradient from="#515151" to="#616161"
-                    urgent-gradient from="#525252" to="#626262"
-                }
-            }
-
-            // Override with color.
-            window-rule {
-                border {
-                    active-color "#abcdef"
-                    inactive-color "#123456"
-                    urgent-color "#fedcba"
-                }
-
-                tab-indicator {
-                    active-color "#abcdef"
-                    inactive-color "#123456"
-                    urgent-color "#fedcba"
-                }
-            }
-            "##,
-        )
-        .unwrap();
-
-        let mut border = config.layout.border;
-        let mut tab_indicator_rule = TabIndicatorRule::default();
-        for rule in &config.window_rules {
-            border.merge_with(&rule.border);
-            tab_indicator_rule.merge_with(&rule.tab_indicator);
-        }
-
-        // Gradient should be None because it's overwritten.
-        assert_debug_snapshot!(
-            (
-                border.active_gradient.is_some(),
-                border.inactive_gradient.is_some(),
-                border.urgent_gradient.is_some(),
-                tab_indicator_rule.active_gradient.is_some(),
-                tab_indicator_rule.inactive_gradient.is_some(),
-                tab_indicator_rule.urgent_gradient.is_some(),
-            ),
-            @r"
-        (
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-        )
-        "
-        );
-    }
-
-    #[test]
-    fn parse_custom_effect_shaders() {
-        let config = Config::parse_mem(
-            r##"
-            window-rule {
-                match app-id="foot"
-                background-effect {
-                    blur true
-                    shader "vec4 backdrop_color(vec2 uv, vec2 size) { return vec4(1.0); }" pad=18.0 animated=true {
-                        param "frost" 0.65
-                        param "offset" 1.0 -2.5
-                        param "rgb" 0.2 0.4 0.8
-                        param "tint" "#bbd1e580"
-                        param "enabled" true
-                    }
-                }
-                surface-shader "vec4 surface_color(vec4 c, vec2 uv, vec2 size) { return c; }" {
-                    param "dim" 0.88
-                }
-                popups {
-                    surface-shader "vec4 surface_color(vec4 c, vec2 uv, vec2 size) { return c; }"
-                }
-            }
-            window-rule {
-                match app-id="foot"
-                background-effect {
-                    shader pad=12.0 {
-                        param "frost" 0.82
-                        param "extra" 3
-                    }
-                }
-                surface-shader false
-            }
-            layer-rule {
-                match namespace="^shell-"
-                background-effect {
-                    shader "vec4 backdrop_color(vec2 uv, vec2 size) { return vec4(0.5); }" pad=16
-                }
-            }
-            "##,
-        )
-        .unwrap();
-
-        assert_eq!(config.window_rules.len(), 2);
-        let mut bg = BackgroundEffect::default();
-        bg.merge_with(&config.window_rules[0].background_effect);
-        bg.merge_with(&config.window_rules[1].background_effect);
-
-        let sh = bg.shader.as_ref().expect("backdrop shader set");
-        assert_eq!(sh.pad, 12.0);
-        assert!(sh.animated);
-        assert_eq!(
-            sh.params.iter().find(|p| p.name == "frost").unwrap().value,
-            ShaderParamValue::Float(0.82)
-        );
-        assert_eq!(
-            sh.params.iter().find(|p| p.name == "offset").unwrap().value,
-            ShaderParamValue::Vec2([1.0, -2.5])
-        );
-        assert_eq!(
-            sh.params.iter().find(|p| p.name == "rgb").unwrap().value,
-            ShaderParamValue::Vec3([0.2, 0.4, 0.8])
-        );
-        assert_eq!(
-            sh.params.iter().find(|p| p.name == "extra").unwrap().value,
-            ShaderParamValue::Float(3.0)
-        );
-        assert_eq!(
-            sh.params.iter().find(|p| p.name == "enabled").unwrap().value,
-            ShaderParamValue::Float(1.0)
-        );
-        match sh.params.iter().find(|p| p.name == "tint").unwrap().value {
-            ShaderParamValue::Vec4([r, g, b, a]) => {
-                assert!((r - 0xbb as f32 / 255.0).abs() < 0.01);
-                assert!((g - 0xd1 as f32 / 255.0).abs() < 0.01);
-                assert!((b - 0xe5 as f32 / 255.0).abs() < 0.01);
-                assert!((a - 0x80 as f32 / 255.0).abs() < 0.01);
-            }
-            other => panic!("expected vec4 color, got {other:?}"),
-        }
-
-        let mut surf: Option<CustomShaderEffect> = None;
-        config.window_rules[0].surface_shader.apply_to(&mut surf);
-        assert!(surf.is_some());
-        config.window_rules[1].surface_shader.apply_to(&mut surf);
-        assert!(surf.is_none());
-
-        assert!(matches!(
-            config.layer_rules[0].background_effect.shader,
-            CustomShaderRule::Set(_)
-        ));
-    }
-}

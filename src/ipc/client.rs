@@ -1,14 +1,15 @@
-use std::io::{BufRead as _, ErrorKind};
+use std::io::{BufRead as _, ErrorKind, Read as _};
 use std::iter::Peekable;
 use std::path::Path;
-use std::{env, slice};
+use std::{env, fs, slice};
 
 use anyhow::{anyhow, bail, Context};
 use sauce_compositor_config::OutputName;
 use sauce_compositor_ipc::socket::Socket;
 use sauce_compositor_ipc::{
-    Action, Cast, CastKind, CastTarget, Event, KeyboardLayouts, LogicalOutput, Mode, Output,
-    OutputConfigChanged, Overview, Request, Response, Transform, Window, WindowLayout,
+    Action, BindAction, BindSpec, Cast, CastKind, CastTarget, CompositorState, Event,
+    KeyboardLayouts, LayerRule, LogicalOutput, Mode, Output, OutputConfigChanged, Overview,
+    Request, Response, StatePatch, Transform, Window, WindowLayout, WindowRule,
 };
 use serde_json::json;
 
@@ -30,6 +31,75 @@ pub fn handle_msg(mut msg: Msg, json: bool, print_request: bool) -> anyhow::Resu
     }
 
     let request = match &msg {
+        Msg::GetState => Request::GetState,
+        Msg::Patch {
+            json_patch,
+            ephemeral,
+        } => {
+            let raw = if json_patch == "-" {
+                let mut buf = String::new();
+                std::io::stdin()
+                    .read_to_string(&mut buf)
+                    .context("error reading patch JSON from stdin")?;
+                buf
+            } else {
+                json_patch.clone()
+            };
+            let mut patch: StatePatch =
+                serde_json::from_str(&raw).context("error parsing StatePatch JSON")?;
+            if *ephemeral {
+                patch.ephemeral = true;
+            }
+            Request::PatchState { patch }
+        }
+        Msg::Apply { json_or_file } => {
+            let raw = if Path::new(json_or_file).is_file() {
+                fs::read_to_string(json_or_file)
+                    .with_context(|| format!("error reading state file {json_or_file}"))?
+            } else {
+                json_or_file.clone()
+            };
+            let state: CompositorState =
+                serde_json::from_str(&raw).context("error parsing CompositorState JSON")?;
+            Request::ApplyState { state }
+        }
+        Msg::Save => Request::SaveState,
+        Msg::Revert => Request::RevertState,
+        Msg::Bind {
+            key,
+            remove,
+            emit,
+            spawn_sh,
+            action_json,
+        } => {
+            if *remove {
+                Request::RemoveBind { key: key.clone() }
+            } else {
+                let action = if let Some(topic) = emit {
+                    BindAction::Emit(topic.clone())
+                } else if let Some(cmd) = spawn_sh {
+                    BindAction::SpawnSh(cmd.clone())
+                } else if let Some(raw) = action_json {
+                    serde_json::from_str(raw).context("error parsing BindAction JSON")?
+                } else {
+                    bail!("specify one of --emit, --spawn-sh, --action-json, or --remove");
+                };
+                Request::AddBind(BindSpec::new(key.clone(), action))
+            }
+        }
+        Msg::Rule { window, layer } => {
+            if let Some(raw) = window {
+                let rule: WindowRule =
+                    serde_json::from_str(raw).context("error parsing WindowRule JSON")?;
+                Request::AddWindowRule(rule)
+            } else if let Some(raw) = layer {
+                let rule: LayerRule =
+                    serde_json::from_str(raw).context("error parsing LayerRule JSON")?;
+                Request::AddLayerRule(rule)
+            } else {
+                bail!("specify either --window <json> or --layer <json>");
+            }
+        }
         Msg::Version => Request::Version,
         Msg::Outputs => Request::Outputs,
         Msg::FocusedWindow => Request::FocusedWindow,
@@ -45,7 +115,7 @@ pub fn handle_msg(mut msg: Msg, json: bool, print_request: bool) -> anyhow::Resu
         Msg::Windows => Request::Windows,
         Msg::Layers => Request::Layers,
         Msg::KeyboardLayouts => Request::KeyboardLayouts,
-        Msg::EventStream => Request::EventStream,
+        Msg::Subscribe => Request::EventStream,
         Msg::RequestError => Request::ReturnError,
         Msg::OverviewState => Request::OverviewState,
         Msg::Casts => Request::Casts,
@@ -424,19 +494,49 @@ pub fn handle_msg(mut msg: Msg, json: bool, print_request: bool) -> anyhow::Resu
                 println!("{is_active}{idx} {name}");
             }
         }
-        Msg::EventStream => {
+        Msg::GetState => {
+            let Response::State(state) = response else {
+                bail!("unexpected response: expected State, got {response:?}");
+            };
+            let formatted = if json {
+                serde_json::to_string(&state).context("error formatting state")?
+            } else {
+                serde_json::to_string_pretty(&state).context("error formatting state")?
+            };
+            println!("{formatted}");
+        }
+        Msg::Patch { .. }
+        | Msg::Apply { .. }
+        | Msg::Revert
+        | Msg::Bind { .. }
+        | Msg::Rule { .. } => {
+            let Response::Handled = response else {
+                bail!("unexpected response: expected Handled, got {response:?}");
+            };
+            if json {
+                println!("{}", json!({"ok": true}));
+            }
+        }
+        Msg::Save => {
+            let Response::StateSaved { path } = response else {
+                bail!("unexpected response: expected StateSaved, got {response:?}");
+            };
+            if json {
+                println!("{}", json!({"saved": path}));
+            } else {
+                println!("Saved state to {path}");
+            }
+        }
+        Msg::Subscribe => {
             let Response::Handled = response else {
                 bail!("unexpected response: expected Handled, got {response:?}");
             };
 
-            if !json {
-                println!("Started reading events.");
-            }
-
             let mut read_event = socket.read_events();
             loop {
-                let event = read_event().context("error reading event from niri")?;
+                let event = read_event().context("error reading event from sauce-compositor")?;
 
+                // `subscribe` always emits NDJSON when `--json` is passed, or pretty lines otherwise.
                 if json {
                     let event = serde_json::to_string(&event).context("error formatting event")?;
                     println!("{event}");

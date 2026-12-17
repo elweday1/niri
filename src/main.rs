@@ -2,10 +2,11 @@
 extern crate tracing;
 
 use std::fmt::Write as _;
-use std::fs::File;
+use std::fs::{self, File};
 use std::io::{self, Write};
 use std::os::fd::FromRawFd;
-use std::path::PathBuf;
+use std::os::unix::fs::PermissionsExt as _;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::Ordering;
 use std::{env, mem};
@@ -14,7 +15,6 @@ use calloop::EventLoop;
 use clap::{CommandFactory, Parser};
 use clap_complete::Shell;
 use clap_complete_nushell::Nushell;
-use directories::ProjectDirs;
 use sauce_compositor::cli::{Cli, CompletionShell, Sub};
 #[cfg(feature = "dbus")]
 use sauce_compositor::dbus;
@@ -24,14 +24,16 @@ use sauce_compositor::utils::spawning::{
     spawn, spawn_sh, store_and_increase_nofile_rlimit, CHILD_DISPLAY, CHILD_ENV,
     REMOVE_ENV_RUST_BACKTRACE, REMOVE_ENV_RUST_LIB_BACKTRACE,
 };
-use sauce_compositor::utils::{cause_panic, version, watcher, xwayland, IS_SYSTEMD_SERVICE};
-use sauce_compositor_config::{Config, ConfigPath};
+use sauce_compositor::utils::{cause_panic, version, xwayland, IS_SYSTEMD_SERVICE};
+use sauce_compositor_config::{
+    default_init_script_path, default_state_path, load_state_file, Config,
+};
 use sauce_compositor_ipc::socket::SOCKET_PATH_ENV;
 use sd_notify::NotifyState;
 use smithay::reexports::wayland_server::Display;
 use tracing_subscriber::EnvFilter;
 
-const DEFAULT_LOG_FILTER: &str = "niri=debug,smithay::backend::renderer::gles=error";
+const DEFAULT_LOG_FILTER: &str = "sauce_compositor=debug,smithay::backend::renderer::gles=error";
 
 #[cfg(feature = "profile-with-tracy-allocations")]
 #[global_allocator]
@@ -71,10 +73,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cli = Cli::parse();
 
     if cli.session {
-        // If we're starting as a session, assume that the intention is to start on a TTY unless
-        // this is a WSL environment. Remove DISPLAY, WAYLAND_DISPLAY or WAYLAND_SOCKET from our
-        // environment if they are set, since they will cause the winit backend to be selected
-        // instead.
         if env::var_os("WSL_DISTRO_NAME").is_none() {
             if env::var_os("DISPLAY").is_some() {
                 warn!("running as a session but DISPLAY is set, removing it");
@@ -90,9 +88,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
 
-        // Set the current desktop for xdg-desktop-portal.
-        env::set_var("XDG_CURRENT_DESKTOP", "niri");
-        // Ensure the session type is set to Wayland for xdg-autostart and Qt apps.
+        env::set_var("XDG_CURRENT_DESKTOP", "sauce-compositor");
         env::set_var("XDG_SESSION_TYPE", "wayland");
     }
 
@@ -101,12 +97,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         match subcommand {
             Sub::Validate { config } => {
                 tracy_client::Client::start();
-
-                config_path(config).load().config?;
-                info!("config is valid");
+                let path = resolve_state_path(config);
+                load_state_file(&path)?;
+                info!("state file {} is valid", path.display());
                 return Ok(());
             }
-            Sub::Msg {
+            Sub::Ctl {
                 msg,
                 json,
                 print_request,
@@ -121,7 +117,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         clap_complete::generate(
                             Nushell,
                             &mut Cli::command(),
-                            "niri",
+                            "sauce-compositor",
                             &mut io::stdout(),
                         );
                     }
@@ -130,7 +126,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         clap_complete::generate(
                             generator,
                             &mut Cli::command(),
-                            "niri",
+                            "sauce-compositor",
                             &mut io::stdout(),
                         );
                     }
@@ -143,27 +139,40 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Needs to be done before starting Tracy, so that it applies to Tracy's threads.
     sauce_compositor::utils::signals::block_early().unwrap();
 
-    // Avoid starting Tracy for the `niri msg` code path since starting/stopping Tracy is a bit
-    // slow.
     tracy_client::Client::start();
-
-    // In on-demand mode, we must shut down Tracy manually to terminate the connection cleanly.
-    // Do it from a Drop impl here, so that it runs after the Drop code for all of the state created
-    // below, because some of those Drop impls themselves create Tracy spans.
     let _shutdown_tracy = ShutdownTracy;
 
-    info!("starting version {}", &version());
+    info!("starting sauce-compositor version {}", &version());
 
-    // Load the config.
-    let config_path = config_path(cli.config);
-    env::remove_var("NIRI_CONFIG");
-    let (config_created_at, config_load_result) = config_path.load_or_create();
-    let config_errored = config_load_result.config.is_err();
-    let mut config = config_load_result.config.unwrap_or_else(|err| {
-        warn!("{err:?}");
-        Config::load_default()
-    });
-    let config_includes = config_load_result.includes;
+    // Zero-lockout standalone boot:
+    // Load `$XDG_CONFIG_HOME/sauce-compositor/state.json` if present, otherwise boot cleanly with
+    // minimal rescue defaults.
+    let state_path = resolve_state_path(cli.config);
+    env::remove_var("SAUCE_COMPOSITOR_STATE");
+
+    let mut startup_error: Option<String> = None;
+    let (initial_state, mut config) = if state_path.exists() {
+        match load_state_file(&state_path) {
+            Ok(pair) => {
+                info!("loaded compositor state from {}", state_path.display());
+                pair
+            }
+            Err(err) => {
+                warn!(
+                    "failed to load {}: {err}; falling back to rescue defaults",
+                    state_path.display()
+                );
+                startup_error = Some(err.0);
+                Config::rescue_defaults()
+            }
+        }
+    } else {
+        info!(
+            "no state file at {}; booting with zero-lockout rescue defaults",
+            state_path.display()
+        );
+        Config::rescue_defaults()
+    };
 
     let spawn_at_startup = mem::take(&mut config.spawn_at_startup);
     let spawn_sh_at_startup = mem::take(&mut config.spawn_sh_at_startup);
@@ -179,8 +188,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Create the compositor.
     let display = Display::new().unwrap();
-
-    // Increase the buffer size so that it's harder to crash a frozen client with a 1000 Hz mouse.
     set_default_max_buffer_size(&display, 1024 * 1024);
 
     let mut state = State::new(
@@ -188,11 +195,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         event_loop.handle(),
         event_loop.get_signal(),
         display,
-        false,
+        cli.headless,
         true,
         cli.session,
     )
     .unwrap();
+
+    state.niri.committed_state = initial_state;
+    state.niri.state_path = state_path;
+
+    if cli.headless {
+        state
+            .backend
+            .headless()
+            .add_output(&mut state.niri, 1, (1920, 1080));
+        info!("headless mode active: attached virtual output headless-1 (1920x1080)");
+    }
 
     // Set WAYLAND_DISPLAY for children.
     let socket_name = state.niri.socket_name.as_deref().unwrap();
@@ -202,30 +220,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         socket_name.to_string_lossy()
     );
 
-    // Set NIRI_SOCKET for children.
+    // Export unified SAUCE_COMPOSITOR_SOCKET for children immediately.
     if let Some(ipc) = &state.niri.ipc_server {
-        let socket_path = ipc.socket_path.as_deref().unwrap();
-        env::set_var(SOCKET_PATH_ENV, socket_path);
-        info!("IPC listening on: {}", socket_path.to_string_lossy());
+        if let Some(socket_path) = ipc.socket_path.as_deref() {
+            env::set_var(SOCKET_PATH_ENV, socket_path);
+            info!("IPC listening on: {}", socket_path.to_string_lossy());
+        }
     }
 
-    // Setup xwayland-satellite integration.
-    xwayland::satellite::setup(&mut state);
-    if let Some(satellite) = &state.niri.satellite {
-        let name = satellite.display_name();
-        *CHILD_DISPLAY.write().unwrap() = Some(name.to_owned());
-        env::set_var("DISPLAY", name);
-        info!("listening on X11 socket: {name}");
-    } else {
-        // Avoid spawning children in the host X11.
-        env::remove_var("DISPLAY");
+    // Setup xwayland-satellite integration (skip in headless mode).
+    if !cli.headless {
+        xwayland::satellite::setup(&mut state);
+        if let Some(satellite) = &state.niri.satellite {
+            let name = satellite.display_name();
+            *CHILD_DISPLAY.write().unwrap() = Some(name.to_owned());
+            env::set_var("DISPLAY", name);
+            info!("listening on X11 socket: {name}");
+        } else {
+            env::remove_var("DISPLAY");
+        }
     }
 
     if cli.session {
-        // We're starting as a session. Import our variables.
         import_environment();
 
-        // Inhibit power key handling so we can suspend on it.
         #[cfg(feature = "dbus")]
         if !state.niri.config.borrow().input.disable_power_key_handling {
             if let Err(err) = state.niri.inhibit_power_key() {
@@ -235,26 +253,34 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     #[cfg(feature = "dbus")]
-    dbus::DBusServers::start(&mut state, cli.session);
+    if !cli.headless {
+        dbus::DBusServers::start(&mut state, cli.session);
+    }
 
     #[cfg(feature = "dbus")]
-    if cli.session {
+    if cli.session && !cli.headless {
         state.niri.a11y.start();
     }
 
-    if env::var_os("NIRI_DISABLE_SYSTEM_MANAGER_NOTIFY").is_none_or(|x| x != "1") {
-        // Notify systemd we're ready.
+    if env::var_os("SAUCE_DISABLE_SYSTEM_MANAGER_NOTIFY").is_none_or(|x| x != "1")
+        && !cli.headless
+    {
         if let Err(err) = sd_notify::notify(&[NotifyState::Ready]) {
             warn!("error notifying systemd: {err:?}");
         };
-
-        // Send ready notification to the NOTIFY_FD file descriptor.
         if let Err(err) = notify_fd() {
             warn!("error notifying fd: {err:?}");
         }
     }
 
-    watcher::setup(&mut state, &config_path, config_includes);
+    // Spawn executable `$XDG_CONFIG_HOME/sauce-compositor/init` if present (bspwmrc/river style).
+    if !cli.headless {
+        let init_path = default_init_script_path();
+        if is_executable_file(&init_path) {
+            info!("spawning init script: {}", init_path.display());
+            spawn(vec![init_path.into_os_string()], None);
+        }
+    }
 
     // Spawn commands from cli and auto-start.
     spawn(cli.command, None);
@@ -266,15 +292,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         spawn_sh(elem.command, None);
     }
 
-    // Emit config load status on IPC.
-    if config_errored {
+    // Emit startup error on IPC if state.json failed to parse.
+    if let Some(message) = startup_error {
         state.ipc_config_loaded(true);
         state.ipc_emit_event(sauce_compositor_ipc::Event::CompositorError {
-            message: String::from("Failed to parse configuration at startup"),
-            code: String::from("CONFIG_PARSE_ERROR"),
+            message,
+            code: String::from("STATE_LOAD_ERROR"),
         });
     }
-    let _ = config_created_at;
 
     // Run the compositor.
     event_loop
@@ -282,6 +307,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .unwrap();
 
     Ok(())
+}
+
+fn resolve_state_path(cli_path: Option<PathBuf>) -> PathBuf {
+    cli_path
+        .or_else(|| {
+            env::var_os("SAUCE_COMPOSITOR_STATE")
+                .filter(|x| !x.is_empty())
+                .map(PathBuf::from)
+        })
+        .unwrap_or_else(default_state_path)
+}
+
+fn is_executable_file(path: &Path) -> bool {
+    fs::metadata(path)
+        .map(|m| m.is_file() && (m.permissions().mode() & 0o111 != 0))
+        .unwrap_or(false)
 }
 
 fn import_environment() {
@@ -316,8 +357,6 @@ fn import_environment() {
             ),
         ])
         .spawn();
-    // Wait for the import process to complete, otherwise services will start too fast without
-    // environment variables available.
     match rv {
         Ok(mut child) => match child.wait() {
             Ok(status) => {
@@ -335,45 +374,6 @@ fn import_environment() {
     }
 }
 
-fn env_config_path() -> Option<PathBuf> {
-    env::var_os("NIRI_CONFIG")
-        .filter(|x| !x.is_empty())
-        .map(PathBuf::from)
-}
-
-fn default_config_path() -> Option<PathBuf> {
-    let Some(dirs) = ProjectDirs::from("", "", "niri") else {
-        warn!("error retrieving home directory");
-        return None;
-    };
-
-    let mut path = dirs.config_dir().to_owned();
-    path.push("config.kdl");
-    Some(path)
-}
-
-fn system_config_path() -> PathBuf {
-    PathBuf::from("/etc/niri/config.kdl")
-}
-
-fn config_path(cli_path: Option<PathBuf>) -> ConfigPath {
-    if let Some(explicit) = cli_path.or_else(env_config_path) {
-        return ConfigPath::Explicit(explicit);
-    }
-
-    let system_path = system_config_path();
-
-    if let Some(user_path) = default_config_path() {
-        ConfigPath::Regular {
-            user_path,
-            system_path,
-        }
-    } else {
-        // Couldn't find the home directory, or whatever.
-        ConfigPath::Explicit(system_path)
-    }
-}
-
 fn notify_fd() -> anyhow::Result<()> {
     let fd = match env::var("NOTIFY_FD") {
         Ok(notify_fd) => notify_fd.parse()?,
@@ -386,29 +386,21 @@ fn notify_fd() -> anyhow::Result<()> {
     Ok(())
 }
 
-// The wayland-server crate has set_default_max_buffer_size() under a libwayland_1_23 feature, but
-// this hard-requires libwayland-server >= 1.23 which is not present on e.g. Ubuntu 24.04. Since
-// calling this is an optional enhancement, do it optionally at runtime.
 fn set_default_max_buffer_size(display: &Display<State>, size: usize) {
     use std::ffi::c_void;
 
     unsafe {
-        // RTLD_NOLOAD ensures we only get a handle to the libwayland-server that wayland-rs has
-        // already loaded into this process, rather than potentially pulling in a different copy.
         let lib = libc::dlopen(
             c"libwayland-server.so.0".as_ptr(),
             libc::RTLD_LAZY | libc::RTLD_NOLOAD,
         );
         if lib.is_null() {
-            // It's not really expected that this can happen, maybe if some distro changes the
-            // library name?
             warn!("cannot set default max buffer size: libwayland-server.so.0 is not loaded");
             return;
         }
 
         let sym = libc::dlsym(lib, c"wl_display_set_default_max_buffer_size".as_ptr());
         if sym.is_null() {
-            // Expected on libwayland-server < 1.23.
             trace!("wl_display_set_default_max_buffer_size is missing; skipping");
         } else {
             let func: unsafe extern "C" fn(*mut c_void, libc::size_t) = std::mem::transmute(sym);

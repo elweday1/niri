@@ -78,11 +78,21 @@ impl IpcServer {
     ) -> anyhow::Result<Self> {
         let _span = tracy_client::span!("Ipc::start");
 
-        let socket_path = if let Some(wayland_socket_name) = wayland_socket_name {
-            let wayland_socket_name = wayland_socket_name.to_string_lossy();
-            let socket_name = format!("niri.{wayland_socket_name}.{}.sock", process::id());
-            let mut socket_path = socket_dir();
-            socket_path.push(socket_name);
+        let socket_path = if wayland_socket_name.is_some() {
+            let socket_path = env::var_os(sauce_compositor_ipc::socket::SOCKET_PATH_ENV)
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+                .unwrap_or_else(sauce_compositor_ipc::socket::default_socket_path);
+
+            if let Some(parent) = socket_path.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            if socket_path.exists() {
+                // Only remove stale sockets (if a live server is listening, bind will fail cleanly).
+                if UnixStream::connect(&socket_path).is_err() {
+                    let _ = unlink(&socket_path);
+                }
+            }
 
             let listener = UnixListener::bind(&socket_path).context("error binding socket")?;
             listener
@@ -458,6 +468,98 @@ async fn process(ctx: &ClientCtx, request: Request) -> Reply {
             let state = ctx.event_stream_state.borrow();
             let casts = state.casts.casts.values().cloned().collect();
             Response::Casts(casts)
+        }
+        Request::GetState => {
+            let (tx, rx) = async_channel::bounded(1);
+            ctx.event_loop.insert_idle(move |state| {
+                let _ = tx.send_blocking(state.current_compositor_state().clone());
+            });
+            let st = rx
+                .recv()
+                .await
+                .map_err(|_| String::from("error reading compositor state"))?;
+            Response::State(st)
+        }
+        Request::PatchState { patch } => {
+            let (tx, rx) = async_channel::bounded(1);
+            ctx.event_loop.insert_idle(move |state| {
+                let _ = tx.send_blocking(state.apply_state_patch(patch));
+            });
+            rx.recv()
+                .await
+                .map_err(|_| String::from("error applying state patch"))??;
+            Response::Handled
+        }
+        Request::ApplyState { state: new_state } => {
+            let (tx, rx) = async_channel::bounded(1);
+            ctx.event_loop.insert_idle(move |state| {
+                let _ = tx.send_blocking(state.apply_full_state(new_state));
+            });
+            rx.recv()
+                .await
+                .map_err(|_| String::from("error applying state"))??;
+            Response::Handled
+        }
+        Request::SaveState => {
+            let (tx, rx) = async_channel::bounded(1);
+            ctx.event_loop.insert_idle(move |state| {
+                let _ = tx.send_blocking(state.save_committed_state());
+            });
+            let path = rx
+                .recv()
+                .await
+                .map_err(|_| String::from("error saving state"))??;
+            Response::StateSaved { path }
+        }
+        Request::RevertState => {
+            let (tx, rx) = async_channel::bounded(1);
+            ctx.event_loop.insert_idle(move |state| {
+                let _ = tx.send_blocking(state.revert_ephemeral_state());
+            });
+            rx.recv()
+                .await
+                .map_err(|_| String::from("error reverting state"))??;
+            Response::Handled
+        }
+        Request::AddBind(spec) => {
+            let (tx, rx) = async_channel::bounded(1);
+            ctx.event_loop.insert_idle(move |state| {
+                let _ = tx.send_blocking(state.add_bind(spec));
+            });
+            rx.recv()
+                .await
+                .map_err(|_| String::from("error adding bind"))??;
+            Response::Handled
+        }
+        Request::RemoveBind { key } => {
+            let (tx, rx) = async_channel::bounded(1);
+            ctx.event_loop.insert_idle(move |state| {
+                let _ = tx.send_blocking(state.remove_bind(&key));
+            });
+            rx.recv()
+                .await
+                .map_err(|_| String::from("error removing bind"))??;
+            Response::Handled
+        }
+        Request::AddWindowRule(rule) => {
+            let (tx, rx) = async_channel::bounded(1);
+            ctx.event_loop.insert_idle(move |state| {
+                let _ = tx.send_blocking(state.add_window_rule(rule));
+            });
+            rx.recv()
+                .await
+                .map_err(|_| String::from("error adding window rule"))??;
+            Response::Handled
+        }
+        Request::AddLayerRule(rule) => {
+            let (tx, rx) = async_channel::bounded(1);
+            ctx.event_loop.insert_idle(move |state| {
+                let _ = tx.send_blocking(state.add_layer_rule(rule));
+            });
+            rx.recv()
+                .await
+                .map_err(|_| String::from("error adding layer rule"))??;
+            Response::Handled
         }
     };
 

@@ -60,6 +60,14 @@ use serde::{Deserialize, Serialize};
 
 pub mod socket;
 pub mod state;
+#[allow(missing_docs)]
+pub mod state_config;
+
+pub use state_config::{
+    AnimationConfig, AnimationPatch, BindAction, BindSpec, CompositorState, GlassConfig,
+    GlassPatch, InputConfig, InputPatch, LayerRule, LayoutConfig, LayoutPatch, OutputConfig,
+    ShaderConfig, ShaderPatch, StatePatch, StrutsConfig, WindowRule,
+};
 
 /// Request from client to niri.
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -119,6 +127,33 @@ pub enum Request {
     OverviewState,
     /// Request information about screencasts.
     Casts,
+    /// Return the full live compositor configuration state as JSON.
+    GetState,
+    /// Atomically validate and apply a partial state update (ephemeral or committed).
+    PatchState {
+        /// Partial patch to apply.
+        patch: StatePatch,
+    },
+    /// Atomically validate and replace the entire compositor state.
+    ApplyState {
+        /// Full replacement state.
+        state: CompositorState,
+    },
+    /// Atomically persist the current committed state to `$XDG_CONFIG_HOME/sauce-compositor/state.json`.
+    SaveState,
+    /// Revert any active ephemeral preview back to the last committed state.
+    RevertState,
+    /// Add or replace a keybind at runtime.
+    AddBind(BindSpec),
+    /// Remove a keybind by its key string (e.g. `"Super+Return"`).
+    RemoveBind {
+        /// Key string to remove.
+        key: String,
+    },
+    /// Append a window rule at runtime.
+    AddWindowRule(WindowRule),
+    /// Append a layer rule at runtime.
+    AddLayerRule(LayerRule),
 }
 
 /// Reply from niri to client.
@@ -165,10 +200,17 @@ pub enum Response {
     OverviewState(Overview),
     /// Information about screencasts.
     Casts(Vec<Cast>),
+    /// Full live compositor configuration state.
+    State(CompositorState),
+    /// Confirmation that the committed state was atomically saved to disk.
+    StateSaved {
+        /// Filesystem path where state was written.
+        path: String,
+    },
 }
 
 /// Overview information.
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct Overview {
     /// Whether the overview is currently open.
@@ -176,7 +218,7 @@ pub struct Overview {
 }
 
 /// Color picked from the screen.
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct PickedColor {
     /// Color values as red, green, blue, each ranging from 0.0 to 1.0.
@@ -186,7 +228,7 @@ pub struct PickedColor {
 /// Actions that niri can perform.
 // Variants in this enum should match the spelling of the ones in niri-config. Most, but not all,
 // variants from niri-config should be present here.
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "clap", derive(clap::Parser))]
 #[cfg_attr(feature = "clap", command(subcommand_value_name = "ACTION"))]
 #[cfg_attr(feature = "clap", command(subcommand_help_heading = "Actions"))]
@@ -1101,7 +1143,7 @@ pub enum ColumnDisplay {
 /// Output actions that niri can perform.
 // Variants in this enum should match the spelling of the ones in niri-config. Most thigs from
 // niri-config should be present here.
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "clap", derive(clap::Parser))]
 #[cfg_attr(feature = "clap", command(subcommand_value_name = "ACTION"))]
 #[cfg_attr(feature = "clap", command(subcommand_help_heading = "Actions"))]
@@ -1418,7 +1460,7 @@ pub enum MaxBpc {
 }
 
 /// Toplevel window.
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct Window {
     /// Unique id of this window.
@@ -1710,7 +1752,7 @@ pub enum CastTarget {
 }
 
 /// A compositor event.
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub enum Event {
     /// The workspace configuration has changed.
