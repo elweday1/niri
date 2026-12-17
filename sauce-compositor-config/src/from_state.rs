@@ -488,7 +488,18 @@ pub fn convert_state_to_config(state: &CompositorState) -> Result<Config, Config
 
     // Wire programmable GLSL shader slots directly into real CustomShaderEffect rules so
     // `shaders::sync_custom_effect_programs(renderer, &config)` compiles and renders them on GPU!
-    for (&slot, spec) in &state.shaders.slots {
+    let mut surface_slots: Vec<(ShaderSlot, CustomShaderEffect)> = Vec::new();
+    for slot in [
+        ShaderSlot::Backdrop,
+        ShaderSlot::Window,
+        ShaderSlot::FocusRing,
+        ShaderSlot::UnfocusedWindow,
+        ShaderSlot::PostProcess,
+        ShaderSlot::ClipMask,
+    ] {
+        let Some(spec) = state.shaders.slots.get(&slot) else {
+            continue;
+        };
         if !spec.enabled {
             continue;
         }
@@ -507,20 +518,31 @@ pub fn convert_state_to_config(state: &CompositorState) -> Result<Config, Config
                 lr.background_effect.shader = CustomShaderRule::Set(effect);
                 config.layer_rules.push(lr);
             }
-            ShaderSlot::Window | ShaderSlot::ClipMask | ShaderSlot::PostProcess | ShaderSlot::FocusRing => {
-                let mut wr = WindowRule::default();
-                wr.surface_shader = CustomShaderRule::Set(effect);
-                config.window_rules.push(wr);
-            }
-            ShaderSlot::UnfocusedWindow => {
-                let mut wr = WindowRule::default();
-                let mut m = WindowMatch::default();
-                m.is_focused = Some(false);
-                wr.matches.push(m);
-                wr.surface_shader = CustomShaderRule::Set(effect);
-                config.window_rules.push(wr);
+            ShaderSlot::Window
+            | ShaderSlot::FocusRing
+            | ShaderSlot::UnfocusedWindow
+            | ShaderSlot::PostProcess
+            | ShaderSlot::ClipMask => {
+                surface_slots.push((slot, effect));
             }
         }
+    }
+
+    if surface_slots.len() == 1 {
+        let (slot, effect) = surface_slots.pop().unwrap();
+        let mut wr = WindowRule::default();
+        if slot == ShaderSlot::UnfocusedWindow {
+            let mut m = WindowMatch::default();
+            m.is_focused = Some(false);
+            wr.matches.push(m);
+        }
+        wr.surface_shader = CustomShaderRule::Set(effect);
+        config.window_rules.push(wr);
+    } else if surface_slots.len() > 1 {
+        let composed = compose_surface_shader_slots(&surface_slots);
+        let mut wr = WindowRule::default();
+        wr.surface_shader = CustomShaderRule::Set(composed);
+        config.window_rules.push(wr);
     }
 
     // Glass / blur
@@ -648,6 +670,83 @@ fn convert_shader_slot_to_effect(
     }))
 }
 
+fn rename_surface_entry_ident(source: &str, replacement: &str) -> String {
+    let mut out = String::with_capacity(source.len() + 32);
+    for line in source.split_inclusive('\n') {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("//") {
+            out.push_str(line);
+            continue;
+        }
+        let mut idx = 0;
+        let bytes = line.as_bytes();
+        let needle = b"surface_color";
+        while let Some(rel) = line[idx..].find("surface_color") {
+            let pos = idx + rel;
+            let end = pos + needle.len();
+            let before_ok = pos == 0 || !(bytes[pos - 1].is_ascii_alphanumeric() || bytes[pos - 1] == b'_');
+            let after_ok = end == bytes.len() || !(bytes[end].is_ascii_alphanumeric() || bytes[end] == b'_');
+            if before_ok && after_ok {
+                out.push_str(&line[idx..pos]);
+                out.push_str(replacement);
+            } else {
+                out.push_str(&line[idx..end]);
+            }
+            idx = end;
+        }
+        out.push_str(&line[idx..]);
+    }
+    out
+}
+
+fn compose_surface_shader_slots(slots: &[(ShaderSlot, CustomShaderEffect)]) -> CustomShaderEffect {
+    let mut source = String::from("// Composed surface shader pipeline\n");
+    let mut pad = 0.0_f32;
+    let mut animated = false;
+    let mut params: Vec<ShaderParam> = Vec::new();
+    let mut calls = String::new();
+
+    for (idx, (slot, eff)) in slots.iter().enumerate() {
+        let fn_name = format!("_slot_{idx}_surface_color");
+        source.push_str(&rename_surface_entry_ident(&eff.source, &fn_name));
+        if !source.ends_with('\n') {
+            source.push('\n');
+        }
+        pad = pad.max(eff.pad);
+        animated |= eff.animated;
+        for p in eff.params.iter() {
+            if let Some(existing) = params.iter_mut().find(|ep| ep.name == p.name) {
+                existing.value = p.value;
+            } else {
+                params.push(p.clone());
+            }
+        }
+        if *slot == ShaderSlot::UnfocusedWindow {
+            calls.push_str(&format!(
+                "    if (niri_is_focused < 0.5) {{\n        c = {fn_name}(c, coords_geo, size_geo);\n    }}\n"
+            ));
+        } else {
+            calls.push_str(&format!(
+                "    c = {fn_name}(c, coords_geo, size_geo);\n"
+            ));
+        }
+    }
+
+    source.push_str("vec4 surface_color(vec4 color, vec2 coords_geo, vec2 size_geo) {\n");
+    source.push_str("    vec4 c = color;\n");
+    source.push_str(&calls);
+    source.push_str("    return c;\n");
+    source.push_str("}\n");
+
+    CustomShaderEffect {
+        source: Arc::new(source),
+        pad,
+        animated,
+        preserves_alpha: false,
+        params: Arc::new(params),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -771,5 +870,52 @@ mod tests {
             other => panic!("expected CustomShaderRule::Patch, got {other:?}"),
         }
         assert!(cfg.animations.popup_open.custom_shader.is_some());
+    }
+
+    #[test]
+    fn composes_multiple_surface_shader_slots_without_overwriting() {
+        let mut state = CompositorState::rescue_defaults();
+        state.shaders.slots.insert(
+            ShaderSlot::ClipMask,
+            ShaderProgramSpec {
+                source: Some(
+                    "vec4 surface_color(vec4 color, vec2 coords_geo, vec2 size_geo) { return color * 0.5; }"
+                        .into(),
+                ),
+                enabled: true,
+                ..Default::default()
+            },
+        );
+        state.shaders.slots.insert(
+            ShaderSlot::UnfocusedWindow,
+            ShaderProgramSpec {
+                source: Some(
+                    "vec4 surface_color(vec4 color, vec2 coords_geo, vec2 size_geo) { return vec4(color.rgb * 0.8, color.a); }"
+                        .into(),
+                ),
+                enabled: true,
+                ..Default::default()
+            },
+        );
+
+        let cfg = Config::from_compositor_state(&state).unwrap();
+        let composed_rules: Vec<_> = cfg
+            .window_rules
+            .iter()
+            .filter_map(|wr| match &wr.surface_shader {
+                CustomShaderRule::Set(eff) => Some(eff),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(composed_rules.len(), 1);
+        let src = &composed_rules[0].source;
+        assert!(src.contains("_slot_0_surface_color("));
+        assert!(src.contains("_slot_1_surface_color("));
+        assert!(src.contains("if (niri_is_focused < 0.5)"));
+        assert!(src.contains("vec4 surface_color(vec4 color, vec2 coords_geo, vec2 size_geo)"));
+        // ClipMask should execute after UnfocusedWindow in deterministic order.
+        let unfocused_pos = src.find("_slot_0_surface_color(c").unwrap();
+        let clip_pos = src.find("_slot_1_surface_color(c").unwrap();
+        assert!(unfocused_pos < clip_pos);
     }
 }
