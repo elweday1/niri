@@ -1,5 +1,6 @@
 //! Validated conversion from [`sauce_compositor_ipc::CompositorState`] to runtime [`Config`].
 
+use std::path::PathBuf;
 use std::str::FromStr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -20,8 +21,8 @@ use crate::layer_rule::{LayerRule, Match as LayerMatch};
 use crate::layout::{CenterFocusedColumn, PresetSize, Struts};
 use crate::misc::{Environment, EnvironmentVariable, SpawnAtStartup};
 use crate::output::{Mode, Output, Position, Vrr};
-use crate::utils::{FloatOrInt, RegexEq};
-use crate::window_rule::{Match as WindowMatch, WindowRule};
+use crate::utils::{expand_home_path, FloatOrInt, RegexEq};
+use crate::window_rule::{FloatingPosition, Match as WindowMatch, RelativeTo, VrrRule, WindowRule};
 use crate::Config;
 
 fn parse_color(s: &str, field: &str) -> Result<Color, ConfigError> {
@@ -57,6 +58,22 @@ fn parse_block_out(s: &str) -> Result<BlockOutFrom, ConfigError> {
     })
 }
 
+fn parse_relative_to(s: &str) -> Result<RelativeTo, ConfigError> {
+    match s.to_ascii_lowercase().as_str() {
+        "top-left" => Ok(RelativeTo::TopLeft),
+        "top-right" => Ok(RelativeTo::TopRight),
+        "bottom-left" => Ok(RelativeTo::BottomLeft),
+        "bottom-right" => Ok(RelativeTo::BottomRight),
+        "top" => Ok(RelativeTo::Top),
+        "bottom" => Ok(RelativeTo::Bottom),
+        "left" => Ok(RelativeTo::Left),
+        "right" => Ok(RelativeTo::Right),
+        other => Err(ConfigError(format!(
+            "invalid floating_position.relative_to '{other}'"
+        ))),
+    }
+}
+
 fn convert_bind(spec: &BindSpec) -> Result<Bind, ConfigError> {
     let key = Key::from_str(&spec.key)
         .map_err(|e| ConfigError(format!("invalid bind key '{}': {e}", spec.key)))?;
@@ -68,12 +85,16 @@ fn convert_bind(spec: &BindSpec) -> Result<Bind, ConfigError> {
     };
     Ok(Bind {
         key,
-        action: BoundAction::Press(action),
+        action: if spec.on_release {
+            BoundAction::Release(action)
+        } else {
+            BoundAction::Press(action)
+        },
         repeat: spec.repeat,
         pass_through: None,
         cooldown: spec.cooldown_ms.map(Duration::from_millis),
         allow_when_locked: spec.allow_when_locked,
-        allow_inhibiting: true,
+        allow_inhibiting: spec.allow_inhibiting,
         hotkey_overlay_title: None,
     })
 }
@@ -135,39 +156,154 @@ fn convert_window_rule(rule: &IpcWindowRule) -> Result<WindowRule, ConfigError> 
         m.is_floating = rule.is_floating;
         wr.matches.push(m);
     }
+    if rule.exclude_app_id.is_some() || rule.exclude_title.is_some() {
+        let mut ex = WindowMatch::default();
+        if let Some(ref re) = rule.exclude_app_id {
+            ex.app_id = Some(
+                RegexEq::from_str(re)
+                    .map_err(|e| ConfigError(format!("invalid window_rule.exclude_app_id regex '{re}': {e}")))?,
+            );
+        }
+        if let Some(ref re) = rule.exclude_title {
+            ex.title = Some(
+                RegexEq::from_str(re)
+                    .map_err(|e| ConfigError(format!("invalid window_rule.exclude_title regex '{re}': {e}")))?,
+            );
+        }
+        wr.excludes.push(ex);
+    }
     wr.opacity = rule.opacity;
-    wr.geometry_corner_radius = rule.corner_radius.map(CornerRadius::from);
+    if let Some([tl, tr, br, bl]) = rule.corner_radii {
+        wr.geometry_corner_radius = Some(CornerRadius {
+            top_left: tl,
+            top_right: tr,
+            bottom_right: br,
+            bottom_left: bl,
+        });
+    } else if let Some(r) = rule.corner_radius {
+        wr.geometry_corner_radius = Some(CornerRadius::from(r));
+    }
     wr.clip_to_geometry = rule.clip_to_geometry;
     wr.draw_border_with_background = rule.draw_border_with_background;
+    wr.tiled_state = rule.tiled_state;
     wr.open_floating = rule.open_floating;
     wr.open_maximized = rule.open_maximized;
     wr.open_fullscreen = rule.open_fullscreen;
+    wr.open_focused = rule.open_focused;
     wr.sticky = rule.sticky;
     wr.above_fullscreen = rule.above_fullscreen;
     wr.default_column_width = rule
         .default_column_width
         .map(|w| crate::DefaultPresetSize(Some(PresetSize::Proportion(w))));
+    if let Some(ref fp) = rule.floating_position {
+        let rel = fp
+            .relative_to
+            .as_deref()
+            .map(parse_relative_to)
+            .transpose()?
+            .unwrap_or_default();
+        wr.default_floating_position = Some(FloatingPosition {
+            x: FloatOrInt(fp.x),
+            y: FloatOrInt(fp.y),
+            relative_to: rel,
+        });
+    }
+    if let Some(ref mode) = rule.vrr_mode {
+        wr.variable_refresh_rate = Some(match mode.as_str() {
+            "off" => VrrRule::Off,
+            "on" => VrrRule::On,
+            "fullscreen-only" => VrrRule::FullscreenOnly,
+            other => {
+                return Err(ConfigError(format!(
+                    "invalid window_rule.vrr_mode '{other}'"
+                )))
+            }
+        });
+    }
     if let Some(ref b) = rule.block_out_from {
         wr.block_out_from = Some(parse_block_out(b)?);
+    }
+    wr.background_effect.blur = rule.blur;
+    wr.background_effect.xray = rule.xray;
+    wr.background_effect.noise = rule.blur_noise.map(FloatOrInt);
+    wr.background_effect.saturation = rule.blur_saturation.map(FloatOrInt);
+    if let Some(ref spec) = rule.backdrop_shader {
+        wr.background_effect.shader = convert_shader_rule(spec)?;
+    }
+    if let Some(ref spec) = rule.surface_shader {
+        wr.surface_shader = convert_shader_rule(spec)?;
+    }
+    wr.popups.background_effect.blur = rule.popup_blur;
+    wr.popups.background_effect.xray = rule.popup_xray;
+    if let Some(ref spec) = rule.popup_backdrop_shader {
+        wr.popups.background_effect.shader = convert_shader_rule(spec)?;
+    }
+    match rule.shadow_off {
+        Some(true) => wr.shadow.off = true,
+        Some(false) => wr.shadow.on = true,
+        None => {}
+    }
+    match rule.border_off {
+        Some(true) => wr.border.off = true,
+        Some(false) => wr.border.on = true,
+        None => {}
+    }
+    match rule.focus_ring_off {
+        Some(true) => wr.focus_ring.off = true,
+        Some(false) => wr.focus_ring.on = true,
+        None => {}
     }
     Ok(wr)
 }
 
 fn convert_layer_rule(rule: &IpcLayerRule) -> Result<LayerRule, ConfigError> {
     let mut lr = LayerRule::default();
-    if let Some(ref re) = rule.namespace {
+    if rule.namespace.is_some() || rule.at_startup.is_some() || rule.layer.is_some() {
         let mut m = LayerMatch::default();
-        m.namespace = Some(
-            RegexEq::from_str(re)
-                .map_err(|e| ConfigError(format!("invalid layer_rule.namespace regex '{re}': {e}")))?,
-        );
+        if let Some(ref re) = rule.namespace {
+            m.namespace = Some(
+                RegexEq::from_str(re)
+                    .map_err(|e| ConfigError(format!("invalid layer_rule.namespace regex '{re}': {e}")))?,
+            );
+        }
+        m.at_startup = rule.at_startup;
+        m.layer = rule.layer;
         lr.matches.push(m);
     }
     lr.opacity = rule.opacity;
-    lr.geometry_corner_radius = rule.corner_radius.map(CornerRadius::from);
+    if let Some([tl, tr, br, bl]) = rule.corner_radii {
+        lr.geometry_corner_radius = Some(CornerRadius {
+            top_left: tl,
+            top_right: tr,
+            bottom_right: br,
+            bottom_left: bl,
+        });
+    } else if let Some(r) = rule.corner_radius {
+        lr.geometry_corner_radius = Some(CornerRadius::from(r));
+    }
     lr.place_within_backdrop = rule.place_within_backdrop;
     if let Some(ref b) = rule.block_out_from {
         lr.block_out_from = Some(parse_block_out(b)?);
+    }
+    lr.background_effect.blur = rule.blur;
+    lr.background_effect.xray = rule.xray;
+    lr.background_effect.noise = rule.blur_noise.map(FloatOrInt);
+    lr.background_effect.saturation = rule.blur_saturation.map(FloatOrInt);
+    if let Some(ref spec) = rule.backdrop_shader {
+        lr.background_effect.shader = convert_shader_rule(spec)?;
+    }
+    if let Some(ref spec) = rule.surface_shader {
+        lr.surface_shader = convert_shader_rule(spec)?;
+    }
+    lr.popups.background_effect.blur = rule.popup_blur;
+    lr.popups.background_effect.xray = rule.popup_xray;
+    if let Some(ref spec) = rule.popup_backdrop_shader {
+        lr.popups.background_effect.shader = convert_shader_rule(spec)?;
+    }
+    match rule.shadow_off {
+        Some(true) => lr.shadow.off = true,
+        Some(false) => lr.shadow.on = true,
+        None => {}
     }
     Ok(lr)
 }
@@ -236,9 +372,15 @@ pub fn convert_state_to_config(state: &CompositorState) -> Result<Config, Config
     // Input
     let ic = &state.input;
     config.input.mod_key = ic.mod_key.as_deref().map(parse_mod_key).transpose()?;
+    config.input.mod_key_nested = ic
+        .mod_key_nested
+        .as_deref()
+        .map(parse_mod_key)
+        .transpose()?;
     config.input.keyboard.xkb.layout = ic.xkb_layout.clone();
     config.input.keyboard.xkb.variant = ic.xkb_variant.clone();
     config.input.keyboard.xkb.options = ic.xkb_options.clone();
+    config.input.keyboard.numlock = ic.keyboard_numlock;
     config.input.keyboard.repeat_delay = ic.repeat_delay;
     config.input.keyboard.repeat_rate = ic.repeat_rate;
     config.input.focus_follows_mouse = ic.focus_follows_mouse.then_some(FocusFollowsMouse {
@@ -248,11 +390,25 @@ pub fn convert_state_to_config(state: &CompositorState) -> Result<Config, Config
     config.input.warp_mouse_to_focus = ic
         .warp_mouse_to_focus
         .then_some(WarpMouseToFocus { mode: None });
+    config.input.workspace_auto_back_and_forth = ic.workspace_auto_back_and_forth;
     config.input.touchpad.tap = ic.touchpad_tap;
     config.input.touchpad.natural_scroll = ic.touchpad_natural_scroll;
     config.input.touchpad.dwt = ic.touchpad_dwt;
+    config.input.touchpad.dwtp = ic.touchpad_dwtp;
+    config.input.touchpad.left_handed = ic.touchpad_left_handed;
+    config.input.touchpad.middle_emulation = ic.touchpad_middle_emulation;
+    config.input.touchpad.drag_lock = ic.touchpad_drag_lock;
+    config.input.touchpad.accel_speed = FloatOrInt(ic.touchpad_accel_speed);
     config.input.mouse.accel_speed = FloatOrInt(ic.mouse_accel_speed);
     config.input.mouse.natural_scroll = ic.mouse_natural_scroll;
+    if let Some(ref theme) = ic.cursor_theme {
+        config.cursor.xcursor_theme = theme.clone();
+    }
+    if let Some(size) = ic.cursor_size {
+        config.cursor.xcursor_size = size.min(u8::MAX as u32) as u8;
+    }
+    config.cursor.hide_when_typing = ic.cursor_hide_when_typing;
+    config.gestures.hot_corners.off = ic.hot_corners_off;
 
     // Outputs
     for out in &state.outputs {
@@ -294,9 +450,11 @@ pub fn convert_state_to_config(state: &CompositorState) -> Result<Config, Config
     // Animations & custom shaders
     config.animations.off = state.animations.off;
     config.animations.slowdown = state.animations.slowdown;
-    config.animations.window_open.custom_shader = state.shaders.window_open.clone();
-    config.animations.window_close.custom_shader = state.shaders.window_close.clone();
-    config.animations.window_resize.custom_shader = state.shaders.window_resize.clone();
+    config.animations.window_open.custom_shader = resolve_anim_shader(&state.shaders.window_open)?;
+    config.animations.window_close.custom_shader = resolve_anim_shader(&state.shaders.window_close)?;
+    config.animations.window_resize.custom_shader = resolve_anim_shader(&state.shaders.window_resize)?;
+    config.animations.popup_open.custom_shader = resolve_anim_shader(&state.shaders.popup_open)?;
+    config.animations.popup_close.custom_shader = resolve_anim_shader(&state.shaders.popup_close)?;
 
     // Wire programmable GLSL shader slots directly into real CustomShaderEffect rules so
     // `shaders::sync_custom_effect_programs(renderer, &config)` compiles and renders them on GPU!
@@ -364,21 +522,35 @@ pub fn convert_state_to_config(state: &CompositorState) -> Result<Config, Config
     Ok(config)
 }
 
-fn convert_shader_slot_to_effect(
-    spec: &ShaderProgramSpec,
-) -> Result<Option<CustomShaderEffect>, ConfigError> {
-    spec.validate().map_err(ConfigError)?;
-    let source = if let Some(ref src) = spec.source {
-        src.clone()
-    } else if let Some(ref path) = spec.path {
-        std::fs::read_to_string(path)
-            .map_err(|e| ConfigError(format!("failed to read shader '{path}': {e}")))?
-    } else {
+fn resolve_anim_shader(raw: &Option<String>) -> Result<Option<String>, ConfigError> {
+    let Some(val) = raw.as_deref() else {
         return Ok(None);
     };
+    let trimmed = val.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    let looks_like_path = !trimmed.contains('\n')
+        && (trimmed.starts_with("~/")
+            || trimmed.starts_with('/')
+            || trimmed.ends_with(".glsl")
+            || trimmed.ends_with(".frag"));
+    if looks_like_path {
+        let resolved = expand_home_path(PathBuf::from(trimmed));
+        let src = std::fs::read_to_string(&resolved).map_err(|e| {
+            ConfigError(format!(
+                "failed to read animation shader '{}': {e}",
+                resolved.display()
+            ))
+        })?;
+        Ok(Some(src))
+    } else {
+        Ok(Some(val.to_owned()))
+    }
+}
 
-    let params: Vec<ShaderParam> = spec
-        .uniforms
+fn convert_shader_params(spec: &ShaderProgramSpec) -> Vec<ShaderParam> {
+    spec.uniforms
         .iter()
         .map(|(name, val)| {
             let pv = match *val {
@@ -393,14 +565,181 @@ fn convert_shader_slot_to_effect(
                 value: pv,
             }
         })
-        .collect();
+        .collect()
+}
 
+fn convert_shader_rule(spec: &ShaderProgramSpec) -> Result<CustomShaderRule, ConfigError> {
+    spec.validate().map_err(ConfigError)?;
+    if !spec.enabled {
+        return Ok(CustomShaderRule::Off);
+    }
+    if spec.source.is_some() || spec.path.is_some() {
+        return Ok(match convert_shader_slot_to_effect(spec)? {
+            Some(effect) => CustomShaderRule::Set(effect),
+            None => CustomShaderRule::Unset,
+        });
+    }
+    let params = convert_shader_params(spec);
+    let pad = (spec.pad > 0.0).then_some(spec.pad);
+    if pad.is_none() && params.is_empty() {
+        return Ok(CustomShaderRule::Unset);
+    }
+    Ok(CustomShaderRule::Patch {
+        pad,
+        animated: None,
+        preserves_alpha: None,
+        params,
+    })
+}
+
+fn convert_shader_slot_to_effect(
+    spec: &ShaderProgramSpec,
+) -> Result<Option<CustomShaderEffect>, ConfigError> {
+    spec.validate().map_err(ConfigError)?;
+    let source = if let Some(ref src) = spec.source {
+        src.clone()
+    } else if let Some(ref path) = spec.path {
+        let resolved = expand_home_path(PathBuf::from(path));
+        std::fs::read_to_string(&resolved).map_err(|e| {
+            ConfigError(format!("failed to read shader '{}': {e}", resolved.display()))
+        })?
+    } else {
+        return Ok(None);
+    };
+
+    let params = convert_shader_params(spec);
     let animated = source.contains("niri_time");
     Ok(Some(CustomShaderEffect {
         source: Arc::new(source),
-        pad: 0.0,
+        pad: spec.pad,
         animated,
         preserves_alpha: false,
         params: Arc::new(params),
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sauce_compositor_ipc::{Action as IpcAction, FloatingPositionSpec};
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn converts_release_binds_cursor_touchpad_and_rule_shaders() {
+        let mut state = CompositorState::rescue_defaults();
+        state.input.mod_key = Some("Super".into());
+        state.input.mod_key_nested = Some("Alt".into());
+        state.input.keyboard_numlock = true;
+        state.input.workspace_auto_back_and_forth = true;
+        state.input.touchpad_accel_speed = -0.25;
+        state.input.touchpad_left_handed = true;
+        state.input.touchpad_dwtp = true;
+        state.input.touchpad_middle_emulation = true;
+        state.input.touchpad_drag_lock = true;
+        state.input.cursor_theme = Some("WhiteSur-cursors".into());
+        state.input.cursor_size = Some(44);
+        state.input.cursor_hide_when_typing = true;
+        state.input.hot_corners_off = true;
+
+        state.binds.push(BindSpec {
+            key: "Alt".into(),
+            action: BindAction::Action(IpcAction::ToggleOverview {}),
+            repeat: true,
+            on_release: true,
+            allow_when_locked: false,
+            allow_inhibiting: false,
+            cooldown_ms: None,
+        });
+
+        let mut base_uniforms = BTreeMap::new();
+        base_uniforms.insert("frost".into(), UniformValue::Float(1.0));
+        let mut patch_uniforms = BTreeMap::new();
+        patch_uniforms.insert("bezel".into(), UniformValue::Float(12.0));
+
+        state.window_rules.push(IpcWindowRule {
+            app_id: Some("^dev\\.shell\\.Desktop$".into()),
+            exclude_title: Some("^shell-column-chrome:".into()),
+            corner_radii: Some([16.0, 16.0, 0.0, 0.0]),
+            blur: Some(true),
+            xray: Some(false),
+            backdrop_shader: Some(ShaderProgramSpec {
+                source: Some("vec4 backdrop_color(vec2 c, vec2 s) { return vec4(1.0); }".into()),
+                pad: 34.0,
+                uniforms: base_uniforms,
+                ..Default::default()
+            }),
+            floating_position: Some(FloatingPositionSpec {
+                x: 16.0,
+                y: 16.0,
+                relative_to: Some("bottom-right".into()),
+            }),
+            vrr_mode: Some("fullscreen-only".into()),
+            shadow_off: Some(true),
+            ..Default::default()
+        });
+
+        state.layer_rules.push(IpcLayerRule {
+            namespace: Some("^shell-bar$".into()),
+            at_startup: Some(true),
+            backdrop_shader: Some(ShaderProgramSpec {
+                pad: 22.0,
+                uniforms: patch_uniforms,
+                ..Default::default()
+            }),
+            open_animation_off: Some(true),
+            close_animation_off: Some(true),
+            shadow_off: Some(true),
+            ..Default::default()
+        });
+
+        state.shaders.popup_open = Some("vec4 open_color(vec3 coords_geo, vec3 size_geo) { return vec4(1.0); }".into());
+
+        let cfg = Config::from_compositor_state(&state).unwrap();
+        assert_eq!(cfg.input.mod_key_nested, Some(ModKey::Alt));
+        assert!(cfg.input.keyboard.numlock);
+        assert!(cfg.input.workspace_auto_back_and_forth);
+        assert_eq!(cfg.input.touchpad.accel_speed.0, -0.25);
+        assert!(cfg.input.touchpad.left_handed);
+        assert!(cfg.input.touchpad.dwtp);
+        assert!(cfg.input.touchpad.middle_emulation);
+        assert!(cfg.input.touchpad.drag_lock);
+        assert_eq!(cfg.cursor.xcursor_theme, "WhiteSur-cursors");
+        assert_eq!(cfg.cursor.xcursor_size, 44);
+        assert!(cfg.cursor.hide_when_typing);
+        assert!(cfg.gestures.hot_corners.off);
+
+        let release_bind = cfg.binds.0.last().unwrap();
+        assert!(matches!(release_bind.action, BoundAction::Release(Action::ToggleOverview)));
+        assert!(!release_bind.allow_inhibiting);
+
+        let wr = &cfg.window_rules[0];
+        assert_eq!(wr.excludes.len(), 1);
+        assert_eq!(
+            wr.geometry_corner_radius,
+            Some(CornerRadius {
+                top_left: 16.0,
+                top_right: 16.0,
+                bottom_right: 0.0,
+                bottom_left: 0.0
+            })
+        );
+        assert_eq!(wr.variable_refresh_rate, Some(VrrRule::FullscreenOnly));
+        assert!(wr.shadow.off);
+        match &wr.background_effect.shader {
+            CustomShaderRule::Set(eff) => assert_eq!(eff.pad, 34.0),
+            other => panic!("expected CustomShaderRule::Set, got {other:?}"),
+        }
+
+        let lr = &cfg.layer_rules[0];
+        assert_eq!(lr.matches[0].at_startup, Some(true));
+        assert!(lr.shadow.off);
+        match &lr.background_effect.shader {
+            CustomShaderRule::Patch { pad, params, .. } => {
+                assert_eq!(*pad, Some(22.0));
+                assert_eq!(params.len(), 1);
+            }
+            other => panic!("expected CustomShaderRule::Patch, got {other:?}"),
+        }
+        assert!(cfg.animations.popup_open.custom_shader.is_some());
+    }
 }

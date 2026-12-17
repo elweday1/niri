@@ -64,12 +64,12 @@ pub mod state;
 pub mod state_config;
 
 pub use state_config::{
-    AnimationConfig, AnimationPatch, BindAction, BindSpec, CompositorState, GamingModeConfig,
-    GamingModePatch, GlassConfig, GlassPatch, InputConfig, InputPatch, LayerRule, LayoutConfig,
-    LayoutPatch, OutputConfig, OverviewConfig, OverviewPatch, Rect, ScratchpadConfig,
-    ScratchpadEdge, ScratchpadInfo, ShaderConfig, ShaderPatch, ShaderProgramSpec, ShaderSlot,
-    ShaderSlotInfo, StatePatch, StrutsConfig, UniformValue, WindowRule, WorkspaceConfig,
-    WorkspaceLayoutMode,
+    AnimationConfig, AnimationPatch, BindAction, BindSpec, CompositorState, FloatingPositionSpec,
+    GamingModeConfig, GamingModePatch, GlassConfig, GlassPatch, InputConfig, InputPatch, LayerRule,
+    LayoutConfig, LayoutPatch, OutputConfig, OverviewConfig, OverviewPatch, Rect,
+    ScratchpadConfig, ScratchpadEdge, ScratchpadInfo, ShaderConfig, ShaderPatch,
+    ShaderProgramSpec, ShaderSlot, ShaderSlotInfo, StatePatch, StrutsConfig, UniformValue,
+    WindowRule, WorkspaceConfig, WorkspaceLayoutMode,
 };
 
 /// Request from client to niri.

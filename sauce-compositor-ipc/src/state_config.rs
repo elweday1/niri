@@ -10,7 +10,7 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 
-use crate::Action;
+use crate::{Action, Layer};
 
 /// Logical 2D rectangle (used for minimize-to-rect / unminimize-from-rect morphs and layout geometry).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
@@ -750,36 +750,60 @@ impl LayoutPatch {
 #[serde(default)]
 pub struct InputConfig {
     pub mod_key: Option<String>,
+    pub mod_key_nested: Option<String>,
     pub xkb_layout: String,
     pub xkb_variant: String,
     pub xkb_options: Option<String>,
+    pub keyboard_numlock: bool,
     pub repeat_delay: u16,
     pub repeat_rate: u8,
     pub focus_follows_mouse: bool,
     pub warp_mouse_to_focus: bool,
+    pub workspace_auto_back_and_forth: bool,
     pub touchpad_tap: bool,
     pub touchpad_natural_scroll: bool,
     pub touchpad_dwt: bool,
+    pub touchpad_dwtp: bool,
+    pub touchpad_left_handed: bool,
+    pub touchpad_middle_emulation: bool,
+    pub touchpad_drag_lock: bool,
+    pub touchpad_accel_speed: f64,
     pub mouse_accel_speed: f64,
     pub mouse_natural_scroll: bool,
+    pub cursor_theme: Option<String>,
+    pub cursor_size: Option<u32>,
+    pub cursor_hide_when_typing: bool,
+    pub hot_corners_off: bool,
 }
 
 impl Default for InputConfig {
     fn default() -> Self {
         Self {
             mod_key: None,
+            mod_key_nested: None,
             xkb_layout: String::new(),
             xkb_variant: String::new(),
             xkb_options: None,
+            keyboard_numlock: false,
             repeat_delay: 600,
             repeat_rate: 25,
             focus_follows_mouse: false,
             warp_mouse_to_focus: false,
+            workspace_auto_back_and_forth: false,
             touchpad_tap: true,
             touchpad_natural_scroll: true,
             touchpad_dwt: false,
+            touchpad_dwtp: false,
+            touchpad_left_handed: false,
+            touchpad_middle_emulation: false,
+            touchpad_drag_lock: false,
+            touchpad_accel_speed: 0.0,
             mouse_accel_speed: 0.0,
             mouse_natural_scroll: false,
+            cursor_theme: None,
+            cursor_size: None,
+            cursor_hide_when_typing: false,
+            hot_corners_off: false,
         }
     }
 }
@@ -792,6 +816,14 @@ impl InputConfig {
         if self.repeat_rate == 0 {
             return Err(String::from("input.repeat_rate must be > 0"));
         }
+        if !self.touchpad_accel_speed.is_finite()
+            || !(-1.0..=1.0).contains(&self.touchpad_accel_speed)
+        {
+            return Err(format!(
+                "input.touchpad_accel_speed must be in -1.0..=1.0, got {}",
+                self.touchpad_accel_speed
+            ));
+        }
         if !self.mouse_accel_speed.is_finite()
             || !(-1.0..=1.0).contains(&self.mouse_accel_speed)
         {
@@ -799,6 +831,11 @@ impl InputConfig {
                 "input.mouse_accel_speed must be in -1.0..=1.0, got {}",
                 self.mouse_accel_speed
             ));
+        }
+        if let Some(size) = self.cursor_size {
+            if size == 0 || size > u8::MAX as u32 {
+                return Err(format!("input.cursor_size must be in 1..=255, got {size}"));
+            }
         }
         Ok(())
     }
@@ -809,18 +846,30 @@ impl InputConfig {
 #[serde(default)]
 pub struct InputPatch {
     pub mod_key: Option<Option<String>>,
+    pub mod_key_nested: Option<Option<String>>,
     pub xkb_layout: Option<String>,
     pub xkb_variant: Option<String>,
     pub xkb_options: Option<Option<String>>,
+    pub keyboard_numlock: Option<bool>,
     pub repeat_delay: Option<u16>,
     pub repeat_rate: Option<u8>,
     pub focus_follows_mouse: Option<bool>,
     pub warp_mouse_to_focus: Option<bool>,
+    pub workspace_auto_back_and_forth: Option<bool>,
     pub touchpad_tap: Option<bool>,
     pub touchpad_natural_scroll: Option<bool>,
     pub touchpad_dwt: Option<bool>,
+    pub touchpad_dwtp: Option<bool>,
+    pub touchpad_left_handed: Option<bool>,
+    pub touchpad_middle_emulation: Option<bool>,
+    pub touchpad_drag_lock: Option<bool>,
+    pub touchpad_accel_speed: Option<f64>,
     pub mouse_accel_speed: Option<f64>,
     pub mouse_natural_scroll: Option<bool>,
+    pub cursor_theme: Option<Option<String>>,
+    pub cursor_size: Option<Option<u32>>,
+    pub cursor_hide_when_typing: Option<bool>,
+    pub hot_corners_off: Option<bool>,
 }
 
 impl InputPatch {
@@ -831,6 +880,13 @@ impl InputPatch {
         if let Some(0) = self.repeat_rate {
             return Err(String::from("input.repeat_rate must be > 0"));
         }
+        if let Some(speed) = self.touchpad_accel_speed {
+            if !speed.is_finite() || !(-1.0..=1.0).contains(&speed) {
+                return Err(format!(
+                    "input.touchpad_accel_speed must be in -1.0..=1.0, got {speed}"
+                ));
+            }
+        }
         if let Some(speed) = self.mouse_accel_speed {
             if !speed.is_finite() || !(-1.0..=1.0).contains(&speed) {
                 return Err(format!(
@@ -838,23 +894,40 @@ impl InputPatch {
                 ));
             }
         }
+        if let Some(Some(size)) = self.cursor_size {
+            if size == 0 || size > u8::MAX as u32 {
+                return Err(format!("input.cursor_size must be in 1..=255, got {size}"));
+            }
+        }
         Ok(())
     }
 
     pub fn apply_to(&self, target: &mut InputConfig) {
         if let Some(ref v) = self.mod_key { target.mod_key = v.clone(); }
+        if let Some(ref v) = self.mod_key_nested { target.mod_key_nested = v.clone(); }
         if let Some(ref v) = self.xkb_layout { target.xkb_layout = v.clone(); }
         if let Some(ref v) = self.xkb_variant { target.xkb_variant = v.clone(); }
         if let Some(ref v) = self.xkb_options { target.xkb_options = v.clone(); }
+        if let Some(v) = self.keyboard_numlock { target.keyboard_numlock = v; }
         if let Some(v) = self.repeat_delay { target.repeat_delay = v; }
         if let Some(v) = self.repeat_rate { target.repeat_rate = v; }
         if let Some(v) = self.focus_follows_mouse { target.focus_follows_mouse = v; }
         if let Some(v) = self.warp_mouse_to_focus { target.warp_mouse_to_focus = v; }
+        if let Some(v) = self.workspace_auto_back_and_forth { target.workspace_auto_back_and_forth = v; }
         if let Some(v) = self.touchpad_tap { target.touchpad_tap = v; }
         if let Some(v) = self.touchpad_natural_scroll { target.touchpad_natural_scroll = v; }
         if let Some(v) = self.touchpad_dwt { target.touchpad_dwt = v; }
+        if let Some(v) = self.touchpad_dwtp { target.touchpad_dwtp = v; }
+        if let Some(v) = self.touchpad_left_handed { target.touchpad_left_handed = v; }
+        if let Some(v) = self.touchpad_middle_emulation { target.touchpad_middle_emulation = v; }
+        if let Some(v) = self.touchpad_drag_lock { target.touchpad_drag_lock = v; }
+        if let Some(v) = self.touchpad_accel_speed { target.touchpad_accel_speed = v; }
         if let Some(v) = self.mouse_accel_speed { target.mouse_accel_speed = v; }
         if let Some(v) = self.mouse_natural_scroll { target.mouse_natural_scroll = v; }
+        if let Some(ref v) = self.cursor_theme { target.cursor_theme = v.clone(); }
+        if let Some(v) = self.cursor_size { target.cursor_size = v; }
+        if let Some(v) = self.cursor_hide_when_typing { target.cursor_hide_when_typing = v; }
+        if let Some(v) = self.hot_corners_off { target.hot_corners_off = v; }
     }
 }
 
@@ -888,25 +961,64 @@ impl OutputConfig {
     }
 }
 
+/// Initial floating window position override.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct FloatingPositionSpec {
+    pub x: f64,
+    pub y: f64,
+    pub relative_to: Option<String>,
+}
+
+impl Default for FloatingPositionSpec {
+    fn default() -> Self {
+        Self {
+            x: 0.0,
+            y: 0.0,
+            relative_to: None,
+        }
+    }
+}
+
 /// Window rule matching and overrides.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct WindowRule {
     pub app_id: Option<String>,
     pub title: Option<String>,
+    pub exclude_app_id: Option<String>,
+    pub exclude_title: Option<String>,
     pub is_focused: Option<bool>,
     pub is_floating: Option<bool>,
     pub opacity: Option<f32>,
     pub corner_radius: Option<f32>,
+    pub corner_radii: Option<[f32; 4]>,
     pub clip_to_geometry: Option<bool>,
     pub draw_border_with_background: Option<bool>,
+    pub tiled_state: Option<bool>,
     pub open_floating: Option<bool>,
     pub open_maximized: Option<bool>,
     pub open_fullscreen: Option<bool>,
+    pub open_focused: Option<bool>,
     pub default_column_width: Option<f64>,
+    pub floating_position: Option<FloatingPositionSpec>,
+    pub vrr_mode: Option<String>,
     pub block_out_from: Option<String>,
     pub sticky: Option<bool>,
     pub above_fullscreen: Option<bool>,
+    pub blur: Option<bool>,
+    pub xray: Option<bool>,
+    pub blur_noise: Option<f64>,
+    pub blur_saturation: Option<f64>,
+    pub backdrop_shader: Option<ShaderProgramSpec>,
+    pub surface_shader: Option<ShaderProgramSpec>,
+    pub popup_blur: Option<bool>,
+    pub popup_xray: Option<bool>,
+    pub popup_backdrop_shader: Option<ShaderProgramSpec>,
+    pub shadow_off: Option<bool>,
+    pub border_off: Option<bool>,
+    pub focus_ring_off: Option<bool>,
 }
 
 impl WindowRule {
@@ -921,12 +1033,33 @@ impl WindowRule {
                 return Err(format!("window_rule.corner_radius must be >= 0, got {r}"));
             }
         }
+        if let Some(radii) = self.corner_radii {
+            if !radii.iter().all(|r| r.is_finite() && *r >= 0.0) {
+                return Err(format!("window_rule.corner_radii must be >= 0, got {radii:?}"));
+            }
+        }
         if let Some(w) = self.default_column_width {
             if !w.is_finite() || w <= 0.0 || w > 1.0 {
                 return Err(format!(
                     "window_rule.default_column_width must be in (0, 1], got {w}"
                 ));
             }
+        }
+        if let Some(ref mode) = self.vrr_mode {
+            if !matches!(mode.as_str(), "off" | "on" | "fullscreen-only") {
+                return Err(format!(
+                    "window_rule.vrr_mode must be 'off', 'on', or 'fullscreen-only', got '{mode}'"
+                ));
+            }
+        }
+        if let Some(ref sh) = self.backdrop_shader {
+            sh.validate()?;
+        }
+        if let Some(ref sh) = self.surface_shader {
+            sh.validate()?;
+        }
+        if let Some(ref sh) = self.popup_backdrop_shader {
+            sh.validate()?;
         }
         Ok(())
     }
@@ -937,10 +1070,25 @@ impl WindowRule {
 #[serde(default)]
 pub struct LayerRule {
     pub namespace: Option<String>,
+    pub at_startup: Option<bool>,
+    pub layer: Option<Layer>,
     pub opacity: Option<f32>,
     pub corner_radius: Option<f32>,
+    pub corner_radii: Option<[f32; 4]>,
     pub place_within_backdrop: Option<bool>,
     pub block_out_from: Option<String>,
+    pub blur: Option<bool>,
+    pub xray: Option<bool>,
+    pub blur_noise: Option<f64>,
+    pub blur_saturation: Option<f64>,
+    pub backdrop_shader: Option<ShaderProgramSpec>,
+    pub surface_shader: Option<ShaderProgramSpec>,
+    pub popup_blur: Option<bool>,
+    pub popup_xray: Option<bool>,
+    pub popup_backdrop_shader: Option<ShaderProgramSpec>,
+    pub shadow_off: Option<bool>,
+    pub open_animation_off: Option<bool>,
+    pub close_animation_off: Option<bool>,
 }
 
 impl LayerRule {
@@ -954,6 +1102,20 @@ impl LayerRule {
             if !r.is_finite() || r < 0.0 {
                 return Err(format!("layer_rule.corner_radius must be >= 0, got {r}"));
             }
+        }
+        if let Some(radii) = self.corner_radii {
+            if !radii.iter().all(|r| r.is_finite() && *r >= 0.0) {
+                return Err(format!("layer_rule.corner_radii must be >= 0, got {radii:?}"));
+            }
+        }
+        if let Some(ref sh) = self.backdrop_shader {
+            sh.validate()?;
+        }
+        if let Some(ref sh) = self.surface_shader {
+            sh.validate()?;
+        }
+        if let Some(ref sh) = self.popup_backdrop_shader {
+            sh.validate()?;
         }
         Ok(())
     }
@@ -980,7 +1142,11 @@ pub struct BindSpec {
     #[serde(default = "default_true")]
     pub repeat: bool,
     #[serde(default)]
+    pub on_release: bool,
+    #[serde(default)]
     pub allow_when_locked: bool,
+    #[serde(default = "default_true")]
+    pub allow_inhibiting: bool,
     #[serde(default)]
     pub cooldown_ms: Option<u64>,
 }
@@ -995,7 +1161,9 @@ impl BindSpec {
             key: key.into(),
             action,
             repeat: true,
+            on_release: false,
             allow_when_locked: false,
+            allow_inhibiting: true,
             cooldown_ms: None,
         }
     }
@@ -1165,6 +1333,7 @@ impl FromStr for UniformValue {
 pub struct ShaderProgramSpec {
     pub source: Option<String>,
     pub path: Option<String>,
+    pub pad: f32,
     pub enabled: bool,
     pub uniforms: BTreeMap<String, UniformValue>,
 }
@@ -1174,6 +1343,7 @@ impl Default for ShaderProgramSpec {
         Self {
             source: None,
             path: None,
+            pad: 0.0,
             enabled: true,
             uniforms: BTreeMap::new(),
         }
@@ -1182,6 +1352,9 @@ impl Default for ShaderProgramSpec {
 
 impl ShaderProgramSpec {
     pub fn validate(&self) -> Result<(), String> {
+        if !self.pad.is_finite() || self.pad < 0.0 {
+            return Err(format!("shader.pad must be >= 0, got {}", self.pad));
+        }
         for (name, val) in &self.uniforms {
             if name.trim().is_empty()
                 || !name
@@ -1215,6 +1388,8 @@ pub struct ShaderConfig {
     pub window_open: Option<String>,
     pub window_close: Option<String>,
     pub window_resize: Option<String>,
+    pub popup_open: Option<String>,
+    pub popup_close: Option<String>,
     pub backdrop: Option<String>,
     pub surface: Option<String>,
     pub slots: BTreeMap<ShaderSlot, ShaderProgramSpec>,
@@ -1228,6 +1403,8 @@ pub struct ShaderPatch {
     pub window_open: Option<Option<String>>,
     pub window_close: Option<Option<String>>,
     pub window_resize: Option<Option<String>>,
+    pub popup_open: Option<Option<String>>,
+    pub popup_close: Option<Option<String>>,
     pub backdrop: Option<Option<String>>,
     pub surface: Option<Option<String>>,
     pub slots: Option<BTreeMap<ShaderSlot, Option<ShaderProgramSpec>>>,
@@ -1238,6 +1415,8 @@ impl ShaderPatch {
         if let Some(ref v) = self.window_open { target.window_open = v.clone(); }
         if let Some(ref v) = self.window_close { target.window_close = v.clone(); }
         if let Some(ref v) = self.window_resize { target.window_resize = v.clone(); }
+        if let Some(ref v) = self.popup_open { target.popup_open = v.clone(); }
+        if let Some(ref v) = self.popup_close { target.popup_close = v.clone(); }
         if let Some(ref v) = self.backdrop { target.backdrop = v.clone(); }
         if let Some(ref v) = self.surface { target.surface = v.clone(); }
         if let Some(ref slots) = self.slots {

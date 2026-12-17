@@ -322,6 +322,7 @@ fn phase3_shader_pipeline_ephemeral_preview_revert_and_luminance_probes() {
                 path: None,
                 enabled: true,
                 uniforms,
+                ..Default::default()
             },
         )
         .unwrap();
@@ -347,6 +348,7 @@ fn phase3_shader_pipeline_ephemeral_preview_revert_and_luminance_probes() {
             path: None,
             enabled: true,
             uniforms: BTreeMap::new(),
+            ..Default::default()
         }),
     );
     f.niri_state()

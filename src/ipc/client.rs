@@ -161,6 +161,7 @@ pub fn handle_msg(mut msg: Msg, json: bool, print_request: bool) -> anyhow::Resu
                     spec: sauce_compositor_ipc::ShaderProgramSpec {
                         source: source.clone(),
                         path,
+                        pad: 0.0,
                         enabled: !*disabled,
                         uniforms: uniform_map,
                     },

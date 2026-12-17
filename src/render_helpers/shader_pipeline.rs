@@ -127,8 +127,8 @@ pub fn resolve_shader_source(spec: &ShaderProgramSpec) -> Result<String, String>
         return Ok(src.clone());
     }
     if let Some(ref path) = spec.path {
-        let p = Path::new(path);
-        let src = fs::read_to_string(p)
+        let p = sauce_compositor_config::utils::expand_home_path(Path::new(path).to_path_buf());
+        let src = fs::read_to_string(&p)
             .map_err(|e| format!("failed to read shader file '{}': {e}", p.display()))?;
         validate_glsl_source(&src)?;
         return Ok(src);
@@ -393,6 +393,7 @@ mod tests {
                     path: None,
                     enabled: true,
                     uniforms,
+                    ..Default::default()
                 },
             )
             .unwrap();
@@ -491,6 +492,7 @@ mod tests {
                     path: Some(path.display().to_string()),
                     enabled: true,
                     uniforms: BTreeMap::new(),
+                    ..Default::default()
                 },
             )
             .unwrap_or_else(|e| panic!("shader {} failed validation: {e}", name));
