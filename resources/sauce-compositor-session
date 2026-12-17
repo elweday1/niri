@@ -1,0 +1,84 @@
+#!/bin/sh
+
+PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin${PATH:+:$PATH}"
+export PATH
+
+# Detect if being run as a user service, which implies external session management,
+# exec compositor directly.
+if [ -n "${MANAGERPID:-}" ] && [ "${SYSTEMD_EXEC_PID:-}" = "$$" ]; then
+    case "$(ps -p "$MANAGERPID" -o cmd=)" in
+    *systemd*--user*)
+        exec sauce-compositor --session
+        ;;
+    esac
+fi
+
+if [ -n "$SHELL" ] &&
+   grep -q "$SHELL" /etc/shells &&
+   ! (echo "$SHELL" | grep -q "false") &&
+   ! (echo "$SHELL" | grep -q "nologin"); then
+  if [ "$1" != '-l' ]; then
+    exec "$SHELL" -l -c "exec $0 -l $*"
+  else
+    shift
+  fi
+fi
+
+# Try to detect the service manager that is being used
+if hash systemctl >/dev/null 2>&1; then
+    # Make sure there's no already running session.
+    if systemctl --user -q is-active sauce-compositor.service; then
+      echo 'A sauce-compositor session is already running.'
+      exit 1
+    fi
+
+    # Reset failed state of all user units.
+    systemctl --user reset-failed
+
+    # Import the login manager environment.
+    if hash dbus-update-activation-environment 2>/dev/null; then
+        dbus-update-activation-environment --systemd --all
+    else
+        systemctl --user import-environment
+    fi
+
+    # Start sauce-compositor and wait for it to terminate.
+    systemctl --user --wait start sauce-compositor.service
+
+    # Force stop of graphical-session.target.
+    systemctl --user start --job-mode=replace-irreversibly sauce-compositor-shutdown.target
+
+    # Unset environment that we've set.
+    systemctl --user unset-environment WAYLAND_DISPLAY DISPLAY XDG_SESSION_TYPE XDG_CURRENT_DESKTOP SAUCE_COMPOSITOR_SOCKET
+elif hash dinitctl >/dev/null 2>&1; then
+    # Check that the user dinit daemon is running
+    if ! pgrep -u "$(id -u)" dinit >/dev/null 2>&1; then
+      echo "dinit user daemon is not running."
+      exit 1
+    fi
+
+    # Make sure there's no already running session.
+    if dinitctl --quiet --user is-started sauce-compositor 2>/dev/null; then
+      echo 'A sauce-compositor session is already running.'
+      exit 1
+    fi
+
+    awk 'BEGIN{for(v in ENVIRON) if (v != "AWKPATH" && v != "AWKLIBPATH") print v}' 2>/dev/null | xargs dinitctl --quiet --user setenv 2>/dev/null
+
+    if hash dbus-update-activation-environment >/dev/null 2>&1; then
+        dbus-update-activation-environment --all >/dev/null 2>&1
+    fi
+
+    mkdir --parents "$HOME/.local/share/sauce-compositor"
+    dinitctl --quiet --user start sauce-compositor.target 2>&1
+
+    dinit-monitor --user --initial -c 'sh -c "
+        if [ "%s" = "stopped" ] || [ "%s" = "failed" ]; then
+            ppid=$(ps -o ppid= -p $$)
+            kill "$ppid"
+        fi"' sauce-compositor >/dev/null 2>&1
+
+    dinitctl --quiet --user unsetenv WAYLAND_DISPLAY DISPLAY XDG_SESSION_TYPE XDG_CURRENT_DESKTOP SAUCE_COMPOSITOR_SOCKET 2>/dev/null
+else
+    echo "No systemd or dinit detected, please use sauce-compositor --session instead."
+fi

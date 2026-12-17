@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Sauce Compositor
+Comment=Standalone Wayland compositor for Sauce Desktop
+Exec=/home/nasser/.local/bin/sauce-session sauce-compositor
+Type=Application
+DesktopNames=sauce-compositor;sauce
