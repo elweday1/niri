@@ -1,0 +1,3544 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "BindSpec",
+  "description": "Declarative keybind specification.",
+  "type": "object",
+  "properties": {
+    "action": {
+      "$ref": "#/$defs/BindAction"
+    },
+    "allow_inhibiting": {
+      "type": "boolean"
+    },
+    "allow_when_locked": {
+      "type": "boolean"
+    },
+    "cooldown_ms": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint64",
+      "minimum": 0
+    },
+    "key": {
+      "type": "string"
+    },
+    "on_release": {
+      "type": "boolean"
+    },
+    "repeat": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "key",
+    "action"
+  ],
+  "$defs": {
+    "Action": {
+      "description": "Actions that niri can perform.",
+      "oneOf": [
+        {
+          "description": "Exit niri.",
+          "type": "object",
+          "properties": {
+            "Quit": {
+              "type": "object",
+              "properties": {
+                "skip_confirmation": {
+                  "description": "Skip the \"Press Enter to confirm\" prompt.",
+                  "type": "boolean",
+                  "default": false
+                }
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "Quit"
+          ]
+        },
+        {
+          "description": "Change the virtual terminal.",
+          "type": "object",
+          "properties": {
+            "ChangeVt": {
+              "type": "object",
+              "properties": {
+                "vt": {
+                  "description": "Virtual terminal to change to.",
+                  "type": "integer",
+                  "format": "uint8",
+                  "maximum": 255,
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "vt"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "ChangeVt"
+          ]
+        },
+        {
+          "description": "Power off all monitors via DPMS.",
+          "type": "object",
+          "properties": {
+            "PowerOffMonitors": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "PowerOffMonitors"
+          ]
+        },
+        {
+          "description": "Power on all monitors via DPMS.",
+          "type": "object",
+          "properties": {
+            "PowerOnMonitors": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "PowerOnMonitors"
+          ]
+        },
+        {
+          "description": "Spawn a command.",
+          "type": "object",
+          "properties": {
+            "Spawn": {
+              "type": "object",
+              "properties": {
+                "command": {
+                  "description": "Command to spawn.",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "command"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "Spawn"
+          ]
+        },
+        {
+          "description": "Spawn a command through the shell.",
+          "type": "object",
+          "properties": {
+            "SpawnSh": {
+              "type": "object",
+              "properties": {
+                "command": {
+                  "description": "Command to run.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "command"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "SpawnSh"
+          ]
+        },
+        {
+          "description": "Do a screen transition.",
+          "type": "object",
+          "properties": {
+            "DoScreenTransition": {
+              "type": "object",
+              "properties": {
+                "delay_ms": {
+                  "description": "Delay in milliseconds for the screen to freeze before starting the transition.",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint16",
+                  "maximum": 65535,
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "DoScreenTransition"
+          ]
+        },
+        {
+          "description": "Open the screenshot UI.",
+          "type": "object",
+          "properties": {
+            "Screenshot": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "description": "Path to save the screenshot to.\n\nThe path must be absolute, otherwise an error is returned.\n\nIf `None`, the screenshot is saved according to the `screenshot-path` config setting.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "show_pointer": {
+                  "description": "Whether to show the mouse pointer by default in the screenshot UI.",
+                  "type": "boolean",
+                  "default": true
+                }
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "Screenshot"
+          ]
+        },
+        {
+          "description": "Screenshot the focused screen.",
+          "type": "object",
+          "properties": {
+            "ScreenshotScreen": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "description": "Path to save the screenshot to.\n\nThe path must be absolute, otherwise an error is returned.\n\nIf `None`, the screenshot is saved according to the `screenshot-path` config setting.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "show_pointer": {
+                  "description": "Whether to include the mouse pointer in the screenshot.",
+                  "type": "boolean",
+                  "default": true
+                },
+                "write_to_disk": {
+                  "description": "Write the screenshot to disk in addition to putting it in your clipboard.\n\nThe screenshot is saved according to the `screenshot-path` config setting.",
+                  "type": "boolean",
+                  "default": true
+                }
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "ScreenshotScreen"
+          ]
+        },
+        {
+          "description": "Screenshot a window.",
+          "type": "object",
+          "properties": {
+            "ScreenshotWindow": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "description": "Id of the window to screenshot.\n\nIf `None`, uses the focused window.",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint64",
+                  "minimum": 0
+                },
+                "path": {
+                  "description": "Path to save the screenshot to.\n\nThe path must be absolute, otherwise an error is returned.\n\nIf `None`, the screenshot is saved according to the `screenshot-path` config setting.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "show_pointer": {
+                  "description": "Whether to include the mouse pointer in the screenshot.\n\nThe pointer will be included only if the window is currently receiving pointer input\n(usually this means the pointer is on top of the window).",
+                  "type": "boolean",
+                  "default": false
+                },
+                "write_to_disk": {
+                  "description": "Write the screenshot to disk in addition to putting it in your clipboard.\n\nThe screenshot is saved according to the `screenshot-path` config setting.",
+                  "type": "boolean",
+                  "default": true
+                }
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "ScreenshotWindow"
+          ]
+        },
+        {
+          "description": "Enable or disable the keyboard shortcuts inhibitor (if any) for the focused surface.",
+          "type": "object",
+          "properties": {
+            "ToggleKeyboardShortcutsInhibit": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "ToggleKeyboardShortcutsInhibit"
+          ]
+        },
+        {
+          "description": "Close a window.",
+          "type": "object",
+          "properties": {
+            "CloseWindow": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "description": "Id of the window to close.\n\nIf `None`, uses the focused window.",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint64",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "CloseWindow"
+          ]
+        },
+        {
+          "description": "Toggle fullscreen on a window.",
+          "type": "object",
+          "properties": {
+            "FullscreenWindow": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "description": "Id of the window to toggle fullscreen of.\n\nIf `None`, uses the focused window.",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint64",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "FullscreenWindow"
+          ]
+        },
+        {
+          "description": "Toggle windowed (fake) fullscreen on a window.",
+          "type": "object",
+          "properties": {
+            "ToggleWindowedFullscreen": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "description": "Id of the window to toggle windowed fullscreen of.\n\nIf `None`, uses the focused window.",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint64",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "ToggleWindowedFullscreen"
+          ]
+        },
+        {
+          "description": "Make a window fullscreen.",
+          "type": "object",
+          "properties": {
+            "SetWindowFullscreen": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "description": "Id of the window to make fullscreen.\n\nIf `None`, uses the focused window.",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint64",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "SetWindowFullscreen"
+          ]
+        },
+        {
+          "description": "Take a window out of fullscreen.",
+          "type": "object",
+          "properties": {
+            "UnsetWindowFullscreen": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "description": "Id of the window to take out of fullscreen.\n\nIf `None`, uses the focused window.",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint64",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "UnsetWindowFullscreen"
+          ]
+        },
+        {
+          "description": "Maximize a window to the screen edges.",
+          "type": "object",
+          "properties": {
+            "SetWindowMaximizedToEdges": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "description": "Id of the window to maximize to edges.\n\nIf `None`, uses the focused window.",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint64",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "SetWindowMaximizedToEdges"
+          ]
+        },
+        {
+          "description": "Unmaximize a window from the screen edges.",
+          "type": "object",
+          "properties": {
+            "UnsetWindowMaximizedToEdges": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "description": "Id of the window to unmaximize from edges.\n\nIf `None`, uses the focused window.",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint64",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "UnsetWindowMaximizedToEdges"
+          ]
+        },
+        {
+          "description": "Enable windowed (fake) fullscreen on a window.",
+          "type": "object",
+          "properties": {
+            "SetWindowedFullscreen": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "description": "Id of the window to enable windowed fullscreen on.\n\nIf `None`, uses the focused window.",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint64",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "SetWindowedFullscreen"
+          ]
+        },
+        {
+          "description": "Disable windowed (fake) fullscreen on a window.",
+          "type": "object",
+          "properties": {
+            "UnsetWindowedFullscreen": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "description": "Id of the window to disable windowed fullscreen on.\n\nIf `None`, uses the focused window.",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint64",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "UnsetWindowedFullscreen"
+          ]
+        },
+        {
+          "description": "Focus a window by id.",
+          "type": "object",
+          "properties": {
+            "FocusWindow": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "description": "Id of the window to focus.",
+                  "type": "integer",
+                  "format": "uint64",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "id"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "FocusWindow"
+          ]
+        },
+        {
+          "description": "Focus a window in the focused column by index.",
+          "type": "object",
+          "properties": {
+            "FocusWindowInColumn": {
+              "type": "object",
+              "properties": {
+                "index": {
+                  "description": "Index of the window in the column.\n\nThe index starts from 1 for the topmost window.",
+                  "type": "integer",
+                  "format": "uint8",
+                  "maximum": 255,
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "index"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "FocusWindowInColumn"
+          ]
+        },
+        {
+          "description": "Focus the previously focused window.",
+          "type": "object",
+          "properties": {
+            "FocusWindowPrevious": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "FocusWindowPrevious"
+          ]
+        },
+        {
+          "description": "Focus the column to the left.",
+          "type": "object",
+          "properties": {
+            "FocusColumnLeft": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "FocusColumnLeft"
+          ]
+        },
+        {
+          "description": "Focus the column to the right.",
+          "type": "object",
+          "properties": {
+            "FocusColumnRight": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "FocusColumnRight"
+          ]
+        },
+        {
+          "description": "Focus the first column.",
+          "type": "object",
+          "properties": {
+            "FocusColumnFirst": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "FocusColumnFirst"
+          ]
+        },
+        {
+          "description": "Focus the last column.",
+          "type": "object",
+          "properties": {
+            "FocusColumnLast": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "FocusColumnLast"
+          ]
+        },
+        {
+          "description": "Focus the next column to the right, looping if at end.",
+          "type": "object",
+          "properties": {
+            "FocusColumnRightOrFirst": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "FocusColumnRightOrFirst"
+          ]
+        },
+        {
+          "description": "Focus the next column to the left, looping if at start.",
+          "type": "object",
+          "properties": {
+            "FocusColumnLeftOrLast": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "FocusColumnLeftOrLast"
+          ]
+        },
+        {
+          "description": "Focus a column by index.",
+          "type": "object",
+          "properties": {
+            "FocusColumn": {
+              "type": "object",
+              "properties": {
+                "index": {
+                  "description": "Index of the column to focus.\n\nThe index starts from 1 for the first column.",
+                  "type": "integer",
+                  "format": "uint",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "index"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "FocusColumn"
+          ]
+        },
+        {
+          "description": "Focus the window or the monitor above.",
+          "type": "object",
+          "properties": {
+            "FocusWindowOrMonitorUp": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "FocusWindowOrMonitorUp"
+          ]
+        },
+        {
+          "description": "Focus the window or the monitor below.",
+          "type": "object",
+          "properties": {
+            "FocusWindowOrMonitorDown": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "FocusWindowOrMonitorDown"
+          ]
+        },
+        {
+          "description": "Focus the column or the monitor to the left.",
+          "type": "object",
+          "properties": {
+            "FocusColumnOrMonitorLeft": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "FocusColumnOrMonitorLeft"
+          ]
+        },
+        {
+          "description": "Focus the column or the monitor to the right.",
+          "type": "object",
+          "properties": {
+            "FocusColumnOrMonitorRight": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "FocusColumnOrMonitorRight"
+          ]
+        },
+        {
+          "description": "Focus the window below.",
+          "type": "object",
+          "properties": {
+            "FocusWindowDown": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "FocusWindowDown"
+          ]
+        },
+        {
+          "description": "Focus the window above.",
+          "type": "object",
+          "properties": {
+            "FocusWindowUp": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "FocusWindowUp"
+          ]
+        },
+        {
+          "description": "Focus the window below or the column to the left.",
+          "type": "object",
+          "properties": {
+            "FocusWindowDownOrColumnLeft": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "FocusWindowDownOrColumnLeft"
+          ]
+        },
+        {
+          "description": "Focus the window below or the column to the right.",
+          "type": "object",
+          "properties": {
+            "FocusWindowDownOrColumnRight": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "FocusWindowDownOrColumnRight"
+          ]
+        },
+        {
+          "description": "Focus the window above or the column to the left.",
+          "type": "object",
+          "properties": {
+            "FocusWindowUpOrColumnLeft": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "FocusWindowUpOrColumnLeft"
+          ]
+        },
+        {
+          "description": "Focus the window above or the column to the right.",
+          "type": "object",
+          "properties": {
+            "FocusWindowUpOrColumnRight": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "FocusWindowUpOrColumnRight"
+          ]
+        },
+        {
+          "description": "Focus the window or the workspace below.",
+          "type": "object",
+          "properties": {
+            "FocusWindowOrWorkspaceDown": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "FocusWindowOrWorkspaceDown"
+          ]
+        },
+        {
+          "description": "Focus the window or the workspace above.",
+          "type": "object",
+          "properties": {
+            "FocusWindowOrWorkspaceUp": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "FocusWindowOrWorkspaceUp"
+          ]
+        },
+        {
+          "description": "Focus the topmost window.",
+          "type": "object",
+          "properties": {
+            "FocusWindowTop": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "FocusWindowTop"
+          ]
+        },
+        {
+          "description": "Focus the bottommost window.",
+          "type": "object",
+          "properties": {
+            "FocusWindowBottom": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "FocusWindowBottom"
+          ]
+        },
+        {
+          "description": "Focus the window below or the topmost window.",
+          "type": "object",
+          "properties": {
+            "FocusWindowDownOrTop": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "FocusWindowDownOrTop"
+          ]
+        },
+        {
+          "description": "Focus the window above or the bottommost window.",
+          "type": "object",
+          "properties": {
+            "FocusWindowUpOrBottom": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "FocusWindowUpOrBottom"
+          ]
+        },
+        {
+          "description": "Move the focused column to the left.",
+          "type": "object",
+          "properties": {
+            "MoveColumnLeft": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "MoveColumnLeft"
+          ]
+        },
+        {
+          "description": "Move the focused column to the right.",
+          "type": "object",
+          "properties": {
+            "MoveColumnRight": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "MoveColumnRight"
+          ]
+        },
+        {
+          "description": "Move the focused column to the start of the workspace.",
+          "type": "object",
+          "properties": {
+            "MoveColumnToFirst": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "MoveColumnToFirst"
+          ]
+        },
+        {
+          "description": "Move the focused column to the end of the workspace.",
+          "type": "object",
+          "properties": {
+            "MoveColumnToLast": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "MoveColumnToLast"
+          ]
+        },
+        {
+          "description": "Move the focused column to the left or to the monitor to the left.",
+          "type": "object",
+          "properties": {
+            "MoveColumnLeftOrToMonitorLeft": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "MoveColumnLeftOrToMonitorLeft"
+          ]
+        },
+        {
+          "description": "Move the focused column to the right or to the monitor to the right.",
+          "type": "object",
+          "properties": {
+            "MoveColumnRightOrToMonitorRight": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "MoveColumnRightOrToMonitorRight"
+          ]
+        },
+        {
+          "description": "Move the focused column to a specific index on its workspace.",
+          "type": "object",
+          "properties": {
+            "MoveColumnToIndex": {
+              "type": "object",
+              "properties": {
+                "index": {
+                  "description": "New index for the column.\n\nThe index starts from 1 for the first column.",
+                  "type": "integer",
+                  "format": "uint",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "index"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "MoveColumnToIndex"
+          ]
+        },
+        {
+          "description": "Move the focused window down in a column.",
+          "type": "object",
+          "properties": {
+            "MoveWindowDown": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "MoveWindowDown"
+          ]
+        },
+        {
+          "description": "Move the focused window up in a column.",
+          "type": "object",
+          "properties": {
+            "MoveWindowUp": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "MoveWindowUp"
+          ]
+        },
+        {
+          "description": "Move the focused window down in a column or to the workspace below.",
+          "type": "object",
+          "properties": {
+            "MoveWindowDownOrToWorkspaceDown": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "MoveWindowDownOrToWorkspaceDown"
+          ]
+        },
+        {
+          "description": "Move the focused window up in a column or to the workspace above.",
+          "type": "object",
+          "properties": {
+            "MoveWindowUpOrToWorkspaceUp": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "MoveWindowUpOrToWorkspaceUp"
+          ]
+        },
+        {
+          "description": "Consume or expel a window left.",
+          "type": "object",
+          "properties": {
+            "ConsumeOrExpelWindowLeft": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "description": "Id of the window to consume or expel.\n\nIf `None`, uses the focused window.",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint64",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "ConsumeOrExpelWindowLeft"
+          ]
+        },
+        {
+          "description": "Consume or expel a window right.",
+          "type": "object",
+          "properties": {
+            "ConsumeOrExpelWindowRight": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "description": "Id of the window to consume or expel.\n\nIf `None`, uses the focused window.",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint64",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "ConsumeOrExpelWindowRight"
+          ]
+        },
+        {
+          "description": "Consume the window to the right into the focused column.",
+          "type": "object",
+          "properties": {
+            "ConsumeWindowIntoColumn": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "ConsumeWindowIntoColumn"
+          ]
+        },
+        {
+          "description": "Expel the bottom window from the focused column.",
+          "type": "object",
+          "properties": {
+            "ExpelWindowFromColumn": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "ExpelWindowFromColumn"
+          ]
+        },
+        {
+          "description": "Swap focused window with one to the right.",
+          "type": "object",
+          "properties": {
+            "SwapWindowRight": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "SwapWindowRight"
+          ]
+        },
+        {
+          "description": "Swap focused window with one to the left.",
+          "type": "object",
+          "properties": {
+            "SwapWindowLeft": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "SwapWindowLeft"
+          ]
+        },
+        {
+          "description": "Toggle the focused column between normal and tabbed display.",
+          "type": "object",
+          "properties": {
+            "ToggleColumnTabbedDisplay": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "ToggleColumnTabbedDisplay"
+          ]
+        },
+        {
+          "description": "Focus a tab in the focused column by 1-based index.",
+          "type": "object",
+          "properties": {
+            "FocusTab": {
+              "type": "object",
+              "properties": {
+                "index": {
+                  "description": "1-based tab index within the focused column.",
+                  "type": "integer",
+                  "format": "uint",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "index"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "FocusTab"
+          ]
+        },
+        {
+          "description": "Bounce focus to the previously active tab in the focused column.",
+          "type": "object",
+          "properties": {
+            "FocusLastTab": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "FocusLastTab"
+          ]
+        },
+        {
+          "description": "Focus the next tab in the column, or advance to the next column's first tab.",
+          "type": "object",
+          "properties": {
+            "FocusTabNext": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "FocusTabNext"
+          ]
+        },
+        {
+          "description": "Focus the previous tab in the column, or step back to the previous column's last tab.",
+          "type": "object",
+          "properties": {
+            "FocusTabPrev": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "FocusTabPrev"
+          ]
+        },
+        {
+          "description": "Reorder the active tab left (or expel left at edge).",
+          "type": "object",
+          "properties": {
+            "MoveTabLeft": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "MoveTabLeft"
+          ]
+        },
+        {
+          "description": "Reorder the active tab right (or expel right at edge).",
+          "type": "object",
+          "properties": {
+            "MoveTabRight": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "MoveTabRight"
+          ]
+        },
+        {
+          "description": "Toggle tab-lock on the focused column (new windows auto-tab into it while locked).",
+          "type": "object",
+          "properties": {
+            "ToggleColumnTabLock": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "ToggleColumnTabLock"
+          ]
+        },
+        {
+          "description": "Pin or unpin the focused window's tab in its column.",
+          "type": "object",
+          "properties": {
+            "ToggleWindowTabPin": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "ToggleWindowTabPin"
+          ]
+        },
+        {
+          "description": "Close all non-pinned tabs in the focused column except the active tab.",
+          "type": "object",
+          "properties": {
+            "CloseOtherTabs": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "CloseOtherTabs"
+          ]
+        },
+        {
+          "description": "Expel all tabs in the focused column into separate side-by-side columns.",
+          "type": "object",
+          "properties": {
+            "ExpelAllTabs": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "ExpelAllTabs"
+          ]
+        },
+        {
+          "description": "Collapse all columns on the active workspace into a single tabbed column.",
+          "type": "object",
+          "properties": {
+            "ConsumeAllIntoTabs": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "ConsumeAllIntoTabs"
+          ]
+        },
+        {
+          "description": "Set the display mode of the focused column.",
+          "type": "object",
+          "properties": {
+            "SetColumnDisplay": {
+              "type": "object",
+              "properties": {
+                "display": {
+                  "description": "Display mode to set.",
+                  "$ref": "#/$defs/ColumnDisplay"
+                }
+              },
+              "required": [
+                "display"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "SetColumnDisplay"
+          ]
+        },
+        {
+          "description": "Center the focused column on the screen.",
+          "type": "object",
+          "properties": {
+            "CenterColumn": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "CenterColumn"
+          ]
+        },
+        {
+          "description": "Center a window on the screen.",
+          "type": "object",
+          "properties": {
+            "CenterWindow": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "description": "Id of the window to center.\n\nIf `None`, uses the focused window.",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint64",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "CenterWindow"
+          ]
+        },
+        {
+          "description": "Center all fully visible columns on the screen.",
+          "type": "object",
+          "properties": {
+            "CenterVisibleColumns": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "CenterVisibleColumns"
+          ]
+        },
+        {
+          "description": "Focus the workspace below.",
+          "type": "object",
+          "properties": {
+            "FocusWorkspaceDown": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "FocusWorkspaceDown"
+          ]
+        },
+        {
+          "description": "Focus the workspace above.",
+          "type": "object",
+          "properties": {
+            "FocusWorkspaceUp": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "FocusWorkspaceUp"
+          ]
+        },
+        {
+          "description": "Focus a workspace by reference (index or name).",
+          "type": "object",
+          "properties": {
+            "FocusWorkspace": {
+              "type": "object",
+              "properties": {
+                "reference": {
+                  "description": "Reference (index or name) of the workspace to focus.",
+                  "$ref": "#/$defs/WorkspaceReferenceArg"
+                }
+              },
+              "required": [
+                "reference"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "FocusWorkspace"
+          ]
+        },
+        {
+          "description": "Focus the previous workspace.",
+          "type": "object",
+          "properties": {
+            "FocusWorkspacePrevious": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "FocusWorkspacePrevious"
+          ]
+        },
+        {
+          "description": "Move the focused window to the workspace below.",
+          "type": "object",
+          "properties": {
+            "MoveWindowToWorkspaceDown": {
+              "type": "object",
+              "properties": {
+                "focus": {
+                  "description": "Whether the focus should follow the target workspace.\n\nIf `true` (the default), the focus will follow the window to the new workspace. If\n`false`, the focus will remain on the original workspace.",
+                  "type": "boolean",
+                  "default": true
+                }
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "MoveWindowToWorkspaceDown"
+          ]
+        },
+        {
+          "description": "Move the focused window to the workspace above.",
+          "type": "object",
+          "properties": {
+            "MoveWindowToWorkspaceUp": {
+              "type": "object",
+              "properties": {
+                "focus": {
+                  "description": "Whether the focus should follow the target workspace.\n\nIf `true` (the default), the focus will follow the window to the new workspace. If\n`false`, the focus will remain on the original workspace.",
+                  "type": "boolean",
+                  "default": true
+                }
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "MoveWindowToWorkspaceUp"
+          ]
+        },
+        {
+          "description": "Move a window to a workspace.",
+          "type": "object",
+          "properties": {
+            "MoveWindowToWorkspace": {
+              "type": "object",
+              "properties": {
+                "focus": {
+                  "description": "Whether the focus should follow the moved window.\n\nIf `true` (the default) and the window to move is focused, the focus will follow the\nwindow to the new workspace. If `false`, the focus will remain on the original\nworkspace.",
+                  "type": "boolean",
+                  "default": true
+                },
+                "reference": {
+                  "description": "Reference (index or name) of the workspace to move the window to.",
+                  "$ref": "#/$defs/WorkspaceReferenceArg"
+                },
+                "window_id": {
+                  "description": "Id of the window to move.\n\nIf `None`, uses the focused window.",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint64",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "reference"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "MoveWindowToWorkspace"
+          ]
+        },
+        {
+          "description": "Move the focused column to the workspace below.",
+          "type": "object",
+          "properties": {
+            "MoveColumnToWorkspaceDown": {
+              "type": "object",
+              "properties": {
+                "focus": {
+                  "description": "Whether the focus should follow the target workspace.\n\nIf `true` (the default), the focus will follow the column to the new workspace. If\n`false`, the focus will remain on the original workspace.",
+                  "type": "boolean",
+                  "default": true
+                }
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "MoveColumnToWorkspaceDown"
+          ]
+        },
+        {
+          "description": "Move the focused column to the workspace above.",
+          "type": "object",
+          "properties": {
+            "MoveColumnToWorkspaceUp": {
+              "type": "object",
+              "properties": {
+                "focus": {
+                  "description": "Whether the focus should follow the target workspace.\n\nIf `true` (the default), the focus will follow the column to the new workspace. If\n`false`, the focus will remain on the original workspace.",
+                  "type": "boolean",
+                  "default": true
+                }
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "MoveColumnToWorkspaceUp"
+          ]
+        },
+        {
+          "description": "Move the focused column to a workspace by reference (index or name).",
+          "type": "object",
+          "properties": {
+            "MoveColumnToWorkspace": {
+              "type": "object",
+              "properties": {
+                "focus": {
+                  "description": "Whether the focus should follow the target workspace.\n\nIf `true` (the default), the focus will follow the column to the new workspace. If\n`false`, the focus will remain on the original workspace.",
+                  "type": "boolean",
+                  "default": true
+                },
+                "reference": {
+                  "description": "Reference (index or name) of the workspace to move the column to.",
+                  "$ref": "#/$defs/WorkspaceReferenceArg"
+                }
+              },
+              "required": [
+                "reference"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "MoveColumnToWorkspace"
+          ]
+        },
+        {
+          "description": "Move the focused workspace down.",
+          "type": "object",
+          "properties": {
+            "MoveWorkspaceDown": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "MoveWorkspaceDown"
+          ]
+        },
+        {
+          "description": "Move the focused workspace up.",
+          "type": "object",
+          "properties": {
+            "MoveWorkspaceUp": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "MoveWorkspaceUp"
+          ]
+        },
+        {
+          "description": "Move a workspace to a specific index on its monitor.",
+          "type": "object",
+          "properties": {
+            "MoveWorkspaceToIndex": {
+              "type": "object",
+              "properties": {
+                "index": {
+                  "description": "New index for the workspace.",
+                  "type": "integer",
+                  "format": "uint",
+                  "minimum": 0
+                },
+                "reference": {
+                  "description": "Reference (index or name) of the workspace to move.\n\nIf `None`, uses the focused workspace.",
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/WorkspaceReferenceArg"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "index"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "MoveWorkspaceToIndex"
+          ]
+        },
+        {
+          "description": "Set the name of a workspace.",
+          "type": "object",
+          "properties": {
+            "SetWorkspaceName": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "description": "New name for the workspace.",
+                  "type": "string"
+                },
+                "workspace": {
+                  "description": "Reference (index or name) of the workspace to name.\n\nIf `None`, uses the focused workspace.",
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/WorkspaceReferenceArg"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "name"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "SetWorkspaceName"
+          ]
+        },
+        {
+          "description": "Unset the name of a workspace.",
+          "type": "object",
+          "properties": {
+            "UnsetWorkspaceName": {
+              "type": "object",
+              "properties": {
+                "reference": {
+                  "description": "Reference (index or name) of the workspace to unname.\n\nIf `None`, uses the focused workspace.",
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/WorkspaceReferenceArg"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "UnsetWorkspaceName"
+          ]
+        },
+        {
+          "description": "Focus the monitor to the left.",
+          "type": "object",
+          "properties": {
+            "FocusMonitorLeft": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "FocusMonitorLeft"
+          ]
+        },
+        {
+          "description": "Focus the monitor to the right.",
+          "type": "object",
+          "properties": {
+            "FocusMonitorRight": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "FocusMonitorRight"
+          ]
+        },
+        {
+          "description": "Focus the monitor below.",
+          "type": "object",
+          "properties": {
+            "FocusMonitorDown": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "FocusMonitorDown"
+          ]
+        },
+        {
+          "description": "Focus the monitor above.",
+          "type": "object",
+          "properties": {
+            "FocusMonitorUp": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "FocusMonitorUp"
+          ]
+        },
+        {
+          "description": "Focus the previous monitor.",
+          "type": "object",
+          "properties": {
+            "FocusMonitorPrevious": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "FocusMonitorPrevious"
+          ]
+        },
+        {
+          "description": "Focus the next monitor.",
+          "type": "object",
+          "properties": {
+            "FocusMonitorNext": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "FocusMonitorNext"
+          ]
+        },
+        {
+          "description": "Focus a monitor by name.",
+          "type": "object",
+          "properties": {
+            "FocusMonitor": {
+              "type": "object",
+              "properties": {
+                "output": {
+                  "description": "Name of the output to focus.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "output"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "FocusMonitor"
+          ]
+        },
+        {
+          "description": "Move the focused window to the monitor to the left.",
+          "type": "object",
+          "properties": {
+            "MoveWindowToMonitorLeft": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "MoveWindowToMonitorLeft"
+          ]
+        },
+        {
+          "description": "Move the focused window to the monitor to the right.",
+          "type": "object",
+          "properties": {
+            "MoveWindowToMonitorRight": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "MoveWindowToMonitorRight"
+          ]
+        },
+        {
+          "description": "Move the focused window to the monitor below.",
+          "type": "object",
+          "properties": {
+            "MoveWindowToMonitorDown": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "MoveWindowToMonitorDown"
+          ]
+        },
+        {
+          "description": "Move the focused window to the monitor above.",
+          "type": "object",
+          "properties": {
+            "MoveWindowToMonitorUp": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "MoveWindowToMonitorUp"
+          ]
+        },
+        {
+          "description": "Move the focused window to the previous monitor.",
+          "type": "object",
+          "properties": {
+            "MoveWindowToMonitorPrevious": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "MoveWindowToMonitorPrevious"
+          ]
+        },
+        {
+          "description": "Move the focused window to the next monitor.",
+          "type": "object",
+          "properties": {
+            "MoveWindowToMonitorNext": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "MoveWindowToMonitorNext"
+          ]
+        },
+        {
+          "description": "Move a window to a specific monitor.",
+          "type": "object",
+          "properties": {
+            "MoveWindowToMonitor": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "description": "Id of the window to move.\n\nIf `None`, uses the focused window.",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint64",
+                  "minimum": 0
+                },
+                "output": {
+                  "description": "The target output name.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "output"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "MoveWindowToMonitor"
+          ]
+        },
+        {
+          "description": "Move the focused column to the monitor to the left.",
+          "type": "object",
+          "properties": {
+            "MoveColumnToMonitorLeft": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "MoveColumnToMonitorLeft"
+          ]
+        },
+        {
+          "description": "Move the focused column to the monitor to the right.",
+          "type": "object",
+          "properties": {
+            "MoveColumnToMonitorRight": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "MoveColumnToMonitorRight"
+          ]
+        },
+        {
+          "description": "Move the focused column to the monitor below.",
+          "type": "object",
+          "properties": {
+            "MoveColumnToMonitorDown": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "MoveColumnToMonitorDown"
+          ]
+        },
+        {
+          "description": "Move the focused column to the monitor above.",
+          "type": "object",
+          "properties": {
+            "MoveColumnToMonitorUp": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "MoveColumnToMonitorUp"
+          ]
+        },
+        {
+          "description": "Move the focused column to the previous monitor.",
+          "type": "object",
+          "properties": {
+            "MoveColumnToMonitorPrevious": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "MoveColumnToMonitorPrevious"
+          ]
+        },
+        {
+          "description": "Move the focused column to the next monitor.",
+          "type": "object",
+          "properties": {
+            "MoveColumnToMonitorNext": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "MoveColumnToMonitorNext"
+          ]
+        },
+        {
+          "description": "Move the focused column to a specific monitor.",
+          "type": "object",
+          "properties": {
+            "MoveColumnToMonitor": {
+              "type": "object",
+              "properties": {
+                "output": {
+                  "description": "The target output name.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "output"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "MoveColumnToMonitor"
+          ]
+        },
+        {
+          "description": "Change the width of a window.",
+          "type": "object",
+          "properties": {
+            "SetWindowWidth": {
+              "type": "object",
+              "properties": {
+                "change": {
+                  "description": "How to change the width.",
+                  "$ref": "#/$defs/SizeChange"
+                },
+                "id": {
+                  "description": "Id of the window whose width to set.\n\nIf `None`, uses the focused window.",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint64",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "change"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "SetWindowWidth"
+          ]
+        },
+        {
+          "description": "Change the height of a window.",
+          "type": "object",
+          "properties": {
+            "SetWindowHeight": {
+              "type": "object",
+              "properties": {
+                "change": {
+                  "description": "How to change the height.",
+                  "$ref": "#/$defs/SizeChange"
+                },
+                "id": {
+                  "description": "Id of the window whose height to set.\n\nIf `None`, uses the focused window.",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint64",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "change"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "SetWindowHeight"
+          ]
+        },
+        {
+          "description": "Reset the height of a window back to automatic.",
+          "type": "object",
+          "properties": {
+            "ResetWindowHeight": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "description": "Id of the window whose height to reset.\n\nIf `None`, uses the focused window.",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint64",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "ResetWindowHeight"
+          ]
+        },
+        {
+          "description": "Switch between preset column widths.",
+          "type": "object",
+          "properties": {
+            "SwitchPresetColumnWidth": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "SwitchPresetColumnWidth"
+          ]
+        },
+        {
+          "description": "Switch between preset column widths backwards.",
+          "type": "object",
+          "properties": {
+            "SwitchPresetColumnWidthBack": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "SwitchPresetColumnWidthBack"
+          ]
+        },
+        {
+          "description": "Switch between preset window widths.",
+          "type": "object",
+          "properties": {
+            "SwitchPresetWindowWidth": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "description": "Id of the window whose width to switch.\n\nIf `None`, uses the focused window.",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint64",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "SwitchPresetWindowWidth"
+          ]
+        },
+        {
+          "description": "Switch between preset window widths backwards.",
+          "type": "object",
+          "properties": {
+            "SwitchPresetWindowWidthBack": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "description": "Id of the window whose width to switch.\n\nIf `None`, uses the focused window.",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint64",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "SwitchPresetWindowWidthBack"
+          ]
+        },
+        {
+          "description": "Switch between preset window heights.",
+          "type": "object",
+          "properties": {
+            "SwitchPresetWindowHeight": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "description": "Id of the window whose height to switch.\n\nIf `None`, uses the focused window.",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint64",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "SwitchPresetWindowHeight"
+          ]
+        },
+        {
+          "description": "Switch between preset window heights backwards.",
+          "type": "object",
+          "properties": {
+            "SwitchPresetWindowHeightBack": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "description": "Id of the window whose height to switch.\n\nIf `None`, uses the focused window.",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint64",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "SwitchPresetWindowHeightBack"
+          ]
+        },
+        {
+          "description": "Toggle the maximized state of the focused column.",
+          "type": "object",
+          "properties": {
+            "MaximizeColumn": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "MaximizeColumn"
+          ]
+        },
+        {
+          "description": "Toggle the maximized-to-edges state of the focused window.",
+          "type": "object",
+          "properties": {
+            "MaximizeWindowToEdges": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "description": "Id of the window to maximize.\n\nIf `None`, uses the focused window.",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint64",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "MaximizeWindowToEdges"
+          ]
+        },
+        {
+          "description": "Change the width of the focused column.",
+          "type": "object",
+          "properties": {
+            "SetColumnWidth": {
+              "type": "object",
+              "properties": {
+                "change": {
+                  "description": "How to change the width.",
+                  "$ref": "#/$defs/SizeChange"
+                }
+              },
+              "required": [
+                "change"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "SetColumnWidth"
+          ]
+        },
+        {
+          "description": "Expand the focused column to space not taken up by other fully visible columns.",
+          "type": "object",
+          "properties": {
+            "ExpandColumnToAvailableWidth": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "ExpandColumnToAvailableWidth"
+          ]
+        },
+        {
+          "description": "Switch between keyboard layouts.",
+          "type": "object",
+          "properties": {
+            "SwitchLayout": {
+              "type": "object",
+              "properties": {
+                "layout": {
+                  "description": "Layout to switch to.",
+                  "$ref": "#/$defs/LayoutSwitchTarget"
+                }
+              },
+              "required": [
+                "layout"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "SwitchLayout"
+          ]
+        },
+        {
+          "description": "Show the hotkey overlay.",
+          "type": "object",
+          "properties": {
+            "ShowHotkeyOverlay": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "ShowHotkeyOverlay"
+          ]
+        },
+        {
+          "description": "Move the focused workspace to the monitor to the left.",
+          "type": "object",
+          "properties": {
+            "MoveWorkspaceToMonitorLeft": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "MoveWorkspaceToMonitorLeft"
+          ]
+        },
+        {
+          "description": "Move the focused workspace to the monitor to the right.",
+          "type": "object",
+          "properties": {
+            "MoveWorkspaceToMonitorRight": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "MoveWorkspaceToMonitorRight"
+          ]
+        },
+        {
+          "description": "Move the focused workspace to the monitor below.",
+          "type": "object",
+          "properties": {
+            "MoveWorkspaceToMonitorDown": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "MoveWorkspaceToMonitorDown"
+          ]
+        },
+        {
+          "description": "Move the focused workspace to the monitor above.",
+          "type": "object",
+          "properties": {
+            "MoveWorkspaceToMonitorUp": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "MoveWorkspaceToMonitorUp"
+          ]
+        },
+        {
+          "description": "Move the focused workspace to the previous monitor.",
+          "type": "object",
+          "properties": {
+            "MoveWorkspaceToMonitorPrevious": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "MoveWorkspaceToMonitorPrevious"
+          ]
+        },
+        {
+          "description": "Move the focused workspace to the next monitor.",
+          "type": "object",
+          "properties": {
+            "MoveWorkspaceToMonitorNext": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "MoveWorkspaceToMonitorNext"
+          ]
+        },
+        {
+          "description": "Move a workspace to a specific monitor.",
+          "type": "object",
+          "properties": {
+            "MoveWorkspaceToMonitor": {
+              "type": "object",
+              "properties": {
+                "output": {
+                  "description": "The target output name.",
+                  "type": "string"
+                },
+                "reference": {
+                  "description": "If `None`, uses the focused workspace.",
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/WorkspaceReferenceArg"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "output"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "MoveWorkspaceToMonitor"
+          ]
+        },
+        {
+          "description": "Toggle a debug tint on windows.",
+          "type": "object",
+          "properties": {
+            "ToggleDebugTint": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "ToggleDebugTint"
+          ]
+        },
+        {
+          "description": "Toggle visualization of render element opaque regions.",
+          "type": "object",
+          "properties": {
+            "DebugToggleOpaqueRegions": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "DebugToggleOpaqueRegions"
+          ]
+        },
+        {
+          "description": "Toggle visualization of output damage.",
+          "type": "object",
+          "properties": {
+            "DebugToggleDamage": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "DebugToggleDamage"
+          ]
+        },
+        {
+          "description": "Toggle the touchpad on/off at runtime.",
+          "type": "object",
+          "properties": {
+            "ToggleTouchpad": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "ToggleTouchpad"
+          ]
+        },
+        {
+          "description": "Move the focused window between the floating and the tiling layout.",
+          "type": "object",
+          "properties": {
+            "ToggleWindowFloating": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "description": "Id of the window to move.\n\nIf `None`, uses the focused window.",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint64",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "ToggleWindowFloating"
+          ]
+        },
+        {
+          "description": "Move the focused window to the floating layout.",
+          "type": "object",
+          "properties": {
+            "MoveWindowToFloating": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "description": "Id of the window to move.\n\nIf `None`, uses the focused window.",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint64",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "MoveWindowToFloating"
+          ]
+        },
+        {
+          "description": "Move the focused window to the tiling layout.",
+          "type": "object",
+          "properties": {
+            "MoveWindowToTiling": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "description": "Id of the window to move.\n\nIf `None`, uses the focused window.",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint64",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "MoveWindowToTiling"
+          ]
+        },
+        {
+          "description": "Switches focus to the floating layout.",
+          "type": "object",
+          "properties": {
+            "FocusFloating": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "FocusFloating"
+          ]
+        },
+        {
+          "description": "Switches focus to the tiling layout.",
+          "type": "object",
+          "properties": {
+            "FocusTiling": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "FocusTiling"
+          ]
+        },
+        {
+          "description": "Toggles the focus between the floating and the tiling layout.",
+          "type": "object",
+          "properties": {
+            "SwitchFocusBetweenFloatingAndTiling": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "SwitchFocusBetweenFloatingAndTiling"
+          ]
+        },
+        {
+          "description": "Move a floating window on screen.",
+          "type": "object",
+          "properties": {
+            "MoveFloatingWindow": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "description": "Id of the window to move.\n\nIf `None`, uses the focused window.",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint64",
+                  "minimum": 0
+                },
+                "x": {
+                  "description": "How to change the X position.",
+                  "$ref": "#/$defs/PositionChange",
+                  "default": {
+                    "AdjustFixed": 0.0
+                  }
+                },
+                "y": {
+                  "description": "How to change the Y position.",
+                  "$ref": "#/$defs/PositionChange",
+                  "default": {
+                    "AdjustFixed": 0.0
+                  }
+                }
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "MoveFloatingWindow"
+          ]
+        },
+        {
+          "description": "Toggle the opacity of a window.",
+          "type": "object",
+          "properties": {
+            "ToggleWindowRuleOpacity": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "description": "Id of the window.\n\nIf `None`, uses the focused window.",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint64",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "ToggleWindowRuleOpacity"
+          ]
+        },
+        {
+          "description": "Set the dynamic cast target to a window.",
+          "type": "object",
+          "properties": {
+            "SetDynamicCastWindow": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "description": "Id of the window to target.\n\nIf `None`, uses the focused window.",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint64",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "SetDynamicCastWindow"
+          ]
+        },
+        {
+          "description": "Set the dynamic cast target to a monitor.",
+          "type": "object",
+          "properties": {
+            "SetDynamicCastMonitor": {
+              "type": "object",
+              "properties": {
+                "output": {
+                  "description": "Name of the output to target.\n\nIf `None`, uses the focused output.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "SetDynamicCastMonitor"
+          ]
+        },
+        {
+          "description": "Clear the dynamic cast target, making it show nothing.",
+          "type": "object",
+          "properties": {
+            "ClearDynamicCastTarget": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "ClearDynamicCastTarget"
+          ]
+        },
+        {
+          "description": "Stop a PipeWire screencast.\n\nwlr-screencopy screencasts cannot currently be stopped via IPC.",
+          "type": "object",
+          "properties": {
+            "StopCast": {
+              "type": "object",
+              "properties": {
+                "session_id": {
+                  "description": "Session ID of the screencast to stop.\n\nIf the session has multiple screencast streams, this will stop all of them.",
+                  "type": "integer",
+                  "format": "uint64",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "session_id"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "StopCast"
+          ]
+        },
+        {
+          "description": "Toggle (open/close) the Overview.",
+          "type": "object",
+          "properties": {
+            "ToggleOverview": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "ToggleOverview"
+          ]
+        },
+        {
+          "description": "Open the Overview.",
+          "type": "object",
+          "properties": {
+            "OpenOverview": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "OpenOverview"
+          ]
+        },
+        {
+          "description": "Close the Overview.",
+          "type": "object",
+          "properties": {
+            "CloseOverview": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "CloseOverview"
+          ]
+        },
+        {
+          "description": "Toggle urgent status of a window.",
+          "type": "object",
+          "properties": {
+            "ToggleWindowUrgent": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "description": "Id of the window to toggle urgent.",
+                  "type": "integer",
+                  "format": "uint64",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "id"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "ToggleWindowUrgent"
+          ]
+        },
+        {
+          "description": "Set urgent status of a window.",
+          "type": "object",
+          "properties": {
+            "SetWindowUrgent": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "description": "Id of the window to set urgent.",
+                  "type": "integer",
+                  "format": "uint64",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "id"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "SetWindowUrgent"
+          ]
+        },
+        {
+          "description": "Unset urgent status of a window.",
+          "type": "object",
+          "properties": {
+            "UnsetWindowUrgent": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "description": "Id of the window to unset urgent.",
+                  "type": "integer",
+                  "format": "uint64",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "id"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "UnsetWindowUrgent"
+          ]
+        },
+        {
+          "description": "Reload the config file.\n\nCan be useful for scripts changing the config file, to avoid waiting the small duration for\nniri's config file watcher to notice the changes.",
+          "type": "object",
+          "properties": {
+            "LoadConfigFile": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "description": "Path of a new config file to load.\n\nIf unset, reloads the current config file.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "LoadConfigFile"
+          ]
+        },
+        {
+          "description": "Toggle sticky/pinned state on a floating window (follows workspace switches).",
+          "type": "object",
+          "properties": {
+            "ToggleWindowSticky": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "description": "Window id (focused window if omitted).",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint64",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "ToggleWindowSticky"
+          ]
+        },
+        {
+          "description": "Explicitly set sticky/pinned state on a floating window.",
+          "type": "object",
+          "properties": {
+            "SetWindowSticky": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "description": "Window id (focused window if omitted).",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint64",
+                  "minimum": 0
+                },
+                "sticky": {
+                  "description": "Sticky state to set.",
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "sticky"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "SetWindowSticky"
+          ]
+        },
+        {
+          "description": "Toggle whether a floating window renders above active fullscreen windows (PiP/calls).",
+          "type": "object",
+          "properties": {
+            "ToggleWindowAboveFullscreen": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "description": "Window id (focused window if omitted).",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint64",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "ToggleWindowAboveFullscreen"
+          ]
+        },
+        {
+          "description": "Toggle a named native spring scratchpad (slide-in/out).",
+          "type": "object",
+          "properties": {
+            "ToggleScratchpad": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "description": "Scratchpad slot name.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "ToggleScratchpad"
+          ]
+        },
+        {
+          "description": "Move a window into a named scratchpad slot.",
+          "type": "object",
+          "properties": {
+            "MoveWindowToScratchpad": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "description": "Window id (focused window if omitted).",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint64",
+                  "minimum": 0
+                },
+                "name": {
+                  "description": "Scratchpad slot name.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "MoveWindowToScratchpad"
+          ]
+        },
+        {
+          "description": "Set the hybrid layout mode for a workspace (`scroll-horizontal`, `scroll-vertical`, `split-tree`, `floating`).",
+          "type": "object",
+          "properties": {
+            "SetWorkspaceLayout": {
+              "type": "object",
+              "properties": {
+                "mode": {
+                  "description": "Target layout mode.",
+                  "$ref": "#/$defs/WorkspaceLayoutMode"
+                },
+                "reference": {
+                  "description": "Optional workspace reference (focused workspace if omitted).",
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/WorkspaceReferenceArg"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "mode"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "SetWorkspaceLayout"
+          ]
+        },
+        {
+          "description": "Cycle the hybrid layout mode for a workspace.",
+          "type": "object",
+          "properties": {
+            "CycleWorkspaceLayout": {
+              "type": "object",
+              "properties": {
+                "reference": {
+                  "description": "Optional workspace reference (focused workspace if omitted).",
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/WorkspaceReferenceArg"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "CycleWorkspaceLayout"
+          ]
+        },
+        {
+          "description": "Minimize a window with optional target dock/panel rect for genie/scale morph.",
+          "type": "object",
+          "properties": {
+            "MinimizeWindow": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "description": "Window id (focused window if omitted).",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint64",
+                  "minimum": 0
+                },
+                "target_rect": {
+                  "description": "Target logical rect (`x,y,width,height`) to morph toward.",
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Rect"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "MinimizeWindow"
+          ]
+        },
+        {
+          "description": "Restore a minimized window with optional origin rect.",
+          "type": "object",
+          "properties": {
+            "UnminimizeWindow": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "description": "Window id to restore.",
+                  "type": "integer",
+                  "format": "uint64",
+                  "minimum": 0
+                },
+                "origin_rect": {
+                  "description": "Origin logical rect (`x,y,width,height`) to morph from.",
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Rect"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "id"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "UnminimizeWindow"
+          ]
+        },
+        {
+          "description": "Hand off a torn-off tabbed column window to interactive compositor drag.",
+          "type": "object",
+          "properties": {
+            "StartTabDrag": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "description": "Window id to drag (focused window if omitted).",
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "uint64",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "StartTabDrag"
+          ]
+        },
+        {
+          "description": "Toggle touchpad disable-while-typing (DWT) at runtime.",
+          "type": "object",
+          "properties": {
+            "ToggleDwt": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "ToggleDwt"
+          ]
+        },
+        {
+          "description": "Explicitly set touchpad disable-while-typing (DWT) at runtime.",
+          "type": "object",
+          "properties": {
+            "SetDwt": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "description": "Whether DWT should be enabled.",
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "enabled"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "SetDwt"
+          ]
+        },
+        {
+          "description": "Set or clear manual Gaming Mode override (`Some(true)` = force on, `Some(false)` = force off, `None` = auto).",
+          "type": "object",
+          "properties": {
+            "SetGamingMode": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "description": "Manual override (`true`, `false`, or omitted for auto).",
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                }
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "SetGamingMode"
+          ]
+        }
+      ]
+    },
+    "BindAction": {
+      "description": "Action executed when a [`BindSpec`] is triggered.",
+      "oneOf": [
+        {
+          "description": "Execute a command directly (argv).",
+          "type": "object",
+          "properties": {
+            "Spawn": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "Spawn"
+          ]
+        },
+        {
+          "description": "Execute a command via `sh -c`.",
+          "type": "object",
+          "properties": {
+            "SpawnSh": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "SpawnSh"
+          ]
+        },
+        {
+          "description": "Emit `Event::CustomBindTriggered { topic }` on the IPC event stream.",
+          "type": "object",
+          "properties": {
+            "Emit": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "Emit"
+          ]
+        },
+        {
+          "description": "Run a built-in compositor [`Action`].",
+          "type": "object",
+          "properties": {
+            "Action": {
+              "$ref": "#/$defs/Action"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "Action"
+          ]
+        }
+      ]
+    },
+    "ColumnDisplay": {
+      "description": "How windows display in a column.",
+      "oneOf": [
+        {
+          "description": "Windows are tiled vertically across the working area height.",
+          "type": "string",
+          "const": "Normal"
+        },
+        {
+          "description": "Windows are in tabs.",
+          "type": "string",
+          "const": "Tabbed"
+        }
+      ]
+    },
+    "LayoutSwitchTarget": {
+      "description": "Layout to switch to.",
+      "oneOf": [
+        {
+          "description": "The next configured layout.",
+          "type": "string",
+          "const": "Next"
+        },
+        {
+          "description": "The previous configured layout.",
+          "type": "string",
+          "const": "Prev"
+        },
+        {
+          "description": "The specific layout by index.",
+          "type": "object",
+          "properties": {
+            "Index": {
+              "type": "integer",
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "Index"
+          ]
+        }
+      ]
+    },
+    "PositionChange": {
+      "description": "Change in floating window position.",
+      "oneOf": [
+        {
+          "description": "Set the position in logical pixels.",
+          "type": "object",
+          "properties": {
+            "SetFixed": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "SetFixed"
+          ]
+        },
+        {
+          "description": "Set the position as a proportion of the working area.",
+          "type": "object",
+          "properties": {
+            "SetProportion": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "SetProportion"
+          ]
+        },
+        {
+          "description": "Add or subtract to the current position in logical pixels.",
+          "type": "object",
+          "properties": {
+            "AdjustFixed": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "AdjustFixed"
+          ]
+        },
+        {
+          "description": "Add or subtract to the current position as a proportion of the working area.",
+          "type": "object",
+          "properties": {
+            "AdjustProportion": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "AdjustProportion"
+          ]
+        }
+      ]
+    },
+    "Rect": {
+      "description": "Logical 2D rectangle (used for minimize-to-rect / unminimize-from-rect morphs and layout geometry).",
+      "type": "object",
+      "properties": {
+        "height": {
+          "type": "number",
+          "format": "double"
+        },
+        "width": {
+          "type": "number",
+          "format": "double"
+        },
+        "x": {
+          "type": "number",
+          "format": "double"
+        },
+        "y": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "width",
+        "height"
+      ]
+    },
+    "SizeChange": {
+      "description": "Change in window or column size.",
+      "oneOf": [
+        {
+          "description": "Set the size in logical pixels.",
+          "type": "object",
+          "properties": {
+            "SetFixed": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "SetFixed"
+          ]
+        },
+        {
+          "description": "Set the size as a proportion of the working area.",
+          "type": "object",
+          "properties": {
+            "SetProportion": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "SetProportion"
+          ]
+        },
+        {
+          "description": "Add or subtract to the current size in logical pixels.",
+          "type": "object",
+          "properties": {
+            "AdjustFixed": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "AdjustFixed"
+          ]
+        },
+        {
+          "description": "Add or subtract to the current size as a proportion of the working area.",
+          "type": "object",
+          "properties": {
+            "AdjustProportion": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "AdjustProportion"
+          ]
+        }
+      ]
+    },
+    "WorkspaceLayoutMode": {
+      "description": "Per-workspace scrolling orientation mode (`ScrollHorizontal` or `ScrollVertical`).",
+      "oneOf": [
+        {
+          "description": "Classic Niri horizontal scrollable strip (default).",
+          "type": "string",
+          "const": "ScrollHorizontal"
+        },
+        {
+          "description": "Vertical scrollable strip (`biri`).",
+          "type": "string",
+          "const": "ScrollVertical"
+        }
+      ]
+    },
+    "WorkspaceReferenceArg": {
+      "description": "Workspace reference (id, index or name) to operate on.",
+      "oneOf": [
+        {
+          "description": "Id of the workspace.",
+          "type": "object",
+          "properties": {
+            "Id": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "Id"
+          ]
+        },
+        {
+          "description": "Index of the workspace.",
+          "type": "object",
+          "properties": {
+            "Index": {
+              "type": "integer",
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "Index"
+          ]
+        },
+        {
+          "description": "Name of the workspace.",
+          "type": "object",
+          "properties": {
+            "Name": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "Name"
+          ]
+        }
+      ]
+    }
+  }
+}

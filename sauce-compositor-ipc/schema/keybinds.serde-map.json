@@ -1,0 +1,1715 @@
+{
+ "root": "BindSpec",
+ "messages": {
+  "ActionQuit": {
+   "skip_confirmation": "skip_confirmation"
+  },
+  "ActionChangeVt": {
+   "vt": "vt"
+  },
+  "ActionPowerOffMonitors": {},
+  "ActionPowerOnMonitors": {},
+  "ActionSpawn": {
+   "command": "command"
+  },
+  "ActionSpawnSh": {
+   "command": "command"
+  },
+  "ActionDoScreenTransition": {
+   "delay_ms": "delay_ms"
+  },
+  "ActionScreenshot": {
+   "path": "path",
+   "show_pointer": "show_pointer"
+  },
+  "ActionScreenshotScreen": {
+   "path": "path",
+   "show_pointer": "show_pointer",
+   "write_to_disk": "write_to_disk"
+  },
+  "ActionScreenshotWindow": {
+   "id": "id",
+   "path": "path",
+   "show_pointer": "show_pointer",
+   "write_to_disk": "write_to_disk"
+  },
+  "ActionToggleKeyboardShortcutsInhibit": {},
+  "ActionCloseWindow": {
+   "id": "id"
+  },
+  "ActionFullscreenWindow": {
+   "id": "id"
+  },
+  "ActionToggleWindowedFullscreen": {
+   "id": "id"
+  },
+  "ActionSetWindowFullscreen": {
+   "id": "id"
+  },
+  "ActionUnsetWindowFullscreen": {
+   "id": "id"
+  },
+  "ActionSetWindowMaximizedToEdges": {
+   "id": "id"
+  },
+  "ActionUnsetWindowMaximizedToEdges": {
+   "id": "id"
+  },
+  "ActionSetWindowedFullscreen": {
+   "id": "id"
+  },
+  "ActionUnsetWindowedFullscreen": {
+   "id": "id"
+  },
+  "ActionFocusWindow": {
+   "id": "id"
+  },
+  "ActionFocusWindowInColumn": {
+   "index": "index"
+  },
+  "ActionFocusWindowPrevious": {},
+  "ActionFocusColumnLeft": {},
+  "ActionFocusColumnRight": {},
+  "ActionFocusColumnFirst": {},
+  "ActionFocusColumnLast": {},
+  "ActionFocusColumnRightOrFirst": {},
+  "ActionFocusColumnLeftOrLast": {},
+  "ActionFocusColumn": {
+   "index": "index"
+  },
+  "ActionFocusWindowOrMonitorUp": {},
+  "ActionFocusWindowOrMonitorDown": {},
+  "ActionFocusColumnOrMonitorLeft": {},
+  "ActionFocusColumnOrMonitorRight": {},
+  "ActionFocusWindowDown": {},
+  "ActionFocusWindowUp": {},
+  "ActionFocusWindowDownOrColumnLeft": {},
+  "ActionFocusWindowDownOrColumnRight": {},
+  "ActionFocusWindowUpOrColumnLeft": {},
+  "ActionFocusWindowUpOrColumnRight": {},
+  "ActionFocusWindowOrWorkspaceDown": {},
+  "ActionFocusWindowOrWorkspaceUp": {},
+  "ActionFocusWindowTop": {},
+  "ActionFocusWindowBottom": {},
+  "ActionFocusWindowDownOrTop": {},
+  "ActionFocusWindowUpOrBottom": {},
+  "ActionMoveColumnLeft": {},
+  "ActionMoveColumnRight": {},
+  "ActionMoveColumnToFirst": {},
+  "ActionMoveColumnToLast": {},
+  "ActionMoveColumnLeftOrToMonitorLeft": {},
+  "ActionMoveColumnRightOrToMonitorRight": {},
+  "ActionMoveColumnToIndex": {
+   "index": "index"
+  },
+  "ActionMoveWindowDown": {},
+  "ActionMoveWindowUp": {},
+  "ActionMoveWindowDownOrToWorkspaceDown": {},
+  "ActionMoveWindowUpOrToWorkspaceUp": {},
+  "ActionConsumeOrExpelWindowLeft": {
+   "id": "id"
+  },
+  "ActionConsumeOrExpelWindowRight": {
+   "id": "id"
+  },
+  "ActionConsumeWindowIntoColumn": {},
+  "ActionExpelWindowFromColumn": {},
+  "ActionSwapWindowRight": {},
+  "ActionSwapWindowLeft": {},
+  "ActionToggleColumnTabbedDisplay": {},
+  "ActionFocusTab": {
+   "index": "index"
+  },
+  "ActionFocusLastTab": {},
+  "ActionFocusTabNext": {},
+  "ActionFocusTabPrev": {},
+  "ActionMoveTabLeft": {},
+  "ActionMoveTabRight": {},
+  "ActionToggleColumnTabLock": {},
+  "ActionToggleWindowTabPin": {},
+  "ActionCloseOtherTabs": {},
+  "ActionExpelAllTabs": {},
+  "ActionConsumeAllIntoTabs": {},
+  "ActionSetColumnDisplay": {
+   "display": "display"
+  },
+  "ActionCenterColumn": {},
+  "ActionCenterWindow": {
+   "id": "id"
+  },
+  "ActionCenterVisibleColumns": {},
+  "ActionFocusWorkspaceDown": {},
+  "ActionFocusWorkspaceUp": {},
+  "ActionFocusWorkspace": {
+   "reference": "reference"
+  },
+  "ActionFocusWorkspacePrevious": {},
+  "ActionMoveWindowToWorkspaceDown": {
+   "focus": "focus"
+  },
+  "ActionMoveWindowToWorkspaceUp": {
+   "focus": "focus"
+  },
+  "ActionMoveWindowToWorkspace": {
+   "focus": "focus",
+   "reference": "reference",
+   "window_id": "window_id"
+  },
+  "ActionMoveColumnToWorkspaceDown": {
+   "focus": "focus"
+  },
+  "ActionMoveColumnToWorkspaceUp": {
+   "focus": "focus"
+  },
+  "ActionMoveColumnToWorkspace": {
+   "focus": "focus",
+   "reference": "reference"
+  },
+  "ActionMoveWorkspaceDown": {},
+  "ActionMoveWorkspaceUp": {},
+  "ActionMoveWorkspaceToIndex": {
+   "index": "index",
+   "reference": "reference"
+  },
+  "ActionSetWorkspaceName": {
+   "name": "name",
+   "workspace": "workspace"
+  },
+  "ActionUnsetWorkspaceName": {
+   "reference": "reference"
+  },
+  "ActionFocusMonitorLeft": {},
+  "ActionFocusMonitorRight": {},
+  "ActionFocusMonitorDown": {},
+  "ActionFocusMonitorUp": {},
+  "ActionFocusMonitorPrevious": {},
+  "ActionFocusMonitorNext": {},
+  "ActionFocusMonitor": {
+   "output": "output"
+  },
+  "ActionMoveWindowToMonitorLeft": {},
+  "ActionMoveWindowToMonitorRight": {},
+  "ActionMoveWindowToMonitorDown": {},
+  "ActionMoveWindowToMonitorUp": {},
+  "ActionMoveWindowToMonitorPrevious": {},
+  "ActionMoveWindowToMonitorNext": {},
+  "ActionMoveWindowToMonitor": {
+   "id": "id",
+   "output": "output"
+  },
+  "ActionMoveColumnToMonitorLeft": {},
+  "ActionMoveColumnToMonitorRight": {},
+  "ActionMoveColumnToMonitorDown": {},
+  "ActionMoveColumnToMonitorUp": {},
+  "ActionMoveColumnToMonitorPrevious": {},
+  "ActionMoveColumnToMonitorNext": {},
+  "ActionMoveColumnToMonitor": {
+   "output": "output"
+  },
+  "ActionSetWindowWidth": {
+   "change": "change",
+   "id": "id"
+  },
+  "ActionSetWindowHeight": {
+   "change": "change",
+   "id": "id"
+  },
+  "ActionResetWindowHeight": {
+   "id": "id"
+  },
+  "ActionSwitchPresetColumnWidth": {},
+  "ActionSwitchPresetColumnWidthBack": {},
+  "ActionSwitchPresetWindowWidth": {
+   "id": "id"
+  },
+  "ActionSwitchPresetWindowWidthBack": {
+   "id": "id"
+  },
+  "ActionSwitchPresetWindowHeight": {
+   "id": "id"
+  },
+  "ActionSwitchPresetWindowHeightBack": {
+   "id": "id"
+  },
+  "ActionMaximizeColumn": {},
+  "ActionMaximizeWindowToEdges": {
+   "id": "id"
+  },
+  "ActionSetColumnWidth": {
+   "change": "change"
+  },
+  "ActionExpandColumnToAvailableWidth": {},
+  "ActionSwitchLayout": {
+   "layout": "layout"
+  },
+  "ActionShowHotkeyOverlay": {},
+  "ActionMoveWorkspaceToMonitorLeft": {},
+  "ActionMoveWorkspaceToMonitorRight": {},
+  "ActionMoveWorkspaceToMonitorDown": {},
+  "ActionMoveWorkspaceToMonitorUp": {},
+  "ActionMoveWorkspaceToMonitorPrevious": {},
+  "ActionMoveWorkspaceToMonitorNext": {},
+  "ActionMoveWorkspaceToMonitor": {
+   "output": "output",
+   "reference": "reference"
+  },
+  "ActionToggleDebugTint": {},
+  "ActionDebugToggleOpaqueRegions": {},
+  "ActionDebugToggleDamage": {},
+  "ActionToggleTouchpad": {},
+  "ActionToggleWindowFloating": {
+   "id": "id"
+  },
+  "ActionMoveWindowToFloating": {
+   "id": "id"
+  },
+  "ActionMoveWindowToTiling": {
+   "id": "id"
+  },
+  "ActionFocusFloating": {},
+  "ActionFocusTiling": {},
+  "ActionSwitchFocusBetweenFloatingAndTiling": {},
+  "ActionMoveFloatingWindow": {
+   "id": "id",
+   "x": "x",
+   "y": "y"
+  },
+  "ActionToggleWindowRuleOpacity": {
+   "id": "id"
+  },
+  "ActionSetDynamicCastWindow": {
+   "id": "id"
+  },
+  "ActionSetDynamicCastMonitor": {
+   "output": "output"
+  },
+  "ActionClearDynamicCastTarget": {},
+  "ActionStopCast": {
+   "session_id": "session_id"
+  },
+  "ActionToggleOverview": {},
+  "ActionOpenOverview": {},
+  "ActionCloseOverview": {},
+  "ActionToggleWindowUrgent": {
+   "id": "id"
+  },
+  "ActionSetWindowUrgent": {
+   "id": "id"
+  },
+  "ActionUnsetWindowUrgent": {
+   "id": "id"
+  },
+  "ActionLoadConfigFile": {
+   "path": "path"
+  },
+  "ActionToggleWindowSticky": {
+   "id": "id"
+  },
+  "ActionSetWindowSticky": {
+   "id": "id",
+   "sticky": "sticky"
+  },
+  "ActionToggleWindowAboveFullscreen": {
+   "id": "id"
+  },
+  "ActionToggleScratchpad": {
+   "name": "name"
+  },
+  "ActionMoveWindowToScratchpad": {
+   "id": "id",
+   "name": "name"
+  },
+  "ActionSetWorkspaceLayout": {
+   "mode": "mode",
+   "reference": "reference"
+  },
+  "ActionCycleWorkspaceLayout": {
+   "reference": "reference"
+  },
+  "Rect": {
+   "height": "height",
+   "width": "width",
+   "x": "x",
+   "y": "y"
+  },
+  "ActionMinimizeWindow": {
+   "id": "id",
+   "target_rect": "target_rect"
+  },
+  "ActionUnminimizeWindow": {
+   "id": "id",
+   "origin_rect": "origin_rect"
+  },
+  "ActionStartTabDrag": {
+   "id": "id"
+  },
+  "ActionToggleDwt": {},
+  "ActionSetDwt": {
+   "enabled": "enabled"
+  },
+  "ActionSetGamingMode": {
+   "enabled": "enabled"
+  },
+  "BindSpec": {
+   "action": "action",
+   "allow_inhibiting": "allow_inhibiting",
+   "allow_when_locked": "allow_when_locked",
+   "cooldown_ms": "cooldown_ms",
+   "key": "key",
+   "on_release": "on_release",
+   "repeat": "repeat"
+  }
+ },
+ "enums": {
+  "ColumnDisplay": [
+   "Normal",
+   "Tabbed"
+  ],
+  "WorkspaceLayoutMode": [
+   "ScrollHorizontal",
+   "ScrollVertical"
+  ]
+ },
+ "oneofs": {
+  "WorkspaceReferenceArg": {
+   "id": {
+    "variant": "Id",
+    "type": "uint64",
+    "source": "self",
+    "wrap": null,
+    "unit": false
+   },
+   "index": {
+    "variant": "Index",
+    "type": "uint32",
+    "source": "self",
+    "wrap": null,
+    "unit": false
+   },
+   "name": {
+    "variant": "Name",
+    "type": "string",
+    "source": "self",
+    "wrap": null,
+    "unit": false
+   }
+  },
+  "SizeChange": {
+   "set_fixed": {
+    "variant": "SetFixed",
+    "type": "int32",
+    "source": "self",
+    "wrap": null,
+    "unit": false
+   },
+   "set_proportion": {
+    "variant": "SetProportion",
+    "type": "double",
+    "source": "self",
+    "wrap": null,
+    "unit": false
+   },
+   "adjust_fixed": {
+    "variant": "AdjustFixed",
+    "type": "int32",
+    "source": "self",
+    "wrap": null,
+    "unit": false
+   },
+   "adjust_proportion": {
+    "variant": "AdjustProportion",
+    "type": "double",
+    "source": "self",
+    "wrap": null,
+    "unit": false
+   }
+  },
+  "LayoutSwitchTarget": {
+   "next": {
+    "variant": "Next",
+    "type": "LayoutSwitchTargetNext",
+    "source": "self",
+    "wrap": null,
+    "unit": true
+   },
+   "prev": {
+    "variant": "Prev",
+    "type": "LayoutSwitchTargetPrev",
+    "source": "self",
+    "wrap": null,
+    "unit": true
+   },
+   "index": {
+    "variant": "Index",
+    "type": "uint32",
+    "source": "self",
+    "wrap": null,
+    "unit": false
+   }
+  },
+  "PositionChange": {
+   "set_fixed": {
+    "variant": "SetFixed",
+    "type": "double",
+    "source": "self",
+    "wrap": null,
+    "unit": false
+   },
+   "set_proportion": {
+    "variant": "SetProportion",
+    "type": "double",
+    "source": "self",
+    "wrap": null,
+    "unit": false
+   },
+   "adjust_fixed": {
+    "variant": "AdjustFixed",
+    "type": "double",
+    "source": "self",
+    "wrap": null,
+    "unit": false
+   },
+   "adjust_proportion": {
+    "variant": "AdjustProportion",
+    "type": "double",
+    "source": "self",
+    "wrap": null,
+    "unit": false
+   }
+  },
+  "BindAction": {
+   "spawn": {
+    "variant": "Spawn",
+    "type": "SpawnArgs",
+    "source": "self",
+    "wrap": "argv",
+    "unit": false
+   },
+   "spawn_sh": {
+    "variant": "SpawnSh",
+    "type": "string",
+    "source": "self",
+    "wrap": null,
+    "unit": false
+   },
+   "emit": {
+    "variant": "Emit",
+    "type": "string",
+    "source": "self",
+    "wrap": null,
+    "unit": false
+   },
+   "quit": {
+    "variant": "Quit",
+    "type": "ActionQuit",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "change_vt": {
+    "variant": "ChangeVt",
+    "type": "ActionChangeVt",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "power_off_monitors": {
+    "variant": "PowerOffMonitors",
+    "type": "ActionPowerOffMonitors",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "power_on_monitors": {
+    "variant": "PowerOnMonitors",
+    "type": "ActionPowerOnMonitors",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "action_spawn": {
+    "variant": "Spawn",
+    "type": "ActionSpawn",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "action_spawn_sh": {
+    "variant": "SpawnSh",
+    "type": "ActionSpawnSh",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "do_screen_transition": {
+    "variant": "DoScreenTransition",
+    "type": "ActionDoScreenTransition",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "screenshot": {
+    "variant": "Screenshot",
+    "type": "ActionScreenshot",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "screenshot_screen": {
+    "variant": "ScreenshotScreen",
+    "type": "ActionScreenshotScreen",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "screenshot_window": {
+    "variant": "ScreenshotWindow",
+    "type": "ActionScreenshotWindow",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "toggle_keyboard_shortcuts_inhibit": {
+    "variant": "ToggleKeyboardShortcutsInhibit",
+    "type": "ActionToggleKeyboardShortcutsInhibit",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "close_window": {
+    "variant": "CloseWindow",
+    "type": "ActionCloseWindow",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "fullscreen_window": {
+    "variant": "FullscreenWindow",
+    "type": "ActionFullscreenWindow",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "toggle_windowed_fullscreen": {
+    "variant": "ToggleWindowedFullscreen",
+    "type": "ActionToggleWindowedFullscreen",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "set_window_fullscreen": {
+    "variant": "SetWindowFullscreen",
+    "type": "ActionSetWindowFullscreen",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "unset_window_fullscreen": {
+    "variant": "UnsetWindowFullscreen",
+    "type": "ActionUnsetWindowFullscreen",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "set_window_maximized_to_edges": {
+    "variant": "SetWindowMaximizedToEdges",
+    "type": "ActionSetWindowMaximizedToEdges",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "unset_window_maximized_to_edges": {
+    "variant": "UnsetWindowMaximizedToEdges",
+    "type": "ActionUnsetWindowMaximizedToEdges",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "set_windowed_fullscreen": {
+    "variant": "SetWindowedFullscreen",
+    "type": "ActionSetWindowedFullscreen",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "unset_windowed_fullscreen": {
+    "variant": "UnsetWindowedFullscreen",
+    "type": "ActionUnsetWindowedFullscreen",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "focus_window": {
+    "variant": "FocusWindow",
+    "type": "ActionFocusWindow",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "focus_window_in_column": {
+    "variant": "FocusWindowInColumn",
+    "type": "ActionFocusWindowInColumn",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "focus_window_previous": {
+    "variant": "FocusWindowPrevious",
+    "type": "ActionFocusWindowPrevious",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "focus_column_left": {
+    "variant": "FocusColumnLeft",
+    "type": "ActionFocusColumnLeft",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "focus_column_right": {
+    "variant": "FocusColumnRight",
+    "type": "ActionFocusColumnRight",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "focus_column_first": {
+    "variant": "FocusColumnFirst",
+    "type": "ActionFocusColumnFirst",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "focus_column_last": {
+    "variant": "FocusColumnLast",
+    "type": "ActionFocusColumnLast",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "focus_column_right_or_first": {
+    "variant": "FocusColumnRightOrFirst",
+    "type": "ActionFocusColumnRightOrFirst",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "focus_column_left_or_last": {
+    "variant": "FocusColumnLeftOrLast",
+    "type": "ActionFocusColumnLeftOrLast",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "focus_column": {
+    "variant": "FocusColumn",
+    "type": "ActionFocusColumn",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "focus_window_or_monitor_up": {
+    "variant": "FocusWindowOrMonitorUp",
+    "type": "ActionFocusWindowOrMonitorUp",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "focus_window_or_monitor_down": {
+    "variant": "FocusWindowOrMonitorDown",
+    "type": "ActionFocusWindowOrMonitorDown",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "focus_column_or_monitor_left": {
+    "variant": "FocusColumnOrMonitorLeft",
+    "type": "ActionFocusColumnOrMonitorLeft",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "focus_column_or_monitor_right": {
+    "variant": "FocusColumnOrMonitorRight",
+    "type": "ActionFocusColumnOrMonitorRight",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "focus_window_down": {
+    "variant": "FocusWindowDown",
+    "type": "ActionFocusWindowDown",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "focus_window_up": {
+    "variant": "FocusWindowUp",
+    "type": "ActionFocusWindowUp",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "focus_window_down_or_column_left": {
+    "variant": "FocusWindowDownOrColumnLeft",
+    "type": "ActionFocusWindowDownOrColumnLeft",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "focus_window_down_or_column_right": {
+    "variant": "FocusWindowDownOrColumnRight",
+    "type": "ActionFocusWindowDownOrColumnRight",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "focus_window_up_or_column_left": {
+    "variant": "FocusWindowUpOrColumnLeft",
+    "type": "ActionFocusWindowUpOrColumnLeft",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "focus_window_up_or_column_right": {
+    "variant": "FocusWindowUpOrColumnRight",
+    "type": "ActionFocusWindowUpOrColumnRight",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "focus_window_or_workspace_down": {
+    "variant": "FocusWindowOrWorkspaceDown",
+    "type": "ActionFocusWindowOrWorkspaceDown",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "focus_window_or_workspace_up": {
+    "variant": "FocusWindowOrWorkspaceUp",
+    "type": "ActionFocusWindowOrWorkspaceUp",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "focus_window_top": {
+    "variant": "FocusWindowTop",
+    "type": "ActionFocusWindowTop",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "focus_window_bottom": {
+    "variant": "FocusWindowBottom",
+    "type": "ActionFocusWindowBottom",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "focus_window_down_or_top": {
+    "variant": "FocusWindowDownOrTop",
+    "type": "ActionFocusWindowDownOrTop",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "focus_window_up_or_bottom": {
+    "variant": "FocusWindowUpOrBottom",
+    "type": "ActionFocusWindowUpOrBottom",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "move_column_left": {
+    "variant": "MoveColumnLeft",
+    "type": "ActionMoveColumnLeft",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "move_column_right": {
+    "variant": "MoveColumnRight",
+    "type": "ActionMoveColumnRight",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "move_column_to_first": {
+    "variant": "MoveColumnToFirst",
+    "type": "ActionMoveColumnToFirst",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "move_column_to_last": {
+    "variant": "MoveColumnToLast",
+    "type": "ActionMoveColumnToLast",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "move_column_left_or_to_monitor_left": {
+    "variant": "MoveColumnLeftOrToMonitorLeft",
+    "type": "ActionMoveColumnLeftOrToMonitorLeft",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "move_column_right_or_to_monitor_right": {
+    "variant": "MoveColumnRightOrToMonitorRight",
+    "type": "ActionMoveColumnRightOrToMonitorRight",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "move_column_to_index": {
+    "variant": "MoveColumnToIndex",
+    "type": "ActionMoveColumnToIndex",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "move_window_down": {
+    "variant": "MoveWindowDown",
+    "type": "ActionMoveWindowDown",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "move_window_up": {
+    "variant": "MoveWindowUp",
+    "type": "ActionMoveWindowUp",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "move_window_down_or_to_workspace_down": {
+    "variant": "MoveWindowDownOrToWorkspaceDown",
+    "type": "ActionMoveWindowDownOrToWorkspaceDown",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "move_window_up_or_to_workspace_up": {
+    "variant": "MoveWindowUpOrToWorkspaceUp",
+    "type": "ActionMoveWindowUpOrToWorkspaceUp",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "consume_or_expel_window_left": {
+    "variant": "ConsumeOrExpelWindowLeft",
+    "type": "ActionConsumeOrExpelWindowLeft",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "consume_or_expel_window_right": {
+    "variant": "ConsumeOrExpelWindowRight",
+    "type": "ActionConsumeOrExpelWindowRight",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "consume_window_into_column": {
+    "variant": "ConsumeWindowIntoColumn",
+    "type": "ActionConsumeWindowIntoColumn",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "expel_window_from_column": {
+    "variant": "ExpelWindowFromColumn",
+    "type": "ActionExpelWindowFromColumn",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "swap_window_right": {
+    "variant": "SwapWindowRight",
+    "type": "ActionSwapWindowRight",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "swap_window_left": {
+    "variant": "SwapWindowLeft",
+    "type": "ActionSwapWindowLeft",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "toggle_column_tabbed_display": {
+    "variant": "ToggleColumnTabbedDisplay",
+    "type": "ActionToggleColumnTabbedDisplay",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "focus_tab": {
+    "variant": "FocusTab",
+    "type": "ActionFocusTab",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "focus_last_tab": {
+    "variant": "FocusLastTab",
+    "type": "ActionFocusLastTab",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "focus_tab_next": {
+    "variant": "FocusTabNext",
+    "type": "ActionFocusTabNext",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "focus_tab_prev": {
+    "variant": "FocusTabPrev",
+    "type": "ActionFocusTabPrev",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "move_tab_left": {
+    "variant": "MoveTabLeft",
+    "type": "ActionMoveTabLeft",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "move_tab_right": {
+    "variant": "MoveTabRight",
+    "type": "ActionMoveTabRight",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "toggle_column_tab_lock": {
+    "variant": "ToggleColumnTabLock",
+    "type": "ActionToggleColumnTabLock",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "toggle_window_tab_pin": {
+    "variant": "ToggleWindowTabPin",
+    "type": "ActionToggleWindowTabPin",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "close_other_tabs": {
+    "variant": "CloseOtherTabs",
+    "type": "ActionCloseOtherTabs",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "expel_all_tabs": {
+    "variant": "ExpelAllTabs",
+    "type": "ActionExpelAllTabs",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "consume_all_into_tabs": {
+    "variant": "ConsumeAllIntoTabs",
+    "type": "ActionConsumeAllIntoTabs",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "set_column_display": {
+    "variant": "SetColumnDisplay",
+    "type": "ActionSetColumnDisplay",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "center_column": {
+    "variant": "CenterColumn",
+    "type": "ActionCenterColumn",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "center_window": {
+    "variant": "CenterWindow",
+    "type": "ActionCenterWindow",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "center_visible_columns": {
+    "variant": "CenterVisibleColumns",
+    "type": "ActionCenterVisibleColumns",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "focus_workspace_down": {
+    "variant": "FocusWorkspaceDown",
+    "type": "ActionFocusWorkspaceDown",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "focus_workspace_up": {
+    "variant": "FocusWorkspaceUp",
+    "type": "ActionFocusWorkspaceUp",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "focus_workspace": {
+    "variant": "FocusWorkspace",
+    "type": "ActionFocusWorkspace",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "focus_workspace_previous": {
+    "variant": "FocusWorkspacePrevious",
+    "type": "ActionFocusWorkspacePrevious",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "move_window_to_workspace_down": {
+    "variant": "MoveWindowToWorkspaceDown",
+    "type": "ActionMoveWindowToWorkspaceDown",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "move_window_to_workspace_up": {
+    "variant": "MoveWindowToWorkspaceUp",
+    "type": "ActionMoveWindowToWorkspaceUp",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "move_window_to_workspace": {
+    "variant": "MoveWindowToWorkspace",
+    "type": "ActionMoveWindowToWorkspace",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "move_column_to_workspace_down": {
+    "variant": "MoveColumnToWorkspaceDown",
+    "type": "ActionMoveColumnToWorkspaceDown",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "move_column_to_workspace_up": {
+    "variant": "MoveColumnToWorkspaceUp",
+    "type": "ActionMoveColumnToWorkspaceUp",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "move_column_to_workspace": {
+    "variant": "MoveColumnToWorkspace",
+    "type": "ActionMoveColumnToWorkspace",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "move_workspace_down": {
+    "variant": "MoveWorkspaceDown",
+    "type": "ActionMoveWorkspaceDown",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "move_workspace_up": {
+    "variant": "MoveWorkspaceUp",
+    "type": "ActionMoveWorkspaceUp",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "move_workspace_to_index": {
+    "variant": "MoveWorkspaceToIndex",
+    "type": "ActionMoveWorkspaceToIndex",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "set_workspace_name": {
+    "variant": "SetWorkspaceName",
+    "type": "ActionSetWorkspaceName",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "unset_workspace_name": {
+    "variant": "UnsetWorkspaceName",
+    "type": "ActionUnsetWorkspaceName",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "focus_monitor_left": {
+    "variant": "FocusMonitorLeft",
+    "type": "ActionFocusMonitorLeft",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "focus_monitor_right": {
+    "variant": "FocusMonitorRight",
+    "type": "ActionFocusMonitorRight",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "focus_monitor_down": {
+    "variant": "FocusMonitorDown",
+    "type": "ActionFocusMonitorDown",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "focus_monitor_up": {
+    "variant": "FocusMonitorUp",
+    "type": "ActionFocusMonitorUp",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "focus_monitor_previous": {
+    "variant": "FocusMonitorPrevious",
+    "type": "ActionFocusMonitorPrevious",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "focus_monitor_next": {
+    "variant": "FocusMonitorNext",
+    "type": "ActionFocusMonitorNext",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "focus_monitor": {
+    "variant": "FocusMonitor",
+    "type": "ActionFocusMonitor",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "move_window_to_monitor_left": {
+    "variant": "MoveWindowToMonitorLeft",
+    "type": "ActionMoveWindowToMonitorLeft",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "move_window_to_monitor_right": {
+    "variant": "MoveWindowToMonitorRight",
+    "type": "ActionMoveWindowToMonitorRight",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "move_window_to_monitor_down": {
+    "variant": "MoveWindowToMonitorDown",
+    "type": "ActionMoveWindowToMonitorDown",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "move_window_to_monitor_up": {
+    "variant": "MoveWindowToMonitorUp",
+    "type": "ActionMoveWindowToMonitorUp",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "move_window_to_monitor_previous": {
+    "variant": "MoveWindowToMonitorPrevious",
+    "type": "ActionMoveWindowToMonitorPrevious",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "move_window_to_monitor_next": {
+    "variant": "MoveWindowToMonitorNext",
+    "type": "ActionMoveWindowToMonitorNext",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "move_window_to_monitor": {
+    "variant": "MoveWindowToMonitor",
+    "type": "ActionMoveWindowToMonitor",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "move_column_to_monitor_left": {
+    "variant": "MoveColumnToMonitorLeft",
+    "type": "ActionMoveColumnToMonitorLeft",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "move_column_to_monitor_right": {
+    "variant": "MoveColumnToMonitorRight",
+    "type": "ActionMoveColumnToMonitorRight",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "move_column_to_monitor_down": {
+    "variant": "MoveColumnToMonitorDown",
+    "type": "ActionMoveColumnToMonitorDown",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "move_column_to_monitor_up": {
+    "variant": "MoveColumnToMonitorUp",
+    "type": "ActionMoveColumnToMonitorUp",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "move_column_to_monitor_previous": {
+    "variant": "MoveColumnToMonitorPrevious",
+    "type": "ActionMoveColumnToMonitorPrevious",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "move_column_to_monitor_next": {
+    "variant": "MoveColumnToMonitorNext",
+    "type": "ActionMoveColumnToMonitorNext",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "move_column_to_monitor": {
+    "variant": "MoveColumnToMonitor",
+    "type": "ActionMoveColumnToMonitor",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "set_window_width": {
+    "variant": "SetWindowWidth",
+    "type": "ActionSetWindowWidth",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "set_window_height": {
+    "variant": "SetWindowHeight",
+    "type": "ActionSetWindowHeight",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "reset_window_height": {
+    "variant": "ResetWindowHeight",
+    "type": "ActionResetWindowHeight",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "switch_preset_column_width": {
+    "variant": "SwitchPresetColumnWidth",
+    "type": "ActionSwitchPresetColumnWidth",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "switch_preset_column_width_back": {
+    "variant": "SwitchPresetColumnWidthBack",
+    "type": "ActionSwitchPresetColumnWidthBack",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "switch_preset_window_width": {
+    "variant": "SwitchPresetWindowWidth",
+    "type": "ActionSwitchPresetWindowWidth",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "switch_preset_window_width_back": {
+    "variant": "SwitchPresetWindowWidthBack",
+    "type": "ActionSwitchPresetWindowWidthBack",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "switch_preset_window_height": {
+    "variant": "SwitchPresetWindowHeight",
+    "type": "ActionSwitchPresetWindowHeight",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "switch_preset_window_height_back": {
+    "variant": "SwitchPresetWindowHeightBack",
+    "type": "ActionSwitchPresetWindowHeightBack",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "maximize_column": {
+    "variant": "MaximizeColumn",
+    "type": "ActionMaximizeColumn",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "maximize_window_to_edges": {
+    "variant": "MaximizeWindowToEdges",
+    "type": "ActionMaximizeWindowToEdges",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "set_column_width": {
+    "variant": "SetColumnWidth",
+    "type": "ActionSetColumnWidth",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "expand_column_to_available_width": {
+    "variant": "ExpandColumnToAvailableWidth",
+    "type": "ActionExpandColumnToAvailableWidth",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "switch_layout": {
+    "variant": "SwitchLayout",
+    "type": "ActionSwitchLayout",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "show_hotkey_overlay": {
+    "variant": "ShowHotkeyOverlay",
+    "type": "ActionShowHotkeyOverlay",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "move_workspace_to_monitor_left": {
+    "variant": "MoveWorkspaceToMonitorLeft",
+    "type": "ActionMoveWorkspaceToMonitorLeft",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "move_workspace_to_monitor_right": {
+    "variant": "MoveWorkspaceToMonitorRight",
+    "type": "ActionMoveWorkspaceToMonitorRight",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "move_workspace_to_monitor_down": {
+    "variant": "MoveWorkspaceToMonitorDown",
+    "type": "ActionMoveWorkspaceToMonitorDown",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "move_workspace_to_monitor_up": {
+    "variant": "MoveWorkspaceToMonitorUp",
+    "type": "ActionMoveWorkspaceToMonitorUp",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "move_workspace_to_monitor_previous": {
+    "variant": "MoveWorkspaceToMonitorPrevious",
+    "type": "ActionMoveWorkspaceToMonitorPrevious",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "move_workspace_to_monitor_next": {
+    "variant": "MoveWorkspaceToMonitorNext",
+    "type": "ActionMoveWorkspaceToMonitorNext",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "move_workspace_to_monitor": {
+    "variant": "MoveWorkspaceToMonitor",
+    "type": "ActionMoveWorkspaceToMonitor",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "toggle_debug_tint": {
+    "variant": "ToggleDebugTint",
+    "type": "ActionToggleDebugTint",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "debug_toggle_opaque_regions": {
+    "variant": "DebugToggleOpaqueRegions",
+    "type": "ActionDebugToggleOpaqueRegions",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "debug_toggle_damage": {
+    "variant": "DebugToggleDamage",
+    "type": "ActionDebugToggleDamage",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "toggle_touchpad": {
+    "variant": "ToggleTouchpad",
+    "type": "ActionToggleTouchpad",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "toggle_window_floating": {
+    "variant": "ToggleWindowFloating",
+    "type": "ActionToggleWindowFloating",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "move_window_to_floating": {
+    "variant": "MoveWindowToFloating",
+    "type": "ActionMoveWindowToFloating",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "move_window_to_tiling": {
+    "variant": "MoveWindowToTiling",
+    "type": "ActionMoveWindowToTiling",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "focus_floating": {
+    "variant": "FocusFloating",
+    "type": "ActionFocusFloating",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "focus_tiling": {
+    "variant": "FocusTiling",
+    "type": "ActionFocusTiling",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "switch_focus_between_floating_and_tiling": {
+    "variant": "SwitchFocusBetweenFloatingAndTiling",
+    "type": "ActionSwitchFocusBetweenFloatingAndTiling",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "move_floating_window": {
+    "variant": "MoveFloatingWindow",
+    "type": "ActionMoveFloatingWindow",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "toggle_window_rule_opacity": {
+    "variant": "ToggleWindowRuleOpacity",
+    "type": "ActionToggleWindowRuleOpacity",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "set_dynamic_cast_window": {
+    "variant": "SetDynamicCastWindow",
+    "type": "ActionSetDynamicCastWindow",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "set_dynamic_cast_monitor": {
+    "variant": "SetDynamicCastMonitor",
+    "type": "ActionSetDynamicCastMonitor",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "clear_dynamic_cast_target": {
+    "variant": "ClearDynamicCastTarget",
+    "type": "ActionClearDynamicCastTarget",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "stop_cast": {
+    "variant": "StopCast",
+    "type": "ActionStopCast",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "toggle_overview": {
+    "variant": "ToggleOverview",
+    "type": "ActionToggleOverview",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "open_overview": {
+    "variant": "OpenOverview",
+    "type": "ActionOpenOverview",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "close_overview": {
+    "variant": "CloseOverview",
+    "type": "ActionCloseOverview",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "toggle_window_urgent": {
+    "variant": "ToggleWindowUrgent",
+    "type": "ActionToggleWindowUrgent",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "set_window_urgent": {
+    "variant": "SetWindowUrgent",
+    "type": "ActionSetWindowUrgent",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "unset_window_urgent": {
+    "variant": "UnsetWindowUrgent",
+    "type": "ActionUnsetWindowUrgent",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "load_config_file": {
+    "variant": "LoadConfigFile",
+    "type": "ActionLoadConfigFile",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "toggle_window_sticky": {
+    "variant": "ToggleWindowSticky",
+    "type": "ActionToggleWindowSticky",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "set_window_sticky": {
+    "variant": "SetWindowSticky",
+    "type": "ActionSetWindowSticky",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "toggle_window_above_fullscreen": {
+    "variant": "ToggleWindowAboveFullscreen",
+    "type": "ActionToggleWindowAboveFullscreen",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "toggle_scratchpad": {
+    "variant": "ToggleScratchpad",
+    "type": "ActionToggleScratchpad",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "move_window_to_scratchpad": {
+    "variant": "MoveWindowToScratchpad",
+    "type": "ActionMoveWindowToScratchpad",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "set_workspace_layout": {
+    "variant": "SetWorkspaceLayout",
+    "type": "ActionSetWorkspaceLayout",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "cycle_workspace_layout": {
+    "variant": "CycleWorkspaceLayout",
+    "type": "ActionCycleWorkspaceLayout",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "minimize_window": {
+    "variant": "MinimizeWindow",
+    "type": "ActionMinimizeWindow",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "unminimize_window": {
+    "variant": "UnminimizeWindow",
+    "type": "ActionUnminimizeWindow",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "start_tab_drag": {
+    "variant": "StartTabDrag",
+    "type": "ActionStartTabDrag",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "toggle_dwt": {
+    "variant": "ToggleDwt",
+    "type": "ActionToggleDwt",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "set_dwt": {
+    "variant": "SetDwt",
+    "type": "ActionSetDwt",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   },
+   "set_gaming_mode": {
+    "variant": "SetGamingMode",
+    "type": "ActionSetGamingMode",
+    "source": "action",
+    "wrap": null,
+    "unit": false
+   }
+  }
+ }
+}
