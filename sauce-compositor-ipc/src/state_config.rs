@@ -319,7 +319,8 @@ pub struct CompositorState {
     pub gaming_mode: GamingModeConfig,
     pub window_rules: Vec<WindowRule>,
     pub layer_rules: Vec<LayerRule>,
-    pub binds: Vec<BindSpec>,
+    #[serde(alias = "binds")]
+    pub keybinds: Vec<BindSpec>,
     pub shaders: ShaderConfig,
     pub animations: AnimationConfig,
     pub glass: GlassConfig,
@@ -362,7 +363,7 @@ impl CompositorState {
             gaming_mode: GamingModeConfig::default(),
             window_rules: Vec::new(),
             layer_rules: Vec::new(),
-            binds,
+            keybinds: binds,
             shaders: ShaderConfig::default(),
             animations: AnimationConfig::default(),
             glass: GlassConfig::default(),
@@ -392,7 +393,7 @@ impl CompositorState {
         for rule in &self.layer_rules {
             rule.validate()?;
         }
-        for bind in &self.binds {
+        for bind in &self.keybinds {
             bind.validate()?;
         }
         self.animations.validate()?;
@@ -434,8 +435,8 @@ impl CompositorState {
         if let Some(rules) = &patch.layer_rules {
             next.layer_rules = rules.clone();
         }
-        if let Some(binds) = &patch.binds {
-            next.binds = binds.clone();
+        if let Some(binds) = &patch.keybinds {
+            next.keybinds = binds.clone();
         }
         if let Some(sp) = &patch.shaders {
             sp.apply_to(&mut next.shaders);
@@ -479,7 +480,8 @@ pub struct StatePatch {
     pub gaming_mode: Option<GamingModePatch>,
     pub window_rules: Option<Vec<WindowRule>>,
     pub layer_rules: Option<Vec<LayerRule>>,
-    pub binds: Option<Vec<BindSpec>>,
+    #[serde(alias = "binds")]
+    pub keybinds: Option<Vec<BindSpec>>,
     pub shaders: Option<ShaderPatch>,
     pub animations: Option<AnimationPatch>,
     pub glass: Option<GlassPatch>,
@@ -523,7 +525,7 @@ impl StatePatch {
                 r.validate()?;
             }
         }
-        if let Some(binds) = &self.binds {
+        if let Some(binds) = &self.keybinds {
             for b in binds {
                 b.validate()?;
             }
@@ -999,40 +1001,75 @@ impl Default for FloatingPositionSpec {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct WindowRule {
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub app_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub exclude_app_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub exclude_title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub is_focused: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub is_floating: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub opacity: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub corner_radius: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub corner_radii: Option<[f32; 4]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub clip_to_geometry: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub draw_border_with_background: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub tiled_state: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub open_floating: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub open_maximized: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub open_fullscreen: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub open_focused: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub default_column_width: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub floating_position: Option<FloatingPositionSpec>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub vrr_mode: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub block_out_from: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub sticky: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub above_fullscreen: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub blur: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub xray: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub blur_noise: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub blur_saturation: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub backdrop_shader: Option<ShaderProgramSpec>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub surface_shader: Option<ShaderProgramSpec>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub popup_blur: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub popup_xray: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub popup_backdrop_shader: Option<ShaderProgramSpec>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub shadow_off: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub border_off: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub focus_ring_off: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub tab_group: Option<String>,
 }
 
@@ -1084,26 +1121,47 @@ impl WindowRule {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LayerRule {
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub namespace: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub at_startup: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub layer: Option<Layer>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub opacity: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub corner_radius: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub corner_radii: Option<[f32; 4]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub place_within_backdrop: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub block_out_from: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub blur: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub xray: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub blur_noise: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub blur_saturation: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub backdrop_shader: Option<ShaderProgramSpec>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub surface_shader: Option<ShaderProgramSpec>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub popup_blur: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub popup_xray: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub popup_backdrop_shader: Option<ShaderProgramSpec>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub shadow_off: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub open_animation_off: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub close_animation_off: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub animation_style: Option<String>,
 }
 
@@ -1162,20 +1220,28 @@ pub enum BindAction {
 pub struct BindSpec {
     pub key: String,
     pub action: BindAction,
-    #[serde(default = "default_true")]
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
     pub repeat: bool,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_false")]
     pub on_release: bool,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_false")]
     pub allow_when_locked: bool,
-    #[serde(default = "default_true")]
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
     pub allow_inhibiting: bool,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cooldown_ms: Option<u64>,
 }
 
 fn default_true() -> bool {
     true
+}
+
+fn is_true(v: &bool) -> bool {
+    *v
+}
+
+fn is_false(v: &bool) -> bool {
+    !*v
 }
 
 impl BindSpec {
@@ -1621,8 +1687,8 @@ mod tests {
     fn rescue_defaults_are_valid_and_include_terminal_and_exit() {
         let state = CompositorState::rescue_defaults();
         assert!(state.validate().is_ok());
-        assert!(state.binds.iter().any(|b| b.key == "Super+Return"));
-        assert!(state.binds.iter().any(|b| b.key == "Super+Shift+E"));
+        assert!(state.keybinds.iter().any(|b| b.key == "Super+Return"));
+        assert!(state.keybinds.iter().any(|b| b.key == "Super+Shift+E"));
     }
 
     #[test]
@@ -1664,7 +1730,7 @@ mod tests {
         assert_eq!(patched.glass.noise, 0.05);
         // Unpatched fields preserved.
         assert_eq!(patched.layout.focus_ring_width, state.layout.focus_ring_width);
-        assert_eq!(patched.binds, state.binds);
+        assert_eq!(patched.keybinds, state.keybinds);
 
         let json = serde_json::to_string_pretty(&patched).unwrap();
         let parsed: CompositorState = serde_json::from_str(&json).unwrap();

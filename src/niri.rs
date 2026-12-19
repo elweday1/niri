@@ -1952,16 +1952,16 @@ impl State {
     pub fn add_bind(&mut self, spec: sauce_compositor_ipc::BindSpec) -> Result<(), String> {
         spec.validate()?;
         let mut next = self.niri.committed_state.clone();
-        next.binds.retain(|b| b.key != spec.key);
-        next.binds.push(spec);
+        next.keybinds.retain(|b| b.key != spec.key);
+        next.keybinds.push(spec);
         self.apply_full_state(next)
     }
 
     pub fn remove_bind(&mut self, key: &str) -> Result<(), String> {
         let mut next = self.niri.committed_state.clone();
-        let before = next.binds.len();
-        next.binds.retain(|b| b.key != key);
-        if next.binds.len() == before {
+        let before = next.keybinds.len();
+        next.keybinds.retain(|b| b.key != key);
+        if next.keybinds.len() == before {
             return Err(format!("bind '{key}' not found"));
         }
         self.apply_full_state(next)

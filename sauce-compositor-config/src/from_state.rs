@@ -463,8 +463,8 @@ pub fn convert_state_to_config(state: &CompositorState) -> Result<Config, Config
     }
 
     // Binds
-    let mut binds = Vec::with_capacity(state.binds.len());
-    for spec in &state.binds {
+    let mut binds = Vec::with_capacity(state.keybinds.len());
+    for spec in &state.keybinds {
         binds.push(convert_bind(spec)?);
     }
     config.binds = Binds(binds);
@@ -770,7 +770,7 @@ mod tests {
         state.input.cursor_hide_when_typing = true;
         state.input.hot_corners_off = true;
 
-        state.binds.push(BindSpec {
+        state.keybinds.push(BindSpec {
             key: "Alt".into(),
             action: BindAction::Action(IpcAction::ToggleOverview {}),
             repeat: true,
