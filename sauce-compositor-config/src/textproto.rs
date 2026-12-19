@@ -77,19 +77,30 @@ fn field(md: &MessageDescriptor, name: &str) -> Result<FieldDescriptor, ConfigEr
 
 /// Parses a textproto config into a [`CompositorState`].
 pub fn parse_state(text: &str) -> Result<CompositorState, ConfigError> {
+    let json = parse_partial(text)?;
+    serde_json::from_value(json).map_err(|e| ConfigError(format!("config does not match the types: {e}")))
+}
+
+/// Parses a textproto file that may hold only some of the config fields. Returns the fields that
+/// are present, keyed by their serde names.
+pub fn parse_partial(text: &str) -> Result<Json, ConfigError> {
     let s = schema()?;
     let root = message_desc(&s.pool, ROOT)?;
     let msg = DynamicMessage::parse_text_format(root, text)
         .map_err(|e| ConfigError(format!("invalid config textproto: {e}")))?;
-    let json = msg_to_json(&msg, ROOT, s)?;
-    serde_json::from_value(json).map_err(|e| ConfigError(format!("config does not match the types: {e}")))
+    msg_to_json(&msg, ROOT, s)
 }
 
 /// Formats a [`CompositorState`] as textproto. Same input always gives the same output.
 pub fn format_state(state: &CompositorState) -> Result<String, ConfigError> {
-    let s = schema()?;
     let json = serde_json::to_value(state).map_err(|e| ConfigError(format!("failed to encode state: {e}")))?;
-    let msg = json_to_msg(&json, ROOT, s)?;
+    format_partial(&json)
+}
+
+/// Formats the given fields (serde names, as in [`parse_partial`]) as textproto.
+pub fn format_partial(fields: &Json) -> Result<String, ConfigError> {
+    let s = schema()?;
+    let msg = json_to_msg(fields, ROOT, s)?;
     let mut out = String::new();
     for chunk in fields_text(&msg, false) {
         out.push_str(&chunk);

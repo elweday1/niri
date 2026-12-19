@@ -26,6 +26,7 @@ pub mod layout;
 pub mod misc;
 pub mod output;
 pub mod recent_windows;
+pub mod split;
 pub mod textproto;
 pub mod utils;
 pub mod window_rule;
@@ -36,6 +37,7 @@ pub use crate::appearance::*;
 pub use crate::binds::*;
 pub use crate::debug::Debug;
 pub use crate::error::ConfigError;
+pub use crate::split::{has_config, load_config, migrate_legacy};
 pub use crate::gestures::Gestures;
 pub use crate::input::{Input, ModKey, ScrollMethod, TrackLayout, WarpMouseToFocusMode, Xkb};
 pub use crate::layer_rule::{LayerAnimationStyle, LayerRule, LayerRuleAnim};
@@ -134,6 +136,9 @@ pub fn load_state_file(path: &Path) -> Result<(CompositorState, Config), ConfigE
 
 /// Atomically write `state` to `path` via write-to-temp + rename.
 pub fn save_state_atomic(path: &Path, state: &CompositorState) -> Result<(), ConfigError> {
+    if split::has_split(path) {
+        return split::save_split(path, state).map(|_| ());
+    }
     state.validate().map_err(ConfigError)?;
     let json = serde_json::to_string_pretty(state)
         .map_err(|e| ConfigError(format!("failed to serialize state: {e}")))?;

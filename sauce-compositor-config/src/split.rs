@@ -1,0 +1,271 @@
+//! Split on-disk layout for the compositor config.
+//!
+//! Next to `state.json` the compositor keeps two directories of textproto files:
+//!
+//! - `config/` — hand-edited: keybinds, rules, layout, appearance, startup.
+//! - `state/`  — written by the compositor: outputs, workspaces, scratchpads, environment.
+//!
+//! Each file is a partial `CompositorState`. Missing files mean defaults. Only files whose
+//! content changed are rewritten, and every write is atomic (temp file + rename).
+
+use std::collections::HashSet;
+use std::fs;
+use std::io::{ErrorKind, Write};
+use std::path::{Path, PathBuf};
+
+use sauce_compositor_ipc::CompositorState;
+use serde_json::{Map, Value as Json};
+
+use crate::{textproto, Config, ConfigError};
+
+/// One file of the split layout and the serde keys it holds.
+pub struct Part {
+    pub dir: &'static str,
+    pub file: &'static str,
+    pub keys: &'static [&'static str],
+}
+
+pub const PARTS: &[Part] = &[
+    Part { dir: "config", file: "keybinds.txtpb", keys: &["keybinds"] },
+    Part { dir: "config", file: "rules.txtpb", keys: &["window_rules", "layer_rules"] },
+    Part { dir: "config", file: "layout.txtpb", keys: &["layout", "input", "overview", "gaming_mode"] },
+    Part { dir: "config", file: "appearance.txtpb", keys: &["shaders", "animations", "glass"] },
+    Part { dir: "config", file: "startup.txtpb", keys: &["spawn_at_startup", "prefer_no_csd"] },
+    Part { dir: "state", file: "outputs.txtpb", keys: &["outputs"] },
+    Part { dir: "state", file: "session.txtpb", keys: &["workspaces", "scratchpads", "environment"] },
+];
+
+/// Keys of the legacy `state.json` that are still understood on load.
+const LEGACY_ALIASES: &[&str] = &["binds"];
+
+fn root_of(json_path: &Path) -> PathBuf {
+    json_path.parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from("."))
+}
+
+/// True when the split `config/` directory exists next to `json_path`.
+pub fn has_split(json_path: &Path) -> bool {
+    root_of(json_path).join("config").is_dir()
+}
+
+/// True when there is anything to load: the split layout, or a legacy `state.json`.
+pub fn has_config(json_path: &Path) -> bool {
+    has_split(json_path) || json_path.is_file()
+}
+
+/// Loads the split layout. Missing files fall back to defaults; a field in the wrong file is an
+/// error, so a keybind can't quietly end up in `layout.txtpb`.
+pub fn load_split(json_path: &Path) -> Result<CompositorState, ConfigError> {
+    let root = root_of(json_path);
+    let mut merged = Map::new();
+    for part in PARTS {
+        let path = root.join(part.dir).join(part.file);
+        let text = match fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(e) if e.kind() == ErrorKind::NotFound => continue,
+            Err(e) => return Err(ConfigError(format!("failed to read {}: {e}", path.display()))),
+        };
+        let fields = textproto::parse_partial(&text).map_err(|e| ConfigError(format!("{}: {}", path.display(), e.0)))?;
+        let Json::Object(fields) = fields else {
+            return Err(ConfigError(format!("{}: expected fields", path.display())));
+        };
+        for (key, value) in fields {
+            if !part.keys.contains(&key.as_str()) {
+                return Err(ConfigError(format!("{}: {key} does not belong in this file", path.display())));
+            }
+            merged.insert(key, value);
+        }
+    }
+    serde_json::from_value(Json::Object(merged))
+        .map_err(|e| ConfigError(format!("split config does not match the types: {e}")))
+}
+
+/// Writes `state` to the split layout, rewriting only the files whose content changed.
+/// Returns the paths that were written.
+pub fn save_split(json_path: &Path, state: &CompositorState) -> Result<Vec<PathBuf>, ConfigError> {
+    state.validate().map_err(ConfigError)?;
+    let root = root_of(json_path);
+    let full = serde_json::to_value(state).map_err(|e| ConfigError(format!("failed to encode state: {e}")))?;
+    let Json::Object(all) = full else {
+        return Err(ConfigError("state did not encode as an object".into()));
+    };
+
+    let covered: HashSet<&str> = PARTS.iter().flat_map(|p| p.keys.iter().copied()).collect();
+    if let Some(key) = all.keys().find(|k| !covered.contains(k.as_str())) {
+        return Err(ConfigError(format!("{key} has no split file; add it to split::PARTS")));
+    }
+
+    let mut written = Vec::new();
+    for part in PARTS {
+        let fields: Map<String, Json> = part
+            .keys
+            .iter()
+            .filter_map(|k| all.get(*k).map(|v| ((*k).to_owned(), v.clone())))
+            .collect();
+        let text = textproto::format_partial(&Json::Object(fields))?;
+        let path = root.join(part.dir).join(part.file);
+        if fs::read_to_string(&path).ok().as_deref() == Some(text.as_str()) {
+            continue;
+        }
+        write_atomic(&path, &text)?;
+        written.push(path);
+    }
+    Ok(written)
+}
+
+/// One-time migration of a legacy `state.json` into the split layout. The JSON file is kept as
+/// `state.json.migrated`. Refuses (without writing anything) when the JSON has keys the committed
+/// code does not know, since migrating would drop them. Returns `Ok(false)` when there is nothing
+/// to migrate.
+pub fn migrate_legacy(json_path: &Path) -> Result<bool, ConfigError> {
+    if has_split(json_path) || !json_path.is_file() {
+        return Ok(false);
+    }
+    let text = fs::read_to_string(json_path)
+        .map_err(|e| ConfigError(format!("failed to read {}: {e}", json_path.display())))?;
+    let raw: Json = serde_json::from_str(&text).map_err(|e| ConfigError(format!("invalid state JSON: {e}")))?;
+    let known: HashSet<&str> = PARTS
+        .iter()
+        .flat_map(|p| p.keys.iter().copied())
+        .chain(LEGACY_ALIASES.iter().copied())
+        .collect();
+    let mut unknown: Vec<&str> = raw
+        .as_object()
+        .into_iter()
+        .flat_map(|o| o.keys())
+        .map(String::as_str)
+        .filter(|k| !known.contains(k))
+        .collect();
+    if !unknown.is_empty() {
+        unknown.sort_unstable();
+        return Err(ConfigError(format!(
+            "not migrating {}: keys the committed config does not know: {}",
+            json_path.display(),
+            unknown.join(", ")
+        )));
+    }
+    let (state, _) = Config::from_json_str(&text)?;
+    save_split(json_path, &state)?;
+    fs::rename(json_path, json_path.with_extension("json.migrated"))
+        .map_err(|e| ConfigError(format!("migrated, but could not rename {}: {e}", json_path.display())))?;
+    Ok(true)
+}
+
+/// Loads whichever layout is present: the split files when `config/` exists, else the JSON file.
+pub fn load_config(json_path: &Path) -> Result<(CompositorState, Config), ConfigError> {
+    if has_split(json_path) {
+        let state = load_split(json_path)?;
+        let config = Config::from_compositor_state(&state)?;
+        return Ok((state, config));
+    }
+    crate::load_state_file(json_path)
+}
+
+fn write_atomic(path: &Path, text: &str) -> Result<(), ConfigError> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| ConfigError(format!("failed to create {}: {e}", parent.display())))?;
+    }
+    let tmp = path.with_extension("txtpb.tmp");
+    {
+        let mut file = fs::File::create(&tmp).map_err(|e| ConfigError(format!("failed to create {}: {e}", tmp.display())))?;
+        file.write_all(text.as_bytes())
+            .map_err(|e| ConfigError(format!("failed to write {}: {e}", tmp.display())))?;
+        file.sync_all().map_err(|e| ConfigError(format!("failed to sync {}: {e}", tmp.display())))?;
+    }
+    fs::rename(&tmp, path).map_err(|e| ConfigError(format!("failed to rename {} -> {}: {e}", tmp.display(), path.display())))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tmp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("sauce-split-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn every_state_key_is_in_exactly_one_part() {
+        let full = serde_json::to_value(CompositorState::rescue_defaults()).unwrap();
+        for key in full.as_object().unwrap().keys() {
+            let count = PARTS.iter().filter(|p| p.keys.contains(&key.as_str())).count();
+            assert_eq!(count, 1, "{key} is in {count} split files");
+        }
+    }
+
+    #[test]
+    fn save_then_load_roundtrips() {
+        let dir = tmp_dir("roundtrip");
+        let json = dir.join("state.json");
+        let state = CompositorState::rescue_defaults();
+        save_split(&json, &state).unwrap();
+        assert_eq!(load_split(&json).unwrap(), state);
+    }
+
+    #[test]
+    fn saving_unchanged_state_writes_nothing() {
+        let dir = tmp_dir("unchanged");
+        let json = dir.join("state.json");
+        let state = CompositorState::rescue_defaults();
+        save_split(&json, &state).unwrap();
+        assert!(save_split(&json, &state).unwrap().is_empty());
+    }
+
+    #[test]
+    fn keybind_change_rewrites_only_keybinds() {
+        let dir = tmp_dir("minimal");
+        let json = dir.join("state.json");
+        let mut state = CompositorState::rescue_defaults();
+        save_split(&json, &state).unwrap();
+        state.keybinds.push(sauce_compositor_ipc::BindSpec::new(
+            "Mod+Q2",
+            sauce_compositor_ipc::BindAction::Emit("x:y".into()),
+        ));
+        let written = save_split(&json, &state).unwrap();
+        assert_eq!(written.len(), 1);
+        assert!(written[0].ends_with("config/keybinds.txtpb"));
+    }
+
+    #[test]
+    fn field_in_wrong_file_is_rejected() {
+        let dir = tmp_dir("misplaced");
+        let json = dir.join("state.json");
+        fs::create_dir_all(dir.join("config")).unwrap();
+        fs::write(dir.join("config/keybinds.txtpb"), "layout { gaps: 12.0 }\n").unwrap();
+        let err = load_split(&json).unwrap_err();
+        assert!(err.to_string().contains("does not belong"), "{err}");
+    }
+
+    #[test]
+    fn migration_refuses_unknown_keys_and_writes_nothing() {
+        let dir = tmp_dir("refuse");
+        let json = dir.join("state.json");
+        fs::write(&json, r#"{"gestures": {"bindings": []}}"#).unwrap();
+        let err = migrate_legacy(&json).unwrap_err();
+        assert!(err.to_string().contains("gestures"), "{err}");
+        assert!(!dir.join("config").exists());
+        assert!(json.is_file());
+    }
+
+    /// Set `SAUCE_TEST_STATE_JSON=/path/to/state.json` to migrate a real config in a temp dir.
+    #[test]
+    fn real_state_migrates_and_loads_identically() {
+        let Some(src) = std::env::var_os("SAUCE_TEST_STATE_JSON") else {
+            return;
+        };
+        let dir = tmp_dir("real");
+        let json = dir.join("state.json");
+        let text = fs::read_to_string(src).unwrap();
+        let mut raw: Json = serde_json::from_str(&text).unwrap();
+        raw.as_object_mut().unwrap().remove("gestures");
+        fs::write(&json, serde_json::to_string(&raw).unwrap()).unwrap();
+
+        assert!(migrate_legacy(&json).unwrap());
+        assert!(dir.join("state.json.migrated").is_file());
+        assert!(!json.exists());
+        let (loaded, _) = load_config(&json).unwrap();
+        let (expected, _) = Config::from_json_str(&serde_json::to_string(&raw).unwrap()).unwrap();
+        assert_eq!(loaded, expected);
+    }
+}
