@@ -78,6 +78,16 @@ pub fn load_split(json_path: &Path) -> Result<CompositorState, ConfigError> {
 /// Writes `state` to the split layout, rewriting only the files whose content changed.
 /// Returns the paths that were written.
 pub fn save_split(json_path: &Path, state: &CompositorState) -> Result<Vec<PathBuf>, ConfigError> {
+    if json_path.is_file() {
+        return Err(ConfigError(format!(
+            "refusing to save: {} has not been migrated, and saving now would hide it on the next boot",
+            json_path.display()
+        )));
+    }
+    write_split(json_path, state)
+}
+
+fn write_split(json_path: &Path, state: &CompositorState) -> Result<Vec<PathBuf>, ConfigError> {
     state.validate().map_err(ConfigError)?;
     let root = root_of(json_path);
     let full = serde_json::to_value(state).map_err(|e| ConfigError(format!("failed to encode state: {e}")))?;
@@ -140,7 +150,7 @@ pub fn migrate_legacy(json_path: &Path) -> Result<bool, ConfigError> {
         )));
     }
     let (state, _) = Config::from_json_str(&text)?;
-    save_split(json_path, &state)?;
+    write_split(json_path, &state)?;
     fs::rename(json_path, json_path.with_extension("json.migrated"))
         .map_err(|e| ConfigError(format!("migrated, but could not rename {}: {e}", json_path.display())))?;
     Ok(true)
@@ -230,6 +240,16 @@ mod tests {
         fs::write(dir.join("keybinds.txtpb"), "layout { gaps: 12.0 }\n").unwrap();
         let err = load_split(&json).unwrap_err();
         assert!(err.to_string().contains("does not belong"), "{err}");
+    }
+
+    #[test]
+    fn save_refuses_while_legacy_json_is_unmigrated() {
+        let dir = tmp_dir("unmigrated");
+        let json = dir.join("state.json");
+        fs::write(&json, "{}").unwrap();
+        let err = save_split(&json, &CompositorState::rescue_defaults()).unwrap_err();
+        assert!(err.to_string().contains("not been migrated"), "{err}");
+        assert!(!dir.join("keybinds.txtpb").exists());
     }
 
     #[test]
