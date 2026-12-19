@@ -2571,7 +2571,7 @@ impl State {
                 let target = path
                     .map(std::path::PathBuf::from)
                     .unwrap_or_else(|| self.niri.state_path.clone());
-                match sauce_compositor_config::load_state_file(&target) {
+                match sauce_compositor_config::load_config(&target) {
                     Ok((new_state, config)) => {
                         self.niri.committed_state = new_state;
                         self.niri.preview_state = None;

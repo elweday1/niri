@@ -26,7 +26,7 @@ use sauce_compositor::utils::spawning::{
 };
 use sauce_compositor::utils::{cause_panic, version, xwayland, IS_SYSTEMD_SERVICE};
 use sauce_compositor_config::{
-    default_init_script_path, default_state_path, load_state_file, Config,
+    default_init_script_path, default_state_path, has_config, load_config, migrate_legacy, Config,
 };
 use sauce_compositor_ipc::socket::SOCKET_PATH_ENV;
 use sd_notify::NotifyState;
@@ -98,7 +98,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             Sub::Validate { config } => {
                 tracy_client::Client::start();
                 let path = resolve_state_path(config);
-                load_state_file(&path)?;
+                load_config(&path)?;
                 info!("state file {} is valid", path.display());
                 return Ok(());
             }
@@ -151,8 +151,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     env::remove_var("SAUCE_COMPOSITOR_STATE");
 
     let mut startup_error: Option<String> = None;
-    let (initial_state, mut config) = if state_path.exists() {
-        match load_state_file(&state_path) {
+    let (initial_state, mut config) = if has_config(&state_path) {
+        match migrate_legacy(&state_path).and_then(|_| load_config(&state_path)) {
             Ok(pair) => {
                 info!("loaded compositor state from {}", state_path.display());
                 pair

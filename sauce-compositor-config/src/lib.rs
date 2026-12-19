@@ -5,7 +5,6 @@
 //! with rescue defaults for zero-lockout standalone boot.
 
 use std::fs;
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use sauce_compositor_ipc::CompositorState;
@@ -136,28 +135,6 @@ pub fn load_state_file(path: &Path) -> Result<(CompositorState, Config), ConfigE
 
 /// Atomically write `state` to `path` via write-to-temp + rename.
 pub fn save_state_atomic(path: &Path, state: &CompositorState) -> Result<(), ConfigError> {
-    if split::has_split(path) {
-        return split::save_split(path, state).map(|_| ());
-    }
-    state.validate().map_err(ConfigError)?;
-    let json = serde_json::to_string_pretty(state)
-        .map_err(|e| ConfigError(format!("failed to serialize state: {e}")))?;
-
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|e| ConfigError(format!("failed to create {}: {e}", parent.display())))?;
-    }
-
-    let tmp_path = path.with_extension(format!("json.tmp.{}", std::process::id()));
-    {
-        let mut file = fs::File::create(&tmp_path)
-            .map_err(|e| ConfigError(format!("failed to create {}: {e}", tmp_path.display())))?;
-        file.write_all(json.as_bytes())
-            .map_err(|e| ConfigError(format!("failed to write {}: {e}", tmp_path.display())))?;
-        file.sync_all()
-            .map_err(|e| ConfigError(format!("failed to sync {}: {e}", tmp_path.display())))?;
-    }
-    fs::rename(&tmp_path, path)
-        .map_err(|e| ConfigError(format!("failed to rename {} -> {}: {e}", tmp_path.display(), path.display())))?;
-    Ok(())
+    split::save_split(path, state).map(|_| ())
 }
+
