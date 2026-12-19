@@ -542,6 +542,7 @@ impl StatePatch {
 
 /// Struts (reserved margins) around workspace edges.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(default)]
 pub struct StrutsConfig {
     pub left: f64,
@@ -562,6 +563,7 @@ pub struct AutoTabConfig {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(default)]
 pub struct LayoutConfig {
     pub gaps: f64,
@@ -666,6 +668,7 @@ impl LayoutConfig {
 
 /// Partial patch for [`LayoutConfig`].
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(default)]
 pub struct LayoutPatch {
     pub gaps: Option<f64>,
@@ -763,6 +766,7 @@ impl LayoutPatch {
 
 /// Input device and keyboard configuration.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(default)]
 pub struct InputConfig {
     pub mod_key: Option<String>,
@@ -859,6 +863,7 @@ impl InputConfig {
 
 /// Partial patch for [`InputConfig`].
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(default)]
 pub struct InputPatch {
     pub mod_key: Option<Option<String>>,
@@ -949,6 +954,7 @@ impl InputPatch {
 
 /// Output (monitor) configuration.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(default)]
 pub struct OutputConfig {
     pub name: String,
@@ -999,6 +1005,7 @@ impl Default for FloatingPositionSpec {
 
 /// Window rule matching and overrides.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(default)]
 pub struct WindowRule {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1119,6 +1126,7 @@ impl WindowRule {
 
 /// Layer-shell surface rule matching and overrides.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(default)]
 pub struct LayerRule {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1204,6 +1212,7 @@ impl LayerRule {
 
 /// Action executed when a [`BindSpec`] is triggered.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub enum BindAction {
     /// Execute a command directly (argv).
     Spawn(Vec<String>),
@@ -1217,6 +1226,7 @@ pub enum BindAction {
 
 /// Declarative keybind specification.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct BindSpec {
     pub key: String,
     pub action: BindAction,
@@ -1531,6 +1541,7 @@ impl ShaderPatch {
 
 /// Animation timing configuration.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(default)]
 pub struct AnimationConfig {
     pub off: bool,
@@ -1564,6 +1575,7 @@ impl AnimationConfig {
 
 /// Partial patch for [`AnimationConfig`].
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(default)]
 pub struct AnimationPatch {
     pub off: Option<bool>,
@@ -1592,6 +1604,7 @@ impl AnimationPatch {
 
 /// Background blur / glass effect configuration.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(default)]
 pub struct GlassConfig {
     pub enabled: bool,
@@ -1636,6 +1649,7 @@ impl GlassConfig {
 
 /// Partial patch for [`GlassConfig`].
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(default)]
 pub struct GlassPatch {
     pub enabled: Option<bool>,
