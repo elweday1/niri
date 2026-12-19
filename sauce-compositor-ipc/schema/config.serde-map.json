@@ -1,6 +1,53 @@
 {
- "root": "BindSpec",
+ "root": "CompositorState",
  "messages": {
+  "AnimationConfig": {
+   "layer_close_off": "layer_close_off",
+   "layer_open_off": "layer_open_off",
+   "off": "off",
+   "slowdown": "slowdown"
+  },
+  "GamingModeConfig": {
+   "auto_detect_fullscreen": "auto_detect_fullscreen",
+   "bypass_blur": "bypass_blur",
+   "bypass_post_fx": "bypass_post_fx",
+   "force_vrr": "force_vrr",
+   "suppress_gestures": "suppress_gestures"
+  },
+  "GlassConfig": {
+   "enabled": "enabled",
+   "noise": "noise",
+   "offset": "offset",
+   "passes": "passes",
+   "saturation": "saturation"
+  },
+  "InputConfig": {
+   "cursor_hide_when_typing": "cursor_hide_when_typing",
+   "cursor_size": "cursor_size",
+   "cursor_theme": "cursor_theme",
+   "focus_follows_mouse": "focus_follows_mouse",
+   "hot_corners_off": "hot_corners_off",
+   "keyboard_numlock": "keyboard_numlock",
+   "mod_key": "mod_key",
+   "mod_key_nested": "mod_key_nested",
+   "mouse_accel_speed": "mouse_accel_speed",
+   "mouse_natural_scroll": "mouse_natural_scroll",
+   "repeat_delay": "repeat_delay",
+   "repeat_rate": "repeat_rate",
+   "touchpad_accel_speed": "touchpad_accel_speed",
+   "touchpad_drag_lock": "touchpad_drag_lock",
+   "touchpad_dwt": "touchpad_dwt",
+   "touchpad_dwtp": "touchpad_dwtp",
+   "touchpad_left_handed": "touchpad_left_handed",
+   "touchpad_middle_emulation": "touchpad_middle_emulation",
+   "touchpad_natural_scroll": "touchpad_natural_scroll",
+   "touchpad_tap": "touchpad_tap",
+   "warp_mouse_to_focus": "warp_mouse_to_focus",
+   "workspace_auto_back_and_forth": "workspace_auto_back_and_forth",
+   "xkb_layout": "xkb_layout",
+   "xkb_options": "xkb_options",
+   "xkb_variant": "xkb_variant"
+  },
   "ActionQuit": {
    "skip_confirmation": "skip_confirmation"
   },
@@ -355,19 +402,200 @@
    "key": "key",
    "on_release": "on_release",
    "repeat": "repeat"
+  },
+  "ShaderProgramSpec": {
+   "enabled": "enabled",
+   "pad": "pad",
+   "path": "path",
+   "source": "source",
+   "uniforms": "uniforms"
+  },
+  "LayerRule": {
+   "animation_style": "animation_style",
+   "at_startup": "at_startup",
+   "backdrop_shader": "backdrop_shader",
+   "block_out_from": "block_out_from",
+   "blur": "blur",
+   "blur_noise": "blur_noise",
+   "blur_saturation": "blur_saturation",
+   "close_animation_off": "close_animation_off",
+   "corner_radii": "corner_radii",
+   "corner_radius": "corner_radius",
+   "layer": "layer",
+   "namespace": "namespace",
+   "opacity": "opacity",
+   "open_animation_off": "open_animation_off",
+   "place_within_backdrop": "place_within_backdrop",
+   "popup_backdrop_shader": "popup_backdrop_shader",
+   "popup_blur": "popup_blur",
+   "popup_xray": "popup_xray",
+   "shadow_off": "shadow_off",
+   "surface_shader": "surface_shader",
+   "xray": "xray"
+  },
+  "AutoTabConfig": {
+   "on_viewport_full": "on_viewport_full",
+   "same_app": "same_app",
+   "same_category": "same_category",
+   "with_parent": "with_parent"
+  },
+  "StrutsConfig": {
+   "bottom": "bottom",
+   "left": "left",
+   "right": "right",
+   "top": "top"
+  },
+  "LayoutConfig": {
+   "always_center_single_column": "always_center_single_column",
+   "auto_tab": "auto_tab",
+   "background_color": "background_color",
+   "border_active_color": "border_active_color",
+   "border_enabled": "border_enabled",
+   "border_inactive_color": "border_inactive_color",
+   "border_width": "border_width",
+   "center_focused_column": "center_focused_column",
+   "default_column_width": "default_column_width",
+   "focus_ring_active_color": "focus_ring_active_color",
+   "focus_ring_enabled": "focus_ring_enabled",
+   "focus_ring_inactive_color": "focus_ring_inactive_color",
+   "focus_ring_width": "focus_ring_width",
+   "gaps": "gaps",
+   "magnetic_snap_px": "magnetic_snap_px",
+   "preset_column_width": "preset_column_widths",
+   "shadow_color": "shadow_color",
+   "shadow_enabled": "shadow_enabled",
+   "shadow_offset_x": "shadow_offset_x",
+   "shadow_offset_y": "shadow_offset_y",
+   "shadow_softness": "shadow_softness",
+   "shadow_spread": "shadow_spread",
+   "struts": "struts",
+   "tab_indicator_enabled": "tab_indicator_enabled"
+  },
+  "OutputConfig": {
+   "background_color": "background_color",
+   "mode": "mode",
+   "name": "name",
+   "off": "off",
+   "position_x": "position_x",
+   "position_y": "position_y",
+   "scale": "scale",
+   "transform": "transform",
+   "vrr": "vrr",
+   "vrr_on_demand": "vrr_on_demand"
+  },
+  "OverviewConfig": {
+   "carousel_mode": "carousel_mode",
+   "zoom": "zoom"
+  },
+  "ScratchpadConfig": {
+   "command": "command",
+   "edge": "edge",
+   "height_proportion": "height_proportion",
+   "name": "name",
+   "width_proportion": "width_proportion"
+  },
+  "ShaderConfig": {
+   "backdrop": "backdrop",
+   "layer_close": "layer_close",
+   "layer_open": "layer_open",
+   "popup_close": "popup_close",
+   "popup_open": "popup_open",
+   "slots": "slots",
+   "surface": "surface",
+   "window_close": "window_close",
+   "window_open": "window_open",
+   "window_resize": "window_resize"
+  },
+  "FloatingPositionSpec": {
+   "relative_to": "relative_to",
+   "x": "x",
+   "y": "y"
+  },
+  "WindowRule": {
+   "above_fullscreen": "above_fullscreen",
+   "app_id": "app_id",
+   "backdrop_shader": "backdrop_shader",
+   "block_out_from": "block_out_from",
+   "blur": "blur",
+   "blur_noise": "blur_noise",
+   "blur_saturation": "blur_saturation",
+   "border_off": "border_off",
+   "clip_to_geometry": "clip_to_geometry",
+   "corner_radii": "corner_radii",
+   "corner_radius": "corner_radius",
+   "default_column_width": "default_column_width",
+   "draw_border_with_background": "draw_border_with_background",
+   "exclude_app_id": "exclude_app_id",
+   "exclude_title": "exclude_title",
+   "floating_position": "floating_position",
+   "focus_ring_off": "focus_ring_off",
+   "is_floating": "is_floating",
+   "is_focused": "is_focused",
+   "opacity": "opacity",
+   "open_floating": "open_floating",
+   "open_focused": "open_focused",
+   "open_fullscreen": "open_fullscreen",
+   "open_maximized": "open_maximized",
+   "popup_backdrop_shader": "popup_backdrop_shader",
+   "popup_blur": "popup_blur",
+   "popup_xray": "popup_xray",
+   "shadow_off": "shadow_off",
+   "sticky": "sticky",
+   "surface_shader": "surface_shader",
+   "tab_group": "tab_group",
+   "tiled_state": "tiled_state",
+   "title": "title",
+   "vrr_mode": "vrr_mode",
+   "xray": "xray"
+  },
+  "WorkspaceConfig": {
+   "hidden": "hidden",
+   "layout_mode": "layout_mode",
+   "name": "name"
+  },
+  "CompositorState": {
+   "animations": "animations",
+   "environment": "environment",
+   "gaming_mode": "gaming_mode",
+   "glass": "glass",
+   "input": "input",
+   "keybind": "keybinds",
+   "layer_rule": "layer_rules",
+   "layout": "layout",
+   "output": "outputs",
+   "overview": "overview",
+   "prefer_no_csd": "prefer_no_csd",
+   "scratchpad": "scratchpads",
+   "shaders": "shaders",
+   "spawn_at_startup": "spawn_at_startup",
+   "window_rule": "window_rules",
+   "workspace": "workspaces"
   }
  },
  "enums": {
-  "ColumnDisplay": [
-   "Normal",
-   "Tabbed"
-  ],
-  "WorkspaceLayoutMode": [
-   "ScrollHorizontal",
-   "ScrollVertical",
-   "SplitTree",
-   "Floating"
-  ]
+  "ColumnDisplay": {
+   "COLUMN_DISPLAY_NORMAL": "Normal",
+   "COLUMN_DISPLAY_TABBED": "Tabbed"
+  },
+  "WorkspaceLayoutMode": {
+   "WORKSPACE_LAYOUT_MODE_SCROLL_HORIZONTAL": "ScrollHorizontal",
+   "WORKSPACE_LAYOUT_MODE_SCROLL_VERTICAL": "ScrollVertical",
+   "WORKSPACE_LAYOUT_MODE_SPLIT_TREE": "SplitTree",
+   "WORKSPACE_LAYOUT_MODE_FLOATING": "Floating"
+  },
+  "Layer": {
+   "LAYER_BACKGROUND": "Background",
+   "LAYER_BOTTOM": "Bottom",
+   "LAYER_TOP": "Top",
+   "LAYER_OVERLAY": "Overlay"
+  },
+  "ScratchpadEdge": {
+   "SCRATCHPAD_EDGE_TOP": "Top",
+   "SCRATCHPAD_EDGE_BOTTOM": "Bottom",
+   "SCRATCHPAD_EDGE_LEFT": "Left",
+   "SCRATCHPAD_EDGE_RIGHT": "Right",
+   "SCRATCHPAD_EDGE_CENTER": "Center"
+  }
  },
  "oneofs": {
   "WorkspaceReferenceArg": {
@@ -1702,6 +1930,52 @@
     "wrap": null,
     "unit": false
    }
+  },
+  "UniformValue": {
+   "float": {
+    "variant": "Float",
+    "type": "float",
+    "source": "self",
+    "wrap": null,
+    "unit": false
+   },
+   "vec2": {
+    "variant": "Vec2",
+    "type": "UniformValueVec2",
+    "source": "self",
+    "wrap": "values",
+    "unit": false
+   },
+   "vec3": {
+    "variant": "Vec3",
+    "type": "UniformValueVec3",
+    "source": "self",
+    "wrap": "values",
+    "unit": false
+   },
+   "vec4": {
+    "variant": "Vec4",
+    "type": "UniformValueVec4",
+    "source": "self",
+    "wrap": "values",
+    "unit": false
+   },
+   "int": {
+    "variant": "Int",
+    "type": "int32",
+    "source": "self",
+    "wrap": null,
+    "unit": false
+   }
+  }
+ },
+ "nullable_map": {
+  "CompositorState.environment": "CompositorStateEnvironmentValue"
+ },
+ "wrapped": {
+  "CompositorState.spawn_at_startup": {
+   "message": "CompositorStateSpawn_at_startupItem",
+   "field": "argv"
   }
  }
 }

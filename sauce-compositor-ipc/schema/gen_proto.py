@@ -18,7 +18,7 @@ import json
 import re
 import sys
 
-ROOT = 'BindSpec'
+ROOT = 'CompositorState'
 FLATTEN = {'BindAction': {
     # tuple variants -> wrapper messages with a named field
     'Spawn': ('spawn', 'SpawnArgs', [('argv', 'repeated', 'string')]),
@@ -88,6 +88,12 @@ class Gen:
             target = ref_name(node['$ref'])
             self.visit(target)
             return 'optional', target
+        if node.get('type') == 'array' and node['items'].get('type') == 'array':
+            wrap = f'{owner}{self.cap(fname)}Item'
+            inner = node['items']['items']
+            self.messages.append((wrap, f'message {wrap} {{\n  repeated {self.scalar_of(inner, owner, fname)} argv = 1;\n}}'))
+            self.serde_map.setdefault('wrapped', {})[f'{owner}.{snake(fname)}'] = {'message': wrap, 'field': 'argv'}
+            return 'repeated', wrap
         if 'anyOf' in node or 'oneOf' in node and 'enum' not in node:
             alts = [a for a in node.get('anyOf', node.get('oneOf', [])) if a.get('type') != 'null']
             if len(alts) == 1:
@@ -101,8 +107,20 @@ class Gen:
             label, typ = self.field_type(node['items'], owner, fname)
             return 'repeated', typ
         if t == 'object' and 'additionalProperties' in node:
-            vt_label, vt = self.field_type(node['additionalProperties'], owner, fname)
+            val = node['additionalProperties']
+            vt_type = val.get('type')
+            if isinstance(vt_type, list) and 'null' in vt_type:
+                wrap = f'{owner}{self.cap(fname)}Value'
+                scalar = self.scalar_of(val, owner, fname)
+                self.messages.append((wrap, f'message {wrap} {{\n  optional {scalar} value = 1;\n}}'))
+                self.serde_map.setdefault('nullable_map', {})[f'{owner}.{snake(fname)}'] = wrap
+                return 'map', f'string, {wrap}'
+            vt_label, vt = self.field_type(val, owner, fname)
             return 'map', f'string, {vt}'
+        if 'enum' in node and 'oneOf' not in node:
+            inline = f'{owner}{self.cap(fname)}'
+            self.emit_unit_enum(inline, node)
+            return 'optional', inline
         if 'oneOf' in node and self.is_unit_enum(node):
             inline = f'{owner}{self.cap(fname)}'
             self.emit_unit_enum(inline, node)
@@ -111,6 +129,14 @@ class Gen:
         if scalar:
             return 'optional', scalar
         raise SystemExit(f'unhandled node in {owner}.{fname}: {json.dumps(node)[:200]}')
+
+    def scalar_of(self, node, owner, fname):
+        if isinstance(node.get('type'), list):
+            node = dict(node, type=[x for x in node['type'] if x != 'null'][0])
+        t = self.proto_scalar(node)
+        if t is None:
+            raise SystemExit(f'expected scalar in {owner}.{fname}: {json.dumps(node)[:160]}')
+        return t
 
     @staticmethod
     def cap(s):
@@ -126,7 +152,7 @@ class Gen:
             return
         self.done.add(name)
         defn = self.root if name == ROOT else self.defs[name]
-        if self.is_unit_enum(defn) and 'oneOf' in defn:
+        if ('enum' in defn and 'oneOf' not in defn) or (self.is_unit_enum(defn) and 'oneOf' in defn):
             self.emit_unit_enum(name, defn)
         elif 'oneOf' in defn:
             self.emit_tagged_enum(name, defn)
@@ -140,21 +166,28 @@ class Gen:
             return
         self.done.add(name)
         values = []
-        for v in defn['oneOf']:
-            val = v.get('const', (v.get('enum') or [None])[0])
-            values.append((val, v.get('description', '')))
+        if 'enum' in defn and 'oneOf' not in defn:
+            values = [(v, '') for v in defn['enum']]
+        else:
+            for v in defn['oneOf']:
+                val = v.get('const', (v.get('enum') or [None])[0])
+                values.append((val, v.get('description', '')))
         lines = []
         if defn.get('description'):
             lines += comment(defn['description'])
+        prefix = snake(name).upper()
         lines.append(f'enum {name} {{')
-        lines.append(f'  {snake(name).upper()}_UNSPECIFIED = 0;')
+        lines.append(f'  {prefix}_UNSPECIFIED = 0;')
+        mapping = {}
         for i, (val, desc) in enumerate(values, 1):
             if desc:
                 lines += comment(desc, '  ')
-            lines.append(f'  {val} = {i};')
+            pval = f'{prefix}_{snake(val).upper()}'
+            mapping[pval] = val
+            lines.append(f'  {pval} = {i};')
         lines.append('}')
         self.enums.append((name, '\n'.join(lines)))
-        self.serde_map['enums'][name] = [v for v, _ in values]
+        self.serde_map['enums'][name] = mapping
 
     def emit_struct(self, name, defn):
         lines = []
@@ -170,13 +203,16 @@ class Gen:
             desc = fnode.get('description', '')
             if desc:
                 lines += comment(desc, '  ')
+            pname = snake(fname)
+            if label == 'repeated' and pname.endswith('s') and not pname.endswith('ss'):
+                pname = pname[:-1]
             if label == 'map':
-                lines.append(f'  map<{typ}> {snake(fname)} = {n};')
+                lines.append(f'  map<{typ}> {pname} = {n};')
             elif label == 'repeated':
-                lines.append(f'  repeated {typ} {snake(fname)} = {n};')
+                lines.append(f'  repeated {typ} {pname} = {n};')
             else:
-                lines.append(f'  optional {typ} {snake(fname)} = {n};')
-            fmap[snake(fname)] = fname
+                lines.append(f'  optional {typ} {pname} = {n};')
+            fmap[pname] = fname
         lines.append('}')
         self.messages.append((name, '\n'.join(lines)))
         self.serde_map['messages'][name] = fmap
@@ -185,6 +221,7 @@ class Gen:
         flatten = FLATTEN.get(name)
         members = []   # (proto_member, serde_variant, payload_msg_name)
         unit_members = set()
+        wrapped_members = set()
         body_msgs = []
         for v in defn['oneOf']:
             if '$ref' in v:
@@ -238,6 +275,11 @@ class Gen:
                 if flatten and vname in self.action_collisions:
                     member = self.action_collisions[vname]
                 members.append((member, vname, self.proto_scalar(payload)))
+            elif payload.get('type') == 'array' and self.proto_scalar(payload['items']):
+                msg_name = f'{name}{vname}'
+                self.messages.append((msg_name, f'message {msg_name} {{\n  repeated {self.proto_scalar(payload["items"])} values = 1;\n}}'))
+                members.append((snake(vname), vname, msg_name))
+                wrapped_members.add(snake(vname))
             else:
                 raise SystemExit(f'unsupported payload {name}.{vname}: {payload}')
         lines = []
@@ -254,12 +296,11 @@ class Gen:
         self.serde_map['oneofs'][name] = {
             member: {'variant': vname, 'type': msg,
                      'source': 'action' if (flatten and msg.startswith('Action')) else 'self',
-                     'wrap': 'argv' if (flatten and member == 'spawn') else None,
+                     'wrap': 'argv' if (flatten and member == 'spawn') else ('values' if member in wrapped_members else None),
                      'unit': member in unit_members}
             for member, vname, msg in members}
 
     def render(self):
-        self.messages.append(('Keybinds', 'message Keybinds {\n  // Every keybind, in order.\n  repeated BindSpec keybind = 1;\n}'))
         out = [f'// Generated by gen_proto.py from the schemars schema of {ROOT}. Do not edit.',
                'syntax = "proto3";', '', f'package {PACKAGE};', '']
         for _, t in self.enums:
@@ -270,12 +311,12 @@ class Gen:
 
 
 def main():
-    src, out_dir = sys.argv[1], sys.argv[2]  # usage: gen_proto.py <schemars.json> <out_dir>
+    src, out_dir = sys.argv[1], sys.argv[2]
     schema = json.load(open(src))
     g = Gen(schema)
     g.visit(ROOT)
-    open(f'{out_dir}/keybinds.proto', 'w').write(g.render())
-    json.dump(g.serde_map, open(f'{out_dir}/keybinds.serde-map.json', 'w'), indent=1)
+    open(f'{out_dir}/config.proto', 'w').write(g.render())
+    json.dump(g.serde_map, open(f'{out_dir}/config.serde-map.json', 'w'), indent=1)
     print('messages', len(g.messages), 'enums', len(g.enums))
 
 

@@ -1,40 +1,267 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "BindSpec",
-  "description": "Declarative keybind specification.",
+  "title": "CompositorState",
+  "description": "Full live compositor configuration state.",
   "type": "object",
   "properties": {
-    "action": {
-      "$ref": "#/$defs/BindAction"
+    "animations": {
+      "$ref": "#/$defs/AnimationConfig",
+      "default": {
+        "layer_close_off": null,
+        "layer_open_off": null,
+        "off": false,
+        "slowdown": 1.0
+      }
     },
-    "allow_inhibiting": {
-      "type": "boolean"
+    "environment": {
+      "type": "object",
+      "additionalProperties": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "default": {}
     },
-    "allow_when_locked": {
-      "type": "boolean"
+    "gaming_mode": {
+      "$ref": "#/$defs/GamingModeConfig",
+      "default": {
+        "auto_detect_fullscreen": true,
+        "bypass_blur": true,
+        "bypass_post_fx": true,
+        "force_vrr": true,
+        "suppress_gestures": true
+      }
     },
-    "cooldown_ms": {
-      "type": [
-        "integer",
-        "null"
+    "glass": {
+      "$ref": "#/$defs/GlassConfig",
+      "default": {
+        "enabled": true,
+        "noise": 0.019999999552965164,
+        "offset": 3.0,
+        "passes": 3,
+        "saturation": 1.5
+      }
+    },
+    "input": {
+      "$ref": "#/$defs/InputConfig",
+      "default": {
+        "cursor_hide_when_typing": false,
+        "cursor_size": null,
+        "cursor_theme": null,
+        "focus_follows_mouse": false,
+        "hot_corners_off": false,
+        "keyboard_numlock": false,
+        "mod_key": null,
+        "mod_key_nested": null,
+        "mouse_accel_speed": 0.0,
+        "mouse_natural_scroll": false,
+        "repeat_delay": 600,
+        "repeat_rate": 25,
+        "touchpad_accel_speed": 0.0,
+        "touchpad_drag_lock": false,
+        "touchpad_dwt": false,
+        "touchpad_dwtp": false,
+        "touchpad_left_handed": false,
+        "touchpad_middle_emulation": false,
+        "touchpad_natural_scroll": true,
+        "touchpad_tap": true,
+        "warp_mouse_to_focus": false,
+        "workspace_auto_back_and_forth": false,
+        "xkb_layout": "",
+        "xkb_options": null,
+        "xkb_variant": ""
+      }
+    },
+    "keybinds": {
+      "type": "array",
+      "default": [
+        {
+          "action": {
+            "SpawnSh": "exec \"${TERMINAL:-$(command -v foot || command -v ghostty || command -v kitty || command -v alacritty || echo sh)}\""
+          },
+          "key": "Super+Return"
+        },
+        {
+          "action": {
+            "Action": {
+              "Quit": {
+                "skip_confirmation": true
+              }
+            }
+          },
+          "key": "Super+Shift+E"
+        },
+        {
+          "action": {
+            "Action": {
+              "CloseWindow": {
+                "id": null
+              }
+            }
+          },
+          "key": "Super+Q"
+        },
+        {
+          "action": {
+            "Action": {
+              "FocusColumnLeft": {}
+            }
+          },
+          "key": "Super+H"
+        },
+        {
+          "action": {
+            "Action": {
+              "FocusColumnRight": {}
+            }
+          },
+          "key": "Super+L"
+        },
+        {
+          "action": {
+            "Action": {
+              "FocusWindowDown": {}
+            }
+          },
+          "key": "Super+J"
+        },
+        {
+          "action": {
+            "Action": {
+              "FocusWindowUp": {}
+            }
+          },
+          "key": "Super+K"
+        },
+        {
+          "action": {
+            "Action": {
+              "ToggleOverview": {}
+            }
+          },
+          "key": "Super+O"
+        }
       ],
-      "format": "uint64",
-      "minimum": 0
+      "items": {
+        "$ref": "#/$defs/BindSpec"
+      }
     },
-    "key": {
-      "type": "string"
+    "layer_rules": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/LayerRule"
+      }
     },
-    "on_release": {
-      "type": "boolean"
+    "layout": {
+      "$ref": "#/$defs/LayoutConfig",
+      "default": {
+        "always_center_single_column": false,
+        "auto_tab": {
+          "on_viewport_full": false,
+          "same_app": false,
+          "same_category": false,
+          "with_parent": false
+        },
+        "background_color": "#1a1b26",
+        "border_active_color": "#ffc87f",
+        "border_enabled": false,
+        "border_inactive_color": "#505050",
+        "border_width": 4.0,
+        "center_focused_column": "never",
+        "default_column_width": null,
+        "focus_ring_active_color": "#7fc8ff",
+        "focus_ring_enabled": true,
+        "focus_ring_inactive_color": "#505050",
+        "focus_ring_width": 4.0,
+        "gaps": 16.0,
+        "magnetic_snap_px": 12.0,
+        "preset_column_widths": [
+          0.3333333333333333,
+          0.5,
+          0.6666666666666666
+        ],
+        "shadow_color": "#00000070",
+        "shadow_enabled": false,
+        "shadow_offset_x": 0.0,
+        "shadow_offset_y": 5.0,
+        "shadow_softness": 30.0,
+        "shadow_spread": 5.0,
+        "struts": {
+          "bottom": 0.0,
+          "left": 0.0,
+          "right": 0.0,
+          "top": 0.0
+        },
+        "tab_indicator_enabled": true
+      }
     },
-    "repeat": {
-      "type": "boolean"
+    "outputs": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/OutputConfig"
+      }
+    },
+    "overview": {
+      "$ref": "#/$defs/OverviewConfig",
+      "default": {
+        "carousel_mode": false,
+        "zoom": 0.5
+      }
+    },
+    "prefer_no_csd": {
+      "type": "boolean",
+      "default": true
+    },
+    "scratchpads": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/ScratchpadConfig"
+      }
+    },
+    "shaders": {
+      "$ref": "#/$defs/ShaderConfig",
+      "default": {
+        "backdrop": null,
+        "layer_close": null,
+        "layer_open": null,
+        "popup_close": null,
+        "popup_open": null,
+        "slots": {},
+        "surface": null,
+        "window_close": null,
+        "window_open": null,
+        "window_resize": null
+      }
+    },
+    "spawn_at_startup": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "window_rules": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/WindowRule"
+      }
+    },
+    "workspaces": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/WorkspaceConfig"
+      }
     }
   },
-  "required": [
-    "key",
-    "action"
-  ],
   "$defs": {
     "Action": {
       "description": "Actions that niri can perform.",
@@ -3196,6 +3423,57 @@
         }
       ]
     },
+    "AnimationConfig": {
+      "description": "Animation timing configuration.",
+      "type": "object",
+      "properties": {
+        "layer_close_off": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
+        },
+        "layer_open_off": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
+        },
+        "off": {
+          "type": "boolean",
+          "default": false
+        },
+        "slowdown": {
+          "type": "number",
+          "format": "double",
+          "default": 1.0
+        }
+      }
+    },
+    "AutoTabConfig": {
+      "description": "Scrollable-tiling layout configuration.",
+      "type": "object",
+      "properties": {
+        "on_viewport_full": {
+          "type": "boolean",
+          "default": false
+        },
+        "same_app": {
+          "type": "boolean",
+          "default": false
+        },
+        "same_category": {
+          "type": "boolean",
+          "default": false
+        },
+        "with_parent": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
     "BindAction": {
       "description": "Action executed when a [`BindSpec`] is triggered.",
       "oneOf": [
@@ -3256,6 +3534,42 @@
         }
       ]
     },
+    "BindSpec": {
+      "description": "Declarative keybind specification.",
+      "type": "object",
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/BindAction"
+        },
+        "allow_inhibiting": {
+          "type": "boolean"
+        },
+        "allow_when_locked": {
+          "type": "boolean"
+        },
+        "cooldown_ms": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "key": {
+          "type": "string"
+        },
+        "on_release": {
+          "type": "boolean"
+        },
+        "repeat": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "key",
+        "action"
+      ]
+    },
     "ColumnDisplay": {
       "description": "How windows display in a column.",
       "oneOf": [
@@ -3270,6 +3584,532 @@
           "const": "Tabbed"
         }
       ]
+    },
+    "FloatingPositionSpec": {
+      "description": "Initial floating window position override.",
+      "type": "object",
+      "properties": {
+        "relative_to": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "x": {
+          "type": "number",
+          "format": "double",
+          "default": 0.0
+        },
+        "y": {
+          "type": "number",
+          "format": "double",
+          "default": 0.0
+        }
+      }
+    },
+    "GamingModeConfig": {
+      "description": "Automatic / manual Gaming Mode configuration.",
+      "type": "object",
+      "properties": {
+        "auto_detect_fullscreen": {
+          "type": "boolean",
+          "default": true
+        },
+        "bypass_blur": {
+          "type": "boolean",
+          "default": true
+        },
+        "bypass_post_fx": {
+          "type": "boolean",
+          "default": true
+        },
+        "force_vrr": {
+          "type": "boolean",
+          "default": true
+        },
+        "suppress_gestures": {
+          "type": "boolean",
+          "default": true
+        }
+      }
+    },
+    "GlassConfig": {
+      "description": "Background blur / glass effect configuration.",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "noise": {
+          "type": "number",
+          "format": "float",
+          "default": 0.019999999552965164
+        },
+        "offset": {
+          "type": "number",
+          "format": "float",
+          "default": 3.0
+        },
+        "passes": {
+          "type": "integer",
+          "format": "uint8",
+          "default": 3,
+          "maximum": 255,
+          "minimum": 0
+        },
+        "saturation": {
+          "type": "number",
+          "format": "float",
+          "default": 1.5
+        }
+      }
+    },
+    "InputConfig": {
+      "description": "Input device and keyboard configuration.",
+      "type": "object",
+      "properties": {
+        "cursor_hide_when_typing": {
+          "type": "boolean",
+          "default": false
+        },
+        "cursor_size": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "default": null,
+          "minimum": 0
+        },
+        "cursor_theme": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "focus_follows_mouse": {
+          "type": "boolean",
+          "default": false
+        },
+        "hot_corners_off": {
+          "type": "boolean",
+          "default": false
+        },
+        "keyboard_numlock": {
+          "type": "boolean",
+          "default": false
+        },
+        "mod_key": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "mod_key_nested": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "mouse_accel_speed": {
+          "type": "number",
+          "format": "double",
+          "default": 0.0
+        },
+        "mouse_natural_scroll": {
+          "type": "boolean",
+          "default": false
+        },
+        "repeat_delay": {
+          "type": "integer",
+          "format": "uint16",
+          "default": 600,
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "repeat_rate": {
+          "type": "integer",
+          "format": "uint8",
+          "default": 25,
+          "maximum": 255,
+          "minimum": 0
+        },
+        "touchpad_accel_speed": {
+          "type": "number",
+          "format": "double",
+          "default": 0.0
+        },
+        "touchpad_drag_lock": {
+          "type": "boolean",
+          "default": false
+        },
+        "touchpad_dwt": {
+          "type": "boolean",
+          "default": false
+        },
+        "touchpad_dwtp": {
+          "type": "boolean",
+          "default": false
+        },
+        "touchpad_left_handed": {
+          "type": "boolean",
+          "default": false
+        },
+        "touchpad_middle_emulation": {
+          "type": "boolean",
+          "default": false
+        },
+        "touchpad_natural_scroll": {
+          "type": "boolean",
+          "default": true
+        },
+        "touchpad_tap": {
+          "type": "boolean",
+          "default": true
+        },
+        "warp_mouse_to_focus": {
+          "type": "boolean",
+          "default": false
+        },
+        "workspace_auto_back_and_forth": {
+          "type": "boolean",
+          "default": false
+        },
+        "xkb_layout": {
+          "type": "string",
+          "default": ""
+        },
+        "xkb_options": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "xkb_variant": {
+          "type": "string",
+          "default": ""
+        }
+      }
+    },
+    "Layer": {
+      "description": "A layer-shell layer.",
+      "oneOf": [
+        {
+          "description": "The background layer.",
+          "type": "string",
+          "const": "Background"
+        },
+        {
+          "description": "The bottom layer.",
+          "type": "string",
+          "const": "Bottom"
+        },
+        {
+          "description": "The top layer.",
+          "type": "string",
+          "const": "Top"
+        },
+        {
+          "description": "The overlay layer.",
+          "type": "string",
+          "const": "Overlay"
+        }
+      ]
+    },
+    "LayerRule": {
+      "description": "Layer-shell surface rule matching and overrides.",
+      "type": "object",
+      "properties": {
+        "animation_style": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "at_startup": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "backdrop_shader": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ShaderProgramSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "block_out_from": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "blur": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "blur_noise": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "blur_saturation": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "close_animation_off": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "corner_radii": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 4,
+          "minItems": 4
+        },
+        "corner_radius": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "float"
+        },
+        "layer": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Layer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "namespace": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "opacity": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "float"
+        },
+        "open_animation_off": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "place_within_backdrop": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "popup_backdrop_shader": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ShaderProgramSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "popup_blur": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "popup_xray": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "shadow_off": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "surface_shader": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ShaderProgramSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "xray": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      }
+    },
+    "LayoutConfig": {
+      "type": "object",
+      "properties": {
+        "always_center_single_column": {
+          "type": "boolean",
+          "default": false
+        },
+        "auto_tab": {
+          "$ref": "#/$defs/AutoTabConfig",
+          "default": {
+            "on_viewport_full": false,
+            "same_app": false,
+            "same_category": false,
+            "with_parent": false
+          }
+        },
+        "background_color": {
+          "type": "string",
+          "default": "#1a1b26"
+        },
+        "border_active_color": {
+          "type": "string",
+          "default": "#ffc87f"
+        },
+        "border_enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "border_inactive_color": {
+          "type": "string",
+          "default": "#505050"
+        },
+        "border_width": {
+          "type": "number",
+          "format": "double",
+          "default": 4.0
+        },
+        "center_focused_column": {
+          "type": "string",
+          "default": "never"
+        },
+        "default_column_width": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "default": null
+        },
+        "focus_ring_active_color": {
+          "type": "string",
+          "default": "#7fc8ff"
+        },
+        "focus_ring_enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "focus_ring_inactive_color": {
+          "type": "string",
+          "default": "#505050"
+        },
+        "focus_ring_width": {
+          "type": "number",
+          "format": "double",
+          "default": 4.0
+        },
+        "gaps": {
+          "type": "number",
+          "format": "double",
+          "default": 16.0
+        },
+        "magnetic_snap_px": {
+          "type": "number",
+          "format": "double",
+          "default": 12.0
+        },
+        "preset_column_widths": {
+          "type": "array",
+          "default": [
+            0.3333333333333333,
+            0.5,
+            0.6666666666666666
+          ],
+          "items": {
+            "type": "number",
+            "format": "double"
+          }
+        },
+        "shadow_color": {
+          "type": "string",
+          "default": "#00000070"
+        },
+        "shadow_enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "shadow_offset_x": {
+          "type": "number",
+          "format": "double",
+          "default": 0.0
+        },
+        "shadow_offset_y": {
+          "type": "number",
+          "format": "double",
+          "default": 5.0
+        },
+        "shadow_softness": {
+          "type": "number",
+          "format": "double",
+          "default": 30.0
+        },
+        "shadow_spread": {
+          "type": "number",
+          "format": "double",
+          "default": 5.0
+        },
+        "struts": {
+          "$ref": "#/$defs/StrutsConfig",
+          "default": {
+            "bottom": 0.0,
+            "left": 0.0,
+            "right": 0.0,
+            "top": 0.0
+          }
+        },
+        "tab_indicator_enabled": {
+          "type": "boolean",
+          "default": true
+        }
+      }
     },
     "LayoutSwitchTarget": {
       "description": "Layout to switch to.",
@@ -3301,6 +4141,88 @@
           ]
         }
       ]
+    },
+    "OutputConfig": {
+      "description": "Output (monitor) configuration.",
+      "type": "object",
+      "properties": {
+        "background_color": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "mode": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "name": {
+          "type": "string",
+          "default": ""
+        },
+        "off": {
+          "type": "boolean",
+          "default": false
+        },
+        "position_x": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32",
+          "default": null
+        },
+        "position_y": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32",
+          "default": null
+        },
+        "scale": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "default": null
+        },
+        "transform": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "vrr": {
+          "type": "boolean",
+          "default": false
+        },
+        "vrr_on_demand": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "OverviewConfig": {
+      "description": "Consolidated multi-monitor carousel overview configuration.",
+      "type": "object",
+      "properties": {
+        "carousel_mode": {
+          "type": "boolean",
+          "default": false
+        },
+        "zoom": {
+          "type": "number",
+          "format": "double",
+          "default": 0.5
+        }
+      }
     },
     "PositionChange": {
       "description": "Change in floating window position.",
@@ -3391,6 +4313,163 @@
         "height"
       ]
     },
+    "ScratchpadConfig": {
+      "description": "Configuration for a named native spring scratchpad slot.",
+      "type": "object",
+      "properties": {
+        "command": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "default": null,
+          "items": {
+            "type": "string"
+          }
+        },
+        "edge": {
+          "$ref": "#/$defs/ScratchpadEdge",
+          "default": "Top"
+        },
+        "height_proportion": {
+          "type": "number",
+          "format": "double",
+          "default": 0.55
+        },
+        "name": {
+          "type": "string",
+          "default": "term"
+        },
+        "width_proportion": {
+          "type": "number",
+          "format": "double",
+          "default": 0.75
+        }
+      }
+    },
+    "ScratchpadEdge": {
+      "description": "Slide-in edge for a named scratchpad.",
+      "type": "string",
+      "enum": [
+        "Top",
+        "Bottom",
+        "Left",
+        "Right",
+        "Center"
+      ]
+    },
+    "ShaderConfig": {
+      "description": "Custom GLSL shader configuration.",
+      "type": "object",
+      "properties": {
+        "backdrop": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "layer_close": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "layer_open": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "popup_close": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "popup_open": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "slots": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/ShaderProgramSpec"
+          },
+          "default": {}
+        },
+        "surface": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "window_close": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "window_open": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "window_resize": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      }
+    },
+    "ShaderProgramSpec": {
+      "description": "Declarative specification for a programmable GLSL shader bound to a [`ShaderSlot`].",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "pad": {
+          "type": "number",
+          "format": "float",
+          "default": 0.0
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "source": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "uniforms": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/UniformValue"
+          },
+          "default": {}
+        }
+      }
+    },
     "SizeChange": {
       "description": "Change in window or column size.",
       "oneOf": [
@@ -3451,6 +4530,378 @@
           ]
         }
       ]
+    },
+    "StrutsConfig": {
+      "description": "Struts (reserved margins) around workspace edges.",
+      "type": "object",
+      "properties": {
+        "bottom": {
+          "type": "number",
+          "format": "double",
+          "default": 0.0
+        },
+        "left": {
+          "type": "number",
+          "format": "double",
+          "default": 0.0
+        },
+        "right": {
+          "type": "number",
+          "format": "double",
+          "default": 0.0
+        },
+        "top": {
+          "type": "number",
+          "format": "double",
+          "default": 0.0
+        }
+      }
+    },
+    "UniformValue": {
+      "description": "Typed GLSL uniform value pushed over JSON-RPC.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "Float": {
+              "type": "number",
+              "format": "float"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "Float"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "Vec2": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "float"
+              },
+              "maxItems": 2,
+              "minItems": 2
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "Vec2"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "Vec3": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "float"
+              },
+              "maxItems": 3,
+              "minItems": 3
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "Vec3"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "Vec4": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "float"
+              },
+              "maxItems": 4,
+              "minItems": 4
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "Vec4"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "Int": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "Int"
+          ]
+        }
+      ]
+    },
+    "WindowRule": {
+      "description": "Window rule matching and overrides.",
+      "type": "object",
+      "properties": {
+        "above_fullscreen": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "app_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "backdrop_shader": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ShaderProgramSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "block_out_from": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "blur": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "blur_noise": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "blur_saturation": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "border_off": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "clip_to_geometry": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "corner_radii": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "number",
+            "format": "float"
+          },
+          "maxItems": 4,
+          "minItems": 4
+        },
+        "corner_radius": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "float"
+        },
+        "default_column_width": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "draw_border_with_background": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "exclude_app_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "exclude_title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "floating_position": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FloatingPositionSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "focus_ring_off": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "is_floating": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "is_focused": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "opacity": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "float"
+        },
+        "open_floating": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "open_focused": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "open_fullscreen": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "open_maximized": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "popup_backdrop_shader": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ShaderProgramSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "popup_blur": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "popup_xray": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "shadow_off": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "sticky": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "surface_shader": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ShaderProgramSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tab_group": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tiled_state": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "vrr_mode": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "xray": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      }
+    },
+    "WorkspaceConfig": {
+      "description": "Named workspace configuration (supports hidden workspaces and per-workspace layout modes).",
+      "type": "object",
+      "properties": {
+        "hidden": {
+          "type": "boolean",
+          "default": false
+        },
+        "layout_mode": {
+          "$ref": "#/$defs/WorkspaceLayoutMode",
+          "default": "ScrollHorizontal"
+        },
+        "name": {
+          "type": "string",
+          "default": ""
+        }
+      }
     },
     "WorkspaceLayoutMode": {
       "description": "Per-workspace hybrid layout mode (`niri` + `biri` + `tiri`).",
