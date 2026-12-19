@@ -1,11 +1,7 @@
-//! Split on-disk layout for the compositor config.
+//! Multi-file textproto layout for the compositor config.
 //!
-//! Next to `state.json` the compositor keeps two directories of textproto files:
-//!
-//! - `config/` — hand-edited: keybinds, rules, layout, appearance, startup.
-//! - `state/`  — written by the compositor: outputs, workspaces, scratchpads, environment.
-//!
-//! Each file is a partial `CompositorState`. Missing files mean defaults. Only files whose
+//! The config is a set of textproto files in one directory next to `state.json`, grouped by
+//! topic. Each file is a partial `CompositorState`. Missing files mean defaults. Only files whose
 //! content changed are rewritten, and every write is atomic (temp file + rename).
 
 use std::collections::HashSet;
@@ -20,19 +16,18 @@ use crate::{textproto, Config, ConfigError};
 
 /// One file of the split layout and the serde keys it holds.
 pub struct Part {
-    pub dir: &'static str,
     pub file: &'static str,
     pub keys: &'static [&'static str],
 }
 
 pub const PARTS: &[Part] = &[
-    Part { dir: "config", file: "keybinds.txtpb", keys: &["keybinds"] },
-    Part { dir: "config", file: "rules.txtpb", keys: &["window_rules", "layer_rules"] },
-    Part { dir: "config", file: "layout.txtpb", keys: &["layout", "input", "overview", "gaming_mode"] },
-    Part { dir: "config", file: "appearance.txtpb", keys: &["shaders", "animations", "glass"] },
-    Part { dir: "config", file: "startup.txtpb", keys: &["spawn_at_startup", "prefer_no_csd"] },
-    Part { dir: "state", file: "outputs.txtpb", keys: &["outputs"] },
-    Part { dir: "state", file: "session.txtpb", keys: &["workspaces", "scratchpads", "environment"] },
+    Part { file: "keybinds.txtpb", keys: &["keybinds"] },
+    Part { file: "rules.txtpb", keys: &["window_rules", "layer_rules"] },
+    Part { file: "layout.txtpb", keys: &["layout", "input", "overview", "gaming_mode"] },
+    Part { file: "appearance.txtpb", keys: &["shaders", "animations", "glass"] },
+    Part { file: "startup.txtpb", keys: &["spawn_at_startup", "prefer_no_csd"] },
+    Part { file: "outputs.txtpb", keys: &["outputs"] },
+    Part { file: "session.txtpb", keys: &["workspaces", "scratchpads", "environment"] },
 ];
 
 /// Keys of the legacy `state.json` that are still understood on load.
@@ -42,9 +37,10 @@ fn root_of(json_path: &Path) -> PathBuf {
     json_path.parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from("."))
 }
 
-/// True when the split `config/` directory exists next to `json_path`.
+/// True when any textproto file of the layout exists next to `json_path`.
 pub fn has_split(json_path: &Path) -> bool {
-    root_of(json_path).join("config").is_dir()
+    let root = root_of(json_path);
+    PARTS.iter().any(|p| root.join(p.file).is_file())
 }
 
 /// True when there is anything to load: the split layout, or a legacy `state.json`.
@@ -52,13 +48,13 @@ pub fn has_config(json_path: &Path) -> bool {
     has_split(json_path) || json_path.is_file()
 }
 
-/// Loads the split layout. Missing files fall back to defaults; a field in the wrong file is an
-/// error, so a keybind can't quietly end up in `layout.txtpb`.
+/// Loads the textproto layout. Missing files fall back to defaults; a field in the wrong file is
+/// an error, so a keybind can't quietly end up in `layout.txtpb`.
 pub fn load_split(json_path: &Path) -> Result<CompositorState, ConfigError> {
     let root = root_of(json_path);
     let mut merged = Map::new();
     for part in PARTS {
-        let path = root.join(part.dir).join(part.file);
+        let path = root.join(part.file);
         let text = match fs::read_to_string(&path) {
             Ok(text) => text,
             Err(e) if e.kind() == ErrorKind::NotFound => continue,
@@ -102,7 +98,7 @@ pub fn save_split(json_path: &Path, state: &CompositorState) -> Result<Vec<PathB
             .filter_map(|k| all.get(*k).map(|v| ((*k).to_owned(), v.clone())))
             .collect();
         let text = textproto::format_partial(&Json::Object(fields))?;
-        let path = root.join(part.dir).join(part.file);
+        let path = root.join(part.file);
         if fs::read_to_string(&path).ok().as_deref() == Some(text.as_str()) {
             continue;
         }
@@ -150,7 +146,7 @@ pub fn migrate_legacy(json_path: &Path) -> Result<bool, ConfigError> {
     Ok(true)
 }
 
-/// Loads whichever layout is present: the split files when `config/` exists, else the JSON file.
+/// Loads whichever layout is present: the textproto files when any exist, else the JSON file.
 pub fn load_config(json_path: &Path) -> Result<(CompositorState, Config), ConfigError> {
     if has_split(json_path) {
         let state = load_split(json_path)?;
@@ -224,15 +220,14 @@ mod tests {
         ));
         let written = save_split(&json, &state).unwrap();
         assert_eq!(written.len(), 1);
-        assert!(written[0].ends_with("config/keybinds.txtpb"));
+        assert!(written[0].ends_with("keybinds.txtpb"));
     }
 
     #[test]
     fn field_in_wrong_file_is_rejected() {
         let dir = tmp_dir("misplaced");
         let json = dir.join("state.json");
-        fs::create_dir_all(dir.join("config")).unwrap();
-        fs::write(dir.join("config/keybinds.txtpb"), "layout { gaps: 12.0 }\n").unwrap();
+        fs::write(dir.join("keybinds.txtpb"), "layout { gaps: 12.0 }\n").unwrap();
         let err = load_split(&json).unwrap_err();
         assert!(err.to_string().contains("does not belong"), "{err}");
     }
@@ -244,7 +239,7 @@ mod tests {
         fs::write(&json, r#"{"gestures": {"bindings": []}}"#).unwrap();
         let err = migrate_legacy(&json).unwrap_err();
         assert!(err.to_string().contains("gestures"), "{err}");
-        assert!(!dir.join("config").exists());
+        assert!(!dir.join("keybinds.txtpb").exists());
         assert!(json.is_file());
     }
 
