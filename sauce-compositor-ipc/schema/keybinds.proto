@@ -12,13 +12,17 @@ enum ColumnDisplay {
   Tabbed = 2;
 }
 
-// Per-workspace scrolling orientation mode (`ScrollHorizontal` or `ScrollVertical`).
+// Per-workspace hybrid layout mode (`niri` + `biri` + `tiri`).
 enum WorkspaceLayoutMode {
   WORKSPACE_LAYOUT_MODE_UNSPECIFIED = 0;
   // Classic Niri horizontal scrollable strip (default).
   ScrollHorizontal = 1;
-  // Vertical scrollable strip (`biri`).
+  // Portrait-monitor vertical scrollable strip (`biri`).
   ScrollVertical = 2;
+  // BSP / binary split-tree tiling (`tiri`).
+  SplitTree = 3;
+  // Freeform floating stage.
+  Floating = 4;
 }
 
 message ActionQuit {
@@ -878,11 +882,6 @@ message ActionUnminimizeWindow {
   optional Rect origin_rect = 2;
 }
 
-message ActionStartTabDrag {
-  // Window id to drag (focused window if omitted).
-  optional uint64 id = 1;
-}
-
 message ActionToggleDwt {
 }
 
@@ -1075,10 +1074,9 @@ message BindAction {
     ActionCycleWorkspaceLayout cycle_workspace_layout = 170;
     ActionMinimizeWindow minimize_window = 171;
     ActionUnminimizeWindow unminimize_window = 172;
-    ActionStartTabDrag start_tab_drag = 173;
-    ActionToggleDwt toggle_dwt = 174;
-    ActionSetDwt set_dwt = 175;
-    ActionSetGamingMode set_gaming_mode = 176;
+    ActionToggleDwt toggle_dwt = 173;
+    ActionSetDwt set_dwt = 174;
+    ActionSetGamingMode set_gaming_mode = 175;
   }
 }
 

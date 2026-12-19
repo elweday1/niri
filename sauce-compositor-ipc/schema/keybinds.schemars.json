@@ -3138,30 +3138,6 @@
           ]
         },
         {
-          "description": "Hand off a torn-off tabbed column window to interactive compositor drag.",
-          "type": "object",
-          "properties": {
-            "StartTabDrag": {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "description": "Window id to drag (focused window if omitted).",
-                  "type": [
-                    "integer",
-                    "null"
-                  ],
-                  "format": "uint64",
-                  "minimum": 0
-                }
-              }
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "StartTabDrag"
-          ]
-        },
-        {
           "description": "Toggle touchpad disable-while-typing (DWT) at runtime.",
           "type": "object",
           "properties": {
@@ -3477,7 +3453,7 @@
       ]
     },
     "WorkspaceLayoutMode": {
-      "description": "Per-workspace scrolling orientation mode (`ScrollHorizontal` or `ScrollVertical`).",
+      "description": "Per-workspace hybrid layout mode (`niri` + `biri` + `tiri`).",
       "oneOf": [
         {
           "description": "Classic Niri horizontal scrollable strip (default).",
@@ -3485,9 +3461,19 @@
           "const": "ScrollHorizontal"
         },
         {
-          "description": "Vertical scrollable strip (`biri`).",
+          "description": "Portrait-monitor vertical scrollable strip (`biri`).",
           "type": "string",
           "const": "ScrollVertical"
+        },
+        {
+          "description": "BSP / binary split-tree tiling (`tiri`).",
+          "type": "string",
+          "const": "SplitTree"
+        },
+        {
+          "description": "Freeform floating stage.",
+          "type": "string",
+          "const": "Floating"
         }
       ]
     },

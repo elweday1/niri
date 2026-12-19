@@ -340,9 +340,6 @@
    "id": "id",
    "origin_rect": "origin_rect"
   },
-  "ActionStartTabDrag": {
-   "id": "id"
-  },
   "ActionToggleDwt": {},
   "ActionSetDwt": {
    "enabled": "enabled"
@@ -367,7 +364,9 @@
   ],
   "WorkspaceLayoutMode": [
    "ScrollHorizontal",
-   "ScrollVertical"
+   "ScrollVertical",
+   "SplitTree",
+   "Floating"
   ]
  },
  "oneofs": {
@@ -1678,13 +1677,6 @@
    "unminimize_window": {
     "variant": "UnminimizeWindow",
     "type": "ActionUnminimizeWindow",
-    "source": "action",
-    "wrap": null,
-    "unit": false
-   },
-   "start_tab_drag": {
-    "variant": "StartTabDrag",
-    "type": "ActionStartTabDrag",
     "source": "action",
     "wrap": null,
     "unit": false
