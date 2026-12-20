@@ -365,6 +365,13 @@ mod tests {
         assert_eq!(u64::from(loaded_cfg.blur.passes), glass_passes);
         // Glass moved into the Backdrop slot during migration; compare everything else.
         loaded.shaders.slots.remove(&sauce_compositor_ipc::ShaderSlot::Backdrop);
+        let obj = raw.as_object_mut().unwrap();
+        obj.remove("glass");
+        obj.remove("spawn_at_startup");
+        if let Some(prefer) = obj.remove("prefer_no_csd") {
+            obj.entry("layout").or_insert_with(|| Json::Object(Map::new()))
+                .as_object_mut().unwrap().insert("prefer_no_csd".into(), prefer);
+        }
         let (expected, _) = Config::from_json_str(&serde_json::to_string(&raw).unwrap()).unwrap();
         assert_eq!(loaded, expected);
     }

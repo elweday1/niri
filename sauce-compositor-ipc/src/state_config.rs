@@ -112,7 +112,7 @@ pub enum ScratchpadEdge {
 
 /// Configuration for a named native spring scratchpad slot.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct ScratchpadConfig {
     pub name: String,
@@ -173,7 +173,7 @@ pub struct ScratchpadInfo {
 
 /// Named workspace configuration (supports hidden workspaces and per-workspace layout modes).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct WorkspaceConfig {
     pub name: String,
@@ -192,7 +192,7 @@ impl WorkspaceConfig {
 
 /// Consolidated multi-monitor carousel overview configuration.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct OverviewConfig {
     pub carousel_mode: bool,
@@ -222,7 +222,7 @@ impl OverviewConfig {
 
 /// Partial patch for [`OverviewConfig`].
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct OverviewPatch {
     pub carousel_mode: Option<bool>,
@@ -251,7 +251,7 @@ impl OverviewPatch {
 
 /// Automatic / manual Gaming Mode configuration.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct GamingModeConfig {
     pub auto_detect_fullscreen: bool,
@@ -275,7 +275,7 @@ impl Default for GamingModeConfig {
 
 /// Partial patch for [`GamingModeConfig`].
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct GamingModePatch {
     pub auto_detect_fullscreen: Option<bool>,
@@ -307,7 +307,7 @@ impl GamingModePatch {
 
 /// Full live compositor configuration state.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct CompositorState {
     pub layout: LayoutConfig,
@@ -454,7 +454,7 @@ impl CompositorState {
 /// interactive previews) without modifying the committed state or touching disk; a subsequent
 /// `RevertState` restores the last committed state cleanly.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct StatePatch {
     pub ephemeral: bool,
@@ -525,7 +525,7 @@ impl StatePatch {
 /// Struts (reserved margins) around workspace edges.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct StrutsConfig {
     pub left: f64,
     pub right: f64,
@@ -535,7 +535,7 @@ pub struct StrutsConfig {
 
 /// Scrollable-tiling layout configuration.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct AutoTabConfig {
     pub same_app: bool,
@@ -546,7 +546,7 @@ pub struct AutoTabConfig {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct LayoutConfig {
     pub gaps: f64,
     pub center_focused_column: String,
@@ -653,7 +653,7 @@ impl LayoutConfig {
 /// Partial patch for [`LayoutConfig`].
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct LayoutPatch {
     pub gaps: Option<f64>,
     pub center_focused_column: Option<String>,
@@ -753,7 +753,7 @@ impl LayoutPatch {
 /// Input device and keyboard configuration.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct InputConfig {
     pub mod_key: Option<String>,
     pub mod_key_nested: Option<String>,
@@ -850,7 +850,7 @@ impl InputConfig {
 /// Partial patch for [`InputConfig`].
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct InputPatch {
     pub mod_key: Option<Option<String>>,
     pub mod_key_nested: Option<Option<String>>,
@@ -941,7 +941,7 @@ impl InputPatch {
 /// Output (monitor) configuration.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct OutputConfig {
     pub name: String,
     pub off: bool,
@@ -971,7 +971,7 @@ impl OutputConfig {
 
 /// Initial floating window position override.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct FloatingPositionSpec {
     pub x: f64,
@@ -992,7 +992,7 @@ impl Default for FloatingPositionSpec {
 /// Window rule matching and overrides.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct WindowRule {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub app_id: Option<String>,
@@ -1113,7 +1113,7 @@ impl WindowRule {
 /// Layer-shell surface rule matching and overrides.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct LayerRule {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub namespace: Option<String>,
@@ -1442,7 +1442,7 @@ impl FromStr for UniformValue {
 
 /// Declarative specification for a programmable GLSL shader bound to a [`ShaderSlot`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct ShaderProgramSpec {
     pub source: Option<String>,
@@ -1496,7 +1496,7 @@ pub struct ShaderSlotInfo {
 
 /// Custom GLSL shader configuration.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct ShaderConfig {
     pub window_open: Option<String>,
@@ -1514,7 +1514,7 @@ pub struct ShaderConfig {
 
 /// Partial patch for [`ShaderConfig`].
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct ShaderPatch {
     pub window_open: Option<Option<String>>,
@@ -1558,7 +1558,7 @@ impl ShaderPatch {
 /// Animation timing configuration.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct AnimationConfig {
     pub off: bool,
     pub slowdown: f64,
@@ -1592,7 +1592,7 @@ impl AnimationConfig {
 /// Partial patch for [`AnimationConfig`].
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct AnimationPatch {
     pub off: Option<bool>,
     pub slowdown: Option<f64>,
