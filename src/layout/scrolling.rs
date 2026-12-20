@@ -1303,7 +1303,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
         if self.columns[column_idx].tiles.len() == 1 {
             let mut column = self.remove_column_by_idx(column_idx, anim_config);
             let mut tile = column.tiles.remove(tile_idx);
-            tile.set_chrome_merge_edge(None);
+            tile.set_chrome_merge_edge(None, 0.);
             return RemovedTile {
                 tile,
                 width: column.width,
@@ -1334,7 +1334,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
         let was_normal = column.sizing_mode().is_normal();
 
         let mut tile = column.tiles.remove(tile_idx);
-        tile.set_chrome_merge_edge(None);
+        tile.set_chrome_merge_edge(None, 0.);
         column.data.remove(tile_idx);
 
         // If an active column became non-fullscreen after removing the tile, clear the stored
@@ -4968,6 +4968,7 @@ impl<W: LayoutElement> Column<W> {
 
     pub fn update_render_elements(&mut self, is_active: bool, view_rect: Rectangle<f64, Logical>) {
         let active_idx = self.active_tile_idx;
+        let scale = self.scale;
         let merge_slot = self
             .chrome_slot
             .filter(|s| s.gap <= 0. && self.sizing_mode().is_normal());
@@ -4996,7 +4997,10 @@ impl<W: LayoutElement> Column<W> {
                 TabIndicatorPosition::Right => Some(TabIndicatorPosition::Right),
                 _ => None,
             });
-            tile.set_chrome_merge_edge(merge_edge);
+            let merge_thickness = merge_edge
+                .and(merge_slot)
+                .map_or(0., |s| crate::utils::round_logical_in_physical(scale, s.thickness));
+            tile.set_chrome_merge_edge(merge_edge, merge_thickness);
             tile.update_render_elements(is_active, tile_view_rect);
         }
 

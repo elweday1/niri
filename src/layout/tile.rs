@@ -118,6 +118,7 @@ pub struct Tile<W: LayoutElement> {
     last_surface_focused: bool,
     last_surface_urgent: bool,
     chrome_merge_edge: Option<TabIndicatorPosition>,
+    chrome_merge_thickness: f64,
 
     /// The view size for the tile's workspace.
     ///
@@ -235,6 +236,7 @@ impl<W: LayoutElement> Tile<W> {
             last_surface_focused: false,
             last_surface_urgent: false,
             chrome_merge_edge: None,
+            chrome_merge_thickness: 0.,
             view_size,
             scale,
             clock,
@@ -293,15 +295,35 @@ impl<W: LayoutElement> Tile<W> {
         self.surface_shader_damage.damage_all();
     }
 
-    pub fn set_chrome_merge_edge(&mut self, edge: Option<TabIndicatorPosition>) {
-        if self.chrome_merge_edge != edge {
+    pub fn set_chrome_merge_edge(&mut self, edge: Option<TabIndicatorPosition>, thickness: f64) {
+        let thickness = if edge.is_some() {
+            thickness.max(0.)
+        } else {
+            0.
+        };
+        if self.chrome_merge_edge != edge || self.chrome_merge_thickness != thickness {
             self.chrome_merge_edge = edge;
+            self.chrome_merge_thickness = thickness;
             let window_size = self.window_size();
             let radius = self
                 .effective_corner_radius()
                 .fit_to(window_size.w as f32, window_size.h as f32);
             self.rounded_corner_damage.set_corner_radius(radius);
             self.surface_shader_damage.damage_all();
+        }
+    }
+
+    fn chrome_frame_offset_and_expand(&self) -> (Point<f64, Logical>, Size<f64, Logical>) {
+        let t = self.chrome_merge_thickness;
+        if t <= 0. {
+            return (Point::default(), Size::default());
+        }
+        match self.chrome_merge_edge {
+            Some(TabIndicatorPosition::Top) => (Point::from((0., -t)), Size::from((0., t))),
+            Some(TabIndicatorPosition::Bottom) => (Point::default(), Size::from((0., t))),
+            Some(TabIndicatorPosition::Left) => (Point::from((-t, 0.)), Size::from((t, 0.))),
+            Some(TabIndicatorPosition::Right) => (Point::default(), Size::from((t, 0.))),
+            None => (Point::default(), Size::default()),
         }
     }
 
@@ -578,17 +600,25 @@ impl<W: LayoutElement> Tile<W> {
         //
         // Later, when windows get the surface shape protocol with radii, this issue will happen
         // when that changes between animated commits.
-        let radius = self
-            .effective_corner_radius()
+        let (chrome_off, chrome_expand) = self.chrome_frame_offset_and_expand();
+        let outer_radius = if self.chrome_merge_thickness > 0. {
+            self.window.geometry_corner_radius()
+        } else {
+            self.effective_corner_radius()
+        };
+        let frame_border_window_size = border_window_size + chrome_expand;
+        let frame_tile_size = animated_tile_size + chrome_expand;
+
+        let radius = outer_radius
             .expanded_by(border_width as f32)
             .scaled_by(1. - expanded_progress as f32);
         self.border.update_render_elements(
-            border_window_size,
+            frame_border_window_size,
             is_active,
             !draw_border_with_background,
             self.window.is_urgent(),
             Rectangle::new(
-                view_rect.loc - Point::from((border_width, border_width)),
+                view_rect.loc - chrome_off - Point::from((border_width, border_width)),
                 view_rect.size,
             ),
             radius,
@@ -599,11 +629,10 @@ impl<W: LayoutElement> Tile<W> {
         let radius = if self.visual_border_width().is_some() {
             radius
         } else {
-            self.effective_corner_radius()
-                .scaled_by(1. - expanded_progress as f32)
+            outer_radius.scaled_by(1. - expanded_progress as f32)
         };
         self.shadow.update_render_elements(
-            animated_tile_size,
+            frame_tile_size,
             is_active,
             radius,
             self.scale,
@@ -618,11 +647,11 @@ impl<W: LayoutElement> Tile<W> {
         };
         let radius = radius.expanded_by(self.focus_ring.width() as f32);
         self.focus_ring.update_render_elements(
-            animated_tile_size,
+            frame_tile_size,
             is_active,
             !draw_focus_ring_with_background,
             self.window.is_urgent(),
-            view_rect,
+            Rectangle::new(view_rect.loc - chrome_off, view_rect.size),
             radius,
             self.scale,
             1. - expanded_progress as f32,
@@ -1442,10 +1471,13 @@ impl<W: LayoutElement> Tile<W> {
             }
         }
 
+        let (chrome_off, _) = self.chrome_frame_offset_and_expand();
+        let frame_loc = location + chrome_off;
+
         if let Some(width) = self.visual_border_width() {
             self.border.render(
                 ctx.renderer,
-                location + Point::from((width, width)),
+                frame_loc + Point::from((width, width)),
                 &mut |elem| push(elem.into()),
             );
         }
@@ -1456,12 +1488,12 @@ impl<W: LayoutElement> Tile<W> {
         // a bit weird).
         if focus_ring && expanded_progress < 1. {
             self.focus_ring
-                .render(ctx.renderer, location, &mut |elem| push(elem.into()));
+                .render(ctx.renderer, frame_loc, &mut |elem| push(elem.into()));
         }
 
         if expanded_progress < 1. {
             self.shadow
-                .render(ctx.renderer, location, &mut |elem| push(elem.into()));
+                .render(ctx.renderer, frame_loc, &mut |elem| push(elem.into()));
         }
 
         let surface_anim_scale = animated_window_size / window_size;
