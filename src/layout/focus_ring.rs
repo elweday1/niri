@@ -104,10 +104,13 @@ impl FocusRing {
         };
 
         let rounded_corner_border_width = if is_border {
-            // HACK: increase the border width used for the inner rounded corners a tiny bit to
-            // reduce background bleed.
-            let extra = if self.thicken_corners { 0.5 } else { 0. };
-            width as f32 + extra
+            if self.use_border_shader {
+                // `border.frag` handles the sub-pixel AA tuck analytically in a single pass.
+                width as f32
+            } else {
+                let extra = if self.thicken_corners { 0.5 } else { 0. };
+                width as f32 + extra
+            }
         } else {
             0.
         };
@@ -121,7 +124,9 @@ impl FocusRing {
         // * We do not divide anything, only add, subtract and multiply by integers.
         // * At rendering time, tile positions are rounded to physical pixels.
 
-        if is_border {
+        // When using the analytic SDF border shader, render the entire border in a single pass
+        // instead of 8 separate rects so edges and corners are guaranteed seamless.
+        if is_border && !self.use_border_shader {
             let top_left = f64::max(width, ceil(f64::from(radius.top_left)));
             let top_right = f64::min(
                 self.full_size.w - top_left,
@@ -259,7 +264,7 @@ impl FocusRing {
             push(elem);
         };
 
-        if self.is_border {
+        if self.is_border && !(self.use_border_shader && has_border_shader) {
             for ((buf, border), loc) in zip(zip(&self.buffers, &self.borders), self.locations) {
                 push(buf, border, location + loc);
             }

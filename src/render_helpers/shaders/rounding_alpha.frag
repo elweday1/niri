@@ -1,27 +1,19 @@
+// Exact analytic signed distance field for a rounded rectangle in logical pixels
+// (`coords` in `[0, size]`, `< 0` inside, `> 0` outside).
+// Corner radius order: x = top-left, y = top-right, z = bottom-right, w = bottom-left.
+float niri_sd_rounded_box_xy(vec2 coords, vec2 size, vec4 corner_radius) {
+    vec2 half_size = size * 0.5;
+    vec2 p = coords - half_size;
+    float max_r = min(half_size.x, half_size.y);
+    vec4 r = clamp(corner_radius, vec4(0.0), vec4(max_r));
+    vec2 r_side = (p.x > 0.0) ? vec2(r.y, r.z) : vec2(r.x, r.w);
+    float rad = (p.y > 0.0) ? r_side.y : r_side.x;
+    vec2 q = abs(p) - half_size + vec2(rad);
+    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - rad;
+}
+
 float niri_rounding_alpha(vec2 coords, vec2 size, vec4 corner_radius) {
-    vec2 center;
-    float radius;
-
-    if (coords.x < corner_radius.x && coords.y < corner_radius.x) {
-        radius = corner_radius.x;
-        center = vec2(radius, radius);
-    } else if (size.x - corner_radius.y < coords.x && coords.y < corner_radius.y) {
-        radius = corner_radius.y;
-        center = vec2(size.x - radius, radius);
-    } else if (size.x - corner_radius.z < coords.x && size.y - corner_radius.z < coords.y) {
-        radius = corner_radius.z;
-        center = vec2(size.x - radius, size.y - radius);
-    } else if (coords.x < corner_radius.w && size.y - corner_radius.w < coords.y) {
-        radius = corner_radius.w;
-        center = vec2(radius, size.y - radius);
-    } else {
-        return 1.0;
-    }
-
-    float dist = distance(coords, center);
-
-    // Manual smoothstep() between radius - half_px and radius + half_px
-    // to avoid a division in clamp().
-    float t = clamp((dist - radius) * niri_scale + 0.5, 0.0, 1.0);
+    float dist = niri_sd_rounded_box_xy(coords, size, corner_radius);
+    float t = clamp(dist * niri_scale + 0.5, 0.0, 1.0);
     return 1.0 - t * t * (3.0 - 2.0 * t);
 }

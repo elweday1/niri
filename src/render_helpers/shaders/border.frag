@@ -208,29 +208,28 @@ vec4 gradient_color(vec2 coords) {
     return color_mix(color_from, color_to, frac);
 }
 
+float niri_sd_rounded_box_xy(vec2 coords, vec2 size, vec4 corner_radius);
 float niri_rounding_alpha(vec2 coords, vec2 size, vec4 corner_radius);
 
 void main() {
     vec3 coords_geo = input_to_geo * vec3(niri_v_coords, 1.0);
     vec4 color = gradient_color(coords_geo.xy);
-    color = color * niri_rounding_alpha(coords_geo.xy, geo_size, outer_radius);
+
+    float d_outer = niri_sd_rounded_box_xy(coords_geo.xy, geo_size, outer_radius);
+    float outer_t = clamp(d_outer * niri_scale + 0.5, 0.0, 1.0);
+    float outer_alpha = 1.0 - outer_t * outer_t * (3.0 - 2.0 * outer_t);
+    float ring_alpha = outer_alpha;
 
     if (border_width > 0.0) {
-        // Tuck the inner cutout slightly underneath the window surface so sub-pixel AA
-        // never reveals a 1px background hairline slit along straight or rounded edges.
-        float overlap = 0.75 / max(niri_scale, 1.0);
-        float inner_bw = border_width + overlap;
-        coords_geo -= vec3(inner_bw);
-        vec2 inner_geo_size = geo_size - vec2(inner_bw * 2.0);
-        if (0.0 <= coords_geo.x && coords_geo.x <= inner_geo_size.x
-                && 0.0 <= coords_geo.y && coords_geo.y <= inner_geo_size.y)
-        {
-            vec4 inner_radius = max(outer_radius - vec4(inner_bw), 0.0);
-            color = color * (1.0 - niri_rounding_alpha(coords_geo.xy, inner_geo_size, inner_radius));
-        }
+        // Single-pass analytic SDF ring: tuck inner edge 0.5px under the window surface
+        // so straight edges and rounded corners share one seamless curve with zero AA slit.
+        float d_inner = d_outer + border_width + (0.5 / max(niri_scale, 1.0));
+        float inner_t = clamp(d_inner * niri_scale + 0.5, 0.0, 1.0);
+        float inner_alpha = 1.0 - inner_t * inner_t * (3.0 - 2.0 * inner_t);
+        ring_alpha = outer_alpha * (1.0 - inner_alpha);
     }
 
-    color = color * niri_alpha;
+    color = color * ring_alpha * niri_alpha;
 
 #if defined(DEBUG_FLAGS)
     if (niri_tint == 1.0)
