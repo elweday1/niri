@@ -179,7 +179,7 @@ impl ShaderPipeline {
         self.next_revision(slot)
     }
 
-    /// Synchronize all 6 slots from a [`sauce_compositor_ipc::ShaderConfig`] map.
+    /// Synchronize all slots from a [`sauce_compositor_ipc::ShaderConfig`] map.
     ///
     /// Returns a list of `(slot, err)` for any invalid shaders (preserving prior valid shaders).
     pub fn sync_from_map(
@@ -239,7 +239,7 @@ impl ShaderPipeline {
         true
     }
 
-    /// List status of all 6 pipeline slots.
+    /// List status of all pipeline slots.
     pub fn list_slots(&self) -> Vec<ShaderSlotInfo> {
         ShaderSlot::ALL
             .iter()

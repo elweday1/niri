@@ -522,7 +522,8 @@ pub fn convert_state_to_config(state: &CompositorState) -> Result<Config, Config
             | ShaderSlot::FocusRing
             | ShaderSlot::UnfocusedWindow
             | ShaderSlot::PostProcess
-            | ShaderSlot::ClipMask => {
+            | ShaderSlot::ClipMask
+            | ShaderSlot::BlurKernel => {
                 surface_slots.push((slot, effect));
             }
         }
@@ -785,6 +786,22 @@ mod tests {
     use super::*;
     use sauce_compositor_ipc::{Action as IpcAction, FloatingPositionSpec};
     use std::collections::BTreeMap;
+
+    #[test]
+    fn blur_kernel_slot_adds_no_composite_rules() {
+        let before = convert_state_to_config(&CompositorState::rescue_defaults()).unwrap();
+        let mut state = CompositorState::rescue_defaults();
+        state.shaders.slots.insert(
+            ShaderSlot::BlurKernel,
+            ShaderProgramSpec {
+                source: Some(String::from("vec4 blur_kernel(vec2 uv, vec2 h, float o) { return vec4(1.0); }")),
+                ..Default::default()
+            },
+        );
+        let after = convert_state_to_config(&state).unwrap();
+        assert_eq!(before.window_rules, after.window_rules);
+        assert_eq!(before.layer_rules, after.layer_rules);
+    }
 
     #[test]
     fn converts_release_binds_cursor_touchpad_and_rule_shaders() {

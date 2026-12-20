@@ -1287,16 +1287,20 @@ pub enum ShaderSlot {
     FocusRing,
     /// Full-output post-processing pass (e.g. night-light / color grading).
     PostProcess,
+    /// Blur kernel: defines `blur_kernel(uv, half_pixel, offset)`, which replaces the built-in
+    /// dual-Kawase passes. Not a composite pass.
+    BlurKernel,
 }
 
 impl ShaderSlot {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Backdrop,
         Self::ClipMask,
         Self::Window,
         Self::UnfocusedWindow,
         Self::FocusRing,
         Self::PostProcess,
+        Self::BlurKernel,
     ];
 }
 
@@ -1309,6 +1313,7 @@ impl fmt::Display for ShaderSlot {
             Self::UnfocusedWindow => f.write_str("unfocused-window"),
             Self::FocusRing => f.write_str("focus-ring"),
             Self::PostProcess => f.write_str("post-process"),
+            Self::BlurKernel => f.write_str("blur-kernel"),
         }
     }
 }
@@ -1324,8 +1329,9 @@ impl FromStr for ShaderSlot {
             "unfocused-window" | "unfocusedwindow" => Ok(Self::UnfocusedWindow),
             "focus-ring" | "focusring" => Ok(Self::FocusRing),
             "post-process" | "postprocess" => Ok(Self::PostProcess),
+            "blur-kernel" | "blurkernel" => Ok(Self::BlurKernel),
             other => Err(format!(
-                "unknown shader slot '{other}' (expected backdrop, clip-mask, window, unfocused-window, focus-ring, or post-process)"
+                "unknown shader slot '{other}' (expected backdrop, clip-mask, window, unfocused-window, focus-ring, post-process, or blur-kernel)"
             )),
         }
     }
