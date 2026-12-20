@@ -1879,6 +1879,14 @@ impl State {
         let config = Config::from_compositor_state(&next).map_err(|e| e.0)?;
         // Validate any shader slots in the patched state before mutating live state.
         for (&slot, spec) in &next.shaders.slots {
+            // Backdrop may carry blur tuning uniforms only (no custom GLSL source/path).
+            if slot == sauce_compositor_ipc::ShaderSlot::Backdrop
+                && spec.source.is_none()
+                && spec.path.is_none()
+            {
+                spec.validate()?;
+                continue;
+            }
             if let Err(err) = crate::render_helpers::shader_pipeline::resolve_shader_source(spec) {
                 self.ipc_emit_event(sauce_compositor_ipc::Event::CompositorError {
                     message: format!("shader slot '{slot}' error: {err}"),
@@ -1907,6 +1915,13 @@ impl State {
     ) -> Result<(), String> {
         let config = Config::from_compositor_state(&new_state).map_err(|e| e.0)?;
         for (&slot, spec) in &new_state.shaders.slots {
+            if slot == sauce_compositor_ipc::ShaderSlot::Backdrop
+                && spec.source.is_none()
+                && spec.path.is_none()
+            {
+                spec.validate()?;
+                continue;
+            }
             if let Err(err) = crate::render_helpers::shader_pipeline::resolve_shader_source(spec) {
                 self.ipc_emit_event(sauce_compositor_ipc::Event::CompositorError {
                     message: format!("shader slot '{slot}' error: {err}"),

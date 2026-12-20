@@ -524,6 +524,14 @@ pub fn convert_state_to_config(state: &CompositorState) -> Result<Config, Config
             | ShaderSlot::PostProcess
             | ShaderSlot::ClipMask
             | ShaderSlot::BlurKernel => {
+                // Skip rounding-alpha shaders (e.g. squircle-mask.frag) from the `surface_color`
+                // composer, since they define `niri_rounding_alpha` rather than `surface_color`.
+                if slot == ShaderSlot::ClipMask
+                    && effect.source.contains("niri_rounding_alpha")
+                    && !effect.source.contains("surface_color")
+                {
+                    continue;
+                }
                 surface_slots.push((slot, effect));
             }
         }
