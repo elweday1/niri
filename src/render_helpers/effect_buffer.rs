@@ -265,19 +265,22 @@ impl EffectBuffer {
 
     fn prepare_blur(&mut self, renderer: &mut GlesRenderer) -> anyhow::Result<()> {
         let offscreen = self.offscreen.as_mut().context("missing offscreen")?;
-        if offscreen.blurred.is_some() {
-            // Already rendered.
-            return Ok(());
-        }
 
         if let Some(blur) = &self.blur {
             if blur.context_id() != renderer.context_id() {
                 debug!("recreating blur: renderer changed");
                 self.blur = None;
+                offscreen.blurred = None;
             } else if blur.generation() != Shaders::get(renderer).blur_generation.get() {
                 debug!("recreating blur: blur kernel changed");
                 self.blur = None;
+                offscreen.blurred = None;
             }
+        }
+
+        if offscreen.blurred.is_some() {
+            // Already rendered.
+            return Ok(());
         }
 
         let blur = if let Some(blur) = &mut self.blur {

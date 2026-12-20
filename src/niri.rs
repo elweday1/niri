@@ -2454,7 +2454,10 @@ impl State {
             layer_rules_changed = true;
         }
 
-        if window_rules_changed || layer_rules_changed {
+        if window_rules_changed
+            || layer_rules_changed
+            || config.blur_kernel != old_config.blur_kernel
+        {
             self.backend.with_primary_renderer(|renderer| {
                 shaders::sync_custom_effect_programs(renderer, &config);
             });
