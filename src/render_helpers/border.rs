@@ -15,6 +15,7 @@ use smithay::utils::{Buffer, Logical, Physical, Point, Rectangle, Scale, Size, T
 use super::renderer::NiriRenderer;
 use super::shader_element::ShaderRenderElement;
 use super::shaders::{mat3_uniform, ProgramType, Shaders};
+use super::uniform_contract::FrameUniforms;
 use crate::backend::tty::{TtyFrame, TtyRenderer, TtyRendererError};
 use crate::render_helpers::renderer::AsGlesFrame as _;
 
@@ -44,6 +45,7 @@ struct Parameters {
     // Should only be used for visual improvements, i.e. corner radius anti-aliasing.
     scale: f32,
     alpha: f32,
+    frame_uniforms: FrameUniforms,
 }
 
 impl BorderRenderElement {
@@ -76,6 +78,10 @@ impl BorderRenderElement {
                 corner_radius,
                 scale,
                 alpha,
+                frame_uniforms: FrameUniforms {
+                    size: [geometry.size.w as f32, geometry.size.h as f32],
+                    ..FrameUniforms::default()
+                },
             },
         };
         rv.update_inner();
@@ -98,6 +104,7 @@ impl BorderRenderElement {
                 corner_radius: Default::default(),
                 scale: 1.,
                 alpha: 1.,
+                frame_uniforms: FrameUniforms::default(),
             },
         }
     }
@@ -121,6 +128,10 @@ impl BorderRenderElement {
         scale: f32,
         alpha: f32,
     ) {
+        let frame_uniforms = FrameUniforms {
+            size: [geometry.size.w as f32, geometry.size.h as f32],
+            ..self.params.frame_uniforms
+        };
         let params = Parameters {
             size,
             gradient_area,
@@ -133,6 +144,7 @@ impl BorderRenderElement {
             corner_radius,
             scale,
             alpha,
+            frame_uniforms,
         };
         if self.params == params {
             return;
@@ -155,6 +167,7 @@ impl BorderRenderElement {
             corner_radius,
             scale,
             alpha,
+            frame_uniforms: _,
         } = self.params;
 
         let grad_offset = geometry.loc - gradient_area.loc;
@@ -196,26 +209,37 @@ impl BorderRenderElement {
             HueInterpolation::Decreasing => 3.,
         };
 
+        let mut uniforms = vec![
+            Uniform::new("colorspace", colorspace),
+            Uniform::new("hue_interpolation", hue_interpolation),
+            Uniform::new("color_from", color_from.to_array_unpremul()),
+            Uniform::new("color_to", color_to.to_array_unpremul()),
+            Uniform::new("grad_offset", grad_offset.to_array()),
+            Uniform::new("grad_width", w),
+            Uniform::new("grad_vec", grad_vec.to_array()),
+            mat3_uniform("input_to_geo", input_to_geo),
+            Uniform::new("geo_size", geo_size.to_array()),
+            Uniform::new("outer_radius", <[f32; 4]>::from(corner_radius)),
+            Uniform::new("border_width", border_width),
+        ];
+        self.params.frame_uniforms.push_state_uniforms(&mut uniforms);
+
         self.inner.update(
             size,
             None,
             scale,
             alpha,
-            Rc::new([
-                Uniform::new("colorspace", colorspace),
-                Uniform::new("hue_interpolation", hue_interpolation),
-                Uniform::new("color_from", color_from.to_array_unpremul()),
-                Uniform::new("color_to", color_to.to_array_unpremul()),
-                Uniform::new("grad_offset", grad_offset.to_array()),
-                Uniform::new("grad_width", w),
-                Uniform::new("grad_vec", grad_vec.to_array()),
-                mat3_uniform("input_to_geo", input_to_geo),
-                Uniform::new("geo_size", geo_size.to_array()),
-                Uniform::new("outer_radius", <[f32; 4]>::from(corner_radius)),
-                Uniform::new("border_width", border_width),
-            ]),
+            Rc::from(uniforms),
             HashMap::new(),
         );
+    }
+
+    pub fn with_frame_uniforms(mut self, frame_uniforms: FrameUniforms) -> Self {
+        if self.params.frame_uniforms != frame_uniforms {
+            self.params.frame_uniforms = frame_uniforms;
+            self.update_inner();
+        }
+        self
     }
 
     pub fn with_location(mut self, location: Point<f64, Logical>) -> Self {

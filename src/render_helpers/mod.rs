@@ -28,6 +28,7 @@ use crate::render_helpers::xray::Xray;
 
 pub mod background_effect;
 pub mod blur;
+pub mod uniform_contract;
 pub mod shader_pipeline;
 pub mod border;
 pub mod clipped_surface;

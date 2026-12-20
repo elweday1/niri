@@ -30,6 +30,13 @@ uniform float niri_clip_to_geometry;
 uniform float niri_time;
 uniform float niri_is_focused;
 uniform float niri_is_urgent;
+uniform float niri_is_minimized;
+uniform float niri_is_floating;
+uniform float niri_workspace_index;
+uniform float niri_cursor_distance;
+uniform float niri_gesture_progress;
+uniform float niri_transition_progress;
+uniform float niri_density;
 
 float niri_rounding_alpha(vec2 coords, vec2 size, vec4 corner_radius);
 

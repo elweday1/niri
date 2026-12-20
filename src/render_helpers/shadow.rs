@@ -13,6 +13,7 @@ use smithay::utils::{Buffer, Logical, Physical, Point, Rectangle, Scale, Size, T
 use super::renderer::NiriRenderer;
 use super::shader_element::ShaderRenderElement;
 use super::shaders::{mat3_uniform, ProgramType, Shaders};
+use super::uniform_contract::FrameUniforms;
 use crate::backend::tty::{TtyFrame, TtyRenderer, TtyRendererError};
 use crate::render_helpers::renderer::AsGlesFrame as _;
 
@@ -36,6 +37,7 @@ struct Parameters {
 
     window_geometry: Rectangle<f64, Logical>,
     window_corner_radius: CornerRadius,
+    frame_uniforms: FrameUniforms,
 }
 
 impl ShadowRenderElement {
@@ -64,6 +66,10 @@ impl ShadowRenderElement {
                 alpha,
                 window_geometry,
                 window_corner_radius,
+                frame_uniforms: FrameUniforms {
+                    size: [window_geometry.size.w as f32, window_geometry.size.h as f32],
+                    ..FrameUniforms::default()
+                },
             },
         };
         rv.update_inner();
@@ -84,6 +90,7 @@ impl ShadowRenderElement {
                 alpha: 1.,
                 window_geometry: Default::default(),
                 window_corner_radius: Default::default(),
+                frame_uniforms: FrameUniforms::default(),
             },
         }
     }
@@ -105,6 +112,10 @@ impl ShadowRenderElement {
         window_corner_radius: CornerRadius,
         alpha: f32,
     ) {
+        let frame_uniforms = FrameUniforms {
+            size: [window_geometry.size.w as f32, window_geometry.size.h as f32],
+            ..self.params.frame_uniforms
+        };
         let params = Parameters {
             size,
             geometry,
@@ -115,6 +126,7 @@ impl ShadowRenderElement {
             scale,
             window_geometry,
             window_corner_radius,
+            frame_uniforms,
         };
         if self.params == params {
             return;
@@ -135,6 +147,7 @@ impl ShadowRenderElement {
             scale,
             window_geometry,
             window_corner_radius,
+            frame_uniforms: _,
         } = self.params;
 
         let area_size = Vec2::new(size.w as f32, size.h as f32);
@@ -152,26 +165,37 @@ impl ShadowRenderElement {
         let window_input_to_geo =
             Mat3::from_scale(area_size) * Mat3::from_translation(-window_geo_loc / area_size);
 
+        let mut uniforms = vec![
+            Uniform::new("shadow_color", color.to_array_premul()),
+            Uniform::new("sigma", sigma),
+            mat3_uniform("input_to_geo", input_to_geo),
+            Uniform::new("geo_size", geo_size.to_array()),
+            Uniform::new("corner_radius", <[f32; 4]>::from(corner_radius)),
+            mat3_uniform("window_input_to_geo", window_input_to_geo),
+            Uniform::new("window_geo_size", window_geo_size.to_array()),
+            Uniform::new(
+                "window_corner_radius",
+                <[f32; 4]>::from(window_corner_radius),
+            ),
+        ];
+        self.params.frame_uniforms.push_state_uniforms(&mut uniforms);
+
         self.inner.update(
             size,
             None,
             scale,
             alpha,
-            Rc::new([
-                Uniform::new("shadow_color", color.to_array_premul()),
-                Uniform::new("sigma", sigma),
-                mat3_uniform("input_to_geo", input_to_geo),
-                Uniform::new("geo_size", geo_size.to_array()),
-                Uniform::new("corner_radius", <[f32; 4]>::from(corner_radius)),
-                mat3_uniform("window_input_to_geo", window_input_to_geo),
-                Uniform::new("window_geo_size", window_geo_size.to_array()),
-                Uniform::new(
-                    "window_corner_radius",
-                    <[f32; 4]>::from(window_corner_radius),
-                ),
-            ]),
+            Rc::from(uniforms),
             HashMap::new(),
         );
+    }
+
+    pub fn with_frame_uniforms(mut self, frame_uniforms: FrameUniforms) -> Self {
+        if self.params.frame_uniforms != frame_uniforms {
+            self.params.frame_uniforms = frame_uniforms;
+            self.update_inner();
+        }
+        self
     }
 
     pub fn with_location(mut self, location: Point<f64, Logical>) -> Self {

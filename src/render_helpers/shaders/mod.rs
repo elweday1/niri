@@ -13,6 +13,7 @@ use smithay::backend::renderer::FrameContext as _;
 use super::renderer::NiriRenderer;
 use super::shader_element::ShaderProgram;
 use crate::render_helpers::blur::{user_blur_pass_sources, BlurProgram};
+use crate::render_helpers::uniform_contract::FrameUniforms;
 
 pub struct Shaders {
     pub border: Option<ShaderProgram>,
@@ -62,25 +63,28 @@ impl Shaders {
     fn compile(renderer: &mut GlesRenderer) -> Self {
         let _span = tracy_client::span!("Shaders::compile");
 
+        let mut border_uniforms = vec![
+            UniformName::new("colorspace", UniformType::_1f),
+            UniformName::new("hue_interpolation", UniformType::_1f),
+            UniformName::new("color_from", UniformType::_4f),
+            UniformName::new("color_to", UniformType::_4f),
+            UniformName::new("grad_offset", UniformType::_2f),
+            UniformName::new("grad_width", UniformType::_1f),
+            UniformName::new("grad_vec", UniformType::_2f),
+            UniformName::new("input_to_geo", UniformType::Matrix3x3),
+            UniformName::new("geo_size", UniformType::_2f),
+            UniformName::new("outer_radius", UniformType::_4f),
+            UniformName::new("border_width", UniformType::_1f),
+        ];
+        border_uniforms.extend(FrameUniforms::state_uniform_names());
+
         let border = ShaderProgram::compile(
             renderer,
             concat!(
                 include_str!("border.frag"),
                 include_str!("rounding_alpha.frag")
             ),
-            &[
-                UniformName::new("colorspace", UniformType::_1f),
-                UniformName::new("hue_interpolation", UniformType::_1f),
-                UniformName::new("color_from", UniformType::_4f),
-                UniformName::new("color_to", UniformType::_4f),
-                UniformName::new("grad_offset", UniformType::_2f),
-                UniformName::new("grad_width", UniformType::_1f),
-                UniformName::new("grad_vec", UniformType::_2f),
-                UniformName::new("input_to_geo", UniformType::Matrix3x3),
-                UniformName::new("geo_size", UniformType::_2f),
-                UniformName::new("outer_radius", UniformType::_4f),
-                UniformName::new("border_width", UniformType::_1f),
-            ],
+            &border_uniforms,
             &[],
         )
         .map_err(|err| {
@@ -88,22 +92,25 @@ impl Shaders {
         })
         .ok();
 
+        let mut shadow_uniforms = vec![
+            UniformName::new("shadow_color", UniformType::_4f),
+            UniformName::new("sigma", UniformType::_1f),
+            UniformName::new("input_to_geo", UniformType::Matrix3x3),
+            UniformName::new("geo_size", UniformType::_2f),
+            UniformName::new("corner_radius", UniformType::_4f),
+            UniformName::new("window_input_to_geo", UniformType::Matrix3x3),
+            UniformName::new("window_geo_size", UniformType::_2f),
+            UniformName::new("window_corner_radius", UniformType::_4f),
+        ];
+        shadow_uniforms.extend(FrameUniforms::state_uniform_names());
+
         let shadow = ShaderProgram::compile(
             renderer,
             concat!(
                 include_str!("shadow.frag"),
                 include_str!("rounding_alpha.frag")
             ),
-            &[
-                UniformName::new("shadow_color", UniformType::_4f),
-                UniformName::new("sigma", UniformType::_1f),
-                UniformName::new("input_to_geo", UniformType::Matrix3x3),
-                UniformName::new("geo_size", UniformType::_2f),
-                UniformName::new("corner_radius", UniformType::_4f),
-                UniformName::new("window_input_to_geo", UniformType::Matrix3x3),
-                UniformName::new("window_geo_size", UniformType::_2f),
-                UniformName::new("window_corner_radius", UniformType::_4f),
-            ],
+            &shadow_uniforms,
             &[],
         )
         .map_err(|err| {
@@ -698,10 +705,8 @@ fn compile_surface_effect_program(
         UniformName::new("niri_geo_to_tex_x", UniformType::_2f),
         UniformName::new("niri_geo_to_tex_y", UniformType::_2f),
         UniformName::new("niri_clip_to_geometry", UniformType::_1f),
-        UniformName::new("niri_time", UniformType::_1f),
-        UniformName::new("niri_is_focused", UniformType::_1f),
-        UniformName::new("niri_is_urgent", UniformType::_1f),
     ];
+    uniforms.extend(FrameUniforms::state_uniform_names());
     for param in effect.params.iter() {
         uniforms.push(shader_param_uniform_name(param));
     }

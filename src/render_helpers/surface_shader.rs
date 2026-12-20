@@ -12,6 +12,7 @@ use smithay::utils::{Buffer, Logical, Physical, Point, Rectangle, Scale, Size, T
 
 use super::renderer::{AsGlesFrame as _, NiriRenderer};
 use super::shaders::{mat3_uniform, shader_param_to_uniform};
+use super::uniform_contract::{FrameUniforms, CONTRACT_V1_STATE_UNIFORM_NAMES};
 use crate::backend::tty::{TtyFrame, TtyRenderer, TtyRendererError};
 
 /// Renders a Wayland surface through a user-provided hot-reloadable GLSL fragment shader
@@ -26,9 +27,7 @@ pub struct SurfaceShaderRenderElement<R: NiriRenderer> {
     geometry: Rectangle<f64, Logical>,
     clip_to_geometry: bool,
     scale: f32,
-    time: f32,
-    is_focused: bool,
-    is_urgent: bool,
+    frame_uniforms: FrameUniforms,
 }
 
 impl<R: NiriRenderer> SurfaceShaderRenderElement<R> {
@@ -45,6 +44,8 @@ impl<R: NiriRenderer> SurfaceShaderRenderElement<R> {
         is_focused: bool,
         is_urgent: bool,
     ) -> Self {
+        let geo_w = (geometry.size.w as f32).max(1.0);
+        let geo_h = (geometry.size.h as f32).max(1.0);
         Self {
             inner: elem,
             program,
@@ -53,10 +54,19 @@ impl<R: NiriRenderer> SurfaceShaderRenderElement<R> {
             geometry,
             clip_to_geometry,
             scale: scale.x as f32,
-            time,
-            is_focused,
-            is_urgent,
+            frame_uniforms: FrameUniforms {
+                focused: is_focused,
+                urgent: is_urgent,
+                time,
+                size: [geo_w, geo_h],
+                ..FrameUniforms::default()
+            },
         }
+    }
+
+    pub fn with_frame_uniforms(mut self, frame_uniforms: FrameUniforms) -> Self {
+        self.frame_uniforms = frame_uniforms;
+        self
     }
 
     fn compute_uniforms(&self) -> Vec<Uniform<'static>> {
@@ -118,7 +128,8 @@ impl<R: NiriRenderer> SurfaceShaderRenderElement<R> {
         let geo_to_tex_x = (geo_to_input * Vec3::new(1.0 / geo_w, 0.0, 0.0)).xy();
         let geo_to_tex_y = (geo_to_input * Vec3::new(0.0, 1.0 / geo_h, 0.0)).xy();
 
-        let mut uniforms = Vec::with_capacity(10 + self.effect.params.len());
+        let mut uniforms =
+            Vec::with_capacity(7 + CONTRACT_V1_STATE_UNIFORM_NAMES.len() + self.effect.params.len());
         uniforms.push(Uniform::new("niri_scale", self.scale));
         uniforms.push(Uniform::new("niri_geo_size", [geo_w, geo_h]));
         uniforms.push(Uniform::new(
@@ -132,15 +143,7 @@ impl<R: NiriRenderer> SurfaceShaderRenderElement<R> {
             "niri_clip_to_geometry",
             if self.clip_to_geometry { 1.0f32 } else { 0.0f32 },
         ));
-        uniforms.push(Uniform::new("niri_time", self.time));
-        uniforms.push(Uniform::new(
-            "niri_is_focused",
-            if self.is_focused { 1.0f32 } else { 0.0f32 },
-        ));
-        uniforms.push(Uniform::new(
-            "niri_is_urgent",
-            if self.is_urgent { 1.0f32 } else { 0.0f32 },
-        ));
+        self.frame_uniforms.push_state_uniforms(&mut uniforms);
         for param in self.effect.params.iter() {
             uniforms.push(shader_param_to_uniform(param));
         }
