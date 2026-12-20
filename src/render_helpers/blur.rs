@@ -444,3 +444,114 @@ impl Blur {
         Ok(self.textures[0].clone())
     }
 }
+
+/// Name of the user-supplied kernel function. It samples with `sample_linear` and returns one
+/// filtered pixel.
+const USER_KERNEL_FN: &str = "blur_kernel";
+
+const DOWN_PREFIX: &str = "#version 100
+
+precision highp float;
+
+varying vec2 v_coords;
+
+uniform sampler2D tex;
+uniform vec2 half_pixel;
+uniform float offset;
+uniform float is_first_pass;
+
+vec4 sample_linear(vec2 uv) {
+    vec4 c = texture2D(tex, uv);
+    if (is_first_pass > 0.5) {
+        c.rgb = pow(max(c.rgb, vec3(0.0)), vec3(2.2));
+    }
+    return c;
+}
+";
+
+const UP_PREFIX: &str = "#version 100
+
+precision highp float;
+
+varying vec2 v_coords;
+
+uniform sampler2D tex;
+uniform vec2 half_pixel;
+uniform float offset;
+uniform float is_last_pass;
+
+vec4 sample_linear(vec2 uv) {
+    return texture2D(tex, uv);
+}
+";
+
+const DOWN_MAIN: &str = "
+void main() {
+    gl_FragColor = blur_kernel(v_coords, half_pixel, offset);
+}
+";
+
+const UP_MAIN: &str = "
+void main() {
+    vec4 res = blur_kernel(v_coords, half_pixel, offset);
+    if (is_last_pass > 0.5) {
+        res.rgb = pow(max(res.rgb, vec3(0.0)), vec3(1.0 / 2.2));
+    }
+    gl_FragColor = res;
+}
+";
+
+/// Builds the down and up pass fragment shaders around a user blur kernel.
+///
+/// The kernel must define `vec4 blur_kernel(vec2 uv, vec2 half_pixel, float offset)`. Both
+/// passes use it, and the pass structure (linearise on the first pass, gamma-encode on the last)
+/// stays with the compositor.
+pub fn user_blur_pass_sources(kernel: &str) -> anyhow::Result<(String, String)> {
+    ensure!(
+        kernel.contains(&format!("vec4 {USER_KERNEL_FN}(")),
+        "blur kernel must define `vec4 {USER_KERNEL_FN}(vec2 uv, vec2 half_pixel, float offset)`"
+    );
+    ensure!(
+        !kernel.contains("void main("),
+        "blur kernel must not define main(); the compositor provides it"
+    );
+    let down = format!("{DOWN_PREFIX}\n{kernel}\n{DOWN_MAIN}");
+    let up = format!("{UP_PREFIX}\n{kernel}\n{UP_MAIN}");
+    Ok((down, up))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const KERNEL: &str = "vec4 blur_kernel(vec2 uv, vec2 half_pixel, float offset) {
+    return sample_linear(uv);
+}";
+
+    #[test]
+    fn user_kernel_is_wrapped_in_both_passes() {
+        let (down, up) = user_blur_pass_sources(KERNEL).unwrap();
+        for src in [&down, &up] {
+            assert!(src.starts_with("#version 100"));
+            assert!(src.contains(KERNEL));
+            assert!(src.contains("void main()"));
+            assert_eq!(src.matches("vec4 blur_kernel(").count(), 1);
+        }
+        assert!(down.contains("uniform float is_first_pass;"));
+        assert!(!down.contains("is_last_pass"));
+        assert!(up.contains("uniform float is_last_pass;"));
+        assert!(!up.contains("is_first_pass"));
+    }
+
+    #[test]
+    fn kernel_without_the_entry_point_is_rejected() {
+        let err = user_blur_pass_sources("vec4 other(vec2 uv) { return vec4(1.0); }").unwrap_err();
+        assert!(err.to_string().contains("blur_kernel"), "{err}");
+    }
+
+    #[test]
+    fn kernel_defining_main_is_rejected() {
+        let src = format!("{KERNEL}\nvoid main() {{ gl_FragColor = vec4(1.0); }}");
+        assert!(user_blur_pass_sources(&src).is_err());
+    }
+}
