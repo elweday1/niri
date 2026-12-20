@@ -139,22 +139,36 @@ impl FocusRing {
                 ),
             );
 
+            // Tuck the 4 straight border edges slightly under the window surface (matching
+            // `border.frag`'s corner cutout overlap) so fractional/sub-pixel AA never leaves
+            // a 1px background hairline slit along straight edges.
+            let overlap = 0.75 / scale.max(1.0);
+
             // Top edge.
-            self.sizes[0] = Size::from((win_size.w + width * 2. - top_left - top_right, width));
+            self.sizes[0] =
+                Size::from((win_size.w + width * 2. - top_left - top_right, width + overlap));
             self.locations[0] = Point::from((-width + top_left, -width));
 
             // Bottom edge.
-            self.sizes[1] =
-                Size::from((win_size.w + width * 2. - bottom_left - bottom_right, width));
-            self.locations[1] = Point::from((-width + bottom_left, win_size.h));
+            self.sizes[1] = Size::from((
+                win_size.w + width * 2. - bottom_left - bottom_right,
+                width + overlap,
+            ));
+            self.locations[1] = Point::from((-width + bottom_left, win_size.h - overlap));
 
             // Left edge.
-            self.sizes[2] = Size::from((width, win_size.h + width * 2. - top_left - bottom_left));
+            self.sizes[2] = Size::from((
+                width + overlap,
+                win_size.h + width * 2. - top_left - bottom_left,
+            ));
             self.locations[2] = Point::from((-width, -width + top_left));
 
             // Right edge.
-            self.sizes[3] = Size::from((width, win_size.h + width * 2. - top_right - bottom_right));
-            self.locations[3] = Point::from((win_size.w, -width + top_right));
+            self.sizes[3] = Size::from((
+                width + overlap,
+                win_size.h + width * 2. - top_right - bottom_right,
+            ));
+            self.locations[3] = Point::from((win_size.w - overlap, -width + top_right));
 
             // Top-left corner.
             self.sizes[4] = Size::from((top_left, top_left));
