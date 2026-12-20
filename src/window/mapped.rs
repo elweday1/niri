@@ -985,10 +985,17 @@ impl LayoutElement for Mapped {
             .is_some();
         let shader_time = (self.clock.now_unadjusted().as_secs_f64() % 3600.0) as f32;
 
-        let (slide_x, slide_y, pivot_rel_x, pivot_rel_y) = (0.0, -8.0, 0.5, 0.0);
         let mut active_popup_ids = HashSet::new();
 
         for (popup, offset) in PopupManager::popups_for_surface(surface) {
+            let popup_geo_for_pivot = popup.geometry();
+            let (slide_x, slide_y, pivot_rel_x, pivot_rel_y) = if offset.y < 0 {
+                (0.0, 8.0, 0.5, 1.0)
+            } else if offset.x + popup_geo_for_pivot.size.w <= 0 {
+                (8.0, 0.0, 1.0, 0.5)
+            } else {
+                (0.0, -8.0, 0.5, 0.0)
+            };
             let popup_rules = match popup {
                 PopupKind::Xdg(_) => self.rules.popups.clone(),
                 // IME popups aren't affected by rules for regular popups.
@@ -1418,7 +1425,9 @@ impl LayoutElement for Mapped {
                     let p = clamped_progress;
                     let close_scale = 1.0 - 0.06 * p;
                     let close_alpha = (c.snapshot.base_alpha * (1.0 - p as f32)).clamp(0.0, 1.0);
-                    let close_slide = Point::from((slide_x * 0.75 * p, slide_y * 0.75 * p));
+                    let (pivot_rel_x, pivot_rel_y) = c.snapshot.pivot_rel;
+                    let (dir_x, dir_y) = c.snapshot.dir;
+                    let close_slide = Point::from((dir_x * 6.0 * p, dir_y * 6.0 * p));
                     let shifted_geo = c.snapshot.geo_loc + close_slide;
                     let pivot_logical = Point::from((
                         shifted_geo.x + c.snapshot.geo_size.w * pivot_rel_x,
