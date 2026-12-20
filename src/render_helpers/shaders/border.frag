@@ -216,12 +216,16 @@ void main() {
     color = color * niri_rounding_alpha(coords_geo.xy, geo_size, outer_radius);
 
     if (border_width > 0.0) {
-        coords_geo -= vec3(border_width);
-        vec2 inner_geo_size = geo_size - vec2(border_width * 2.0);
+        // Tuck the inner cutout slightly underneath the window surface so sub-pixel AA
+        // never reveals a 1px background hairline slit along straight or rounded edges.
+        float overlap = 0.75 / max(niri_scale, 1.0);
+        float inner_bw = border_width + overlap;
+        coords_geo -= vec3(inner_bw);
+        vec2 inner_geo_size = geo_size - vec2(inner_bw * 2.0);
         if (0.0 <= coords_geo.x && coords_geo.x <= inner_geo_size.x
                 && 0.0 <= coords_geo.y && coords_geo.y <= inner_geo_size.y)
         {
-            vec4 inner_radius = max(outer_radius - vec4(border_width), 0.0);
+            vec4 inner_radius = max(outer_radius - vec4(inner_bw), 0.0);
             color = color * (1.0 - niri_rounding_alpha(coords_geo.xy, inner_geo_size, inner_radius));
         }
     }
