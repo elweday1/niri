@@ -2211,9 +2211,7 @@ impl State {
         let cfg = self.niri.config.borrow().gaming_mode.clone();
         if let Some((active, window_id)) = self.niri.gaming_mode.recompute(&cfg, active_fs) {
             // Wire `gaming_mode.bypass_blur` directly into the live render pass config.
-            let base_blur_off = !self.current_compositor_state().glass.enabled;
-            self.niri.config.borrow_mut().blur.off =
-                base_blur_off || self.niri.gaming_mode.should_bypass_blur(&cfg);
+            self.niri.config.borrow_mut().blur.off = self.niri.gaming_mode.should_bypass_blur(&cfg);
             self.ipc_emit_event(sauce_compositor_ipc::Event::GamingModeChanged {
                 active,
                 window_id,

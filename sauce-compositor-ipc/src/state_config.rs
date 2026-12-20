@@ -323,7 +323,6 @@ pub struct CompositorState {
     pub keybinds: Vec<BindSpec>,
     pub shaders: ShaderConfig,
     pub animations: AnimationConfig,
-    pub glass: GlassConfig,
     pub environment: BTreeMap<String, Option<String>>,
 }
 
@@ -364,7 +363,6 @@ impl CompositorState {
             keybinds: binds,
             shaders: ShaderConfig::default(),
             animations: AnimationConfig::default(),
-            glass: GlassConfig::default(),
             environment: BTreeMap::new(),
         }
     }
@@ -393,7 +391,6 @@ impl CompositorState {
             bind.validate()?;
         }
         self.animations.validate()?;
-        self.glass.validate()?;
         Ok(())
     }
 
@@ -440,9 +437,6 @@ impl CompositorState {
         if let Some(ap) = &patch.animations {
             ap.apply_to(&mut next.animations);
         }
-        if let Some(gp) = &patch.glass {
-            gp.apply_to(&mut next.glass);
-        }
         if let Some(env) = &patch.environment {
             for (k, v) in env {
                 next.environment.insert(k.clone(), v.clone());
@@ -477,7 +471,6 @@ pub struct StatePatch {
     pub keybinds: Option<Vec<BindSpec>>,
     pub shaders: Option<ShaderPatch>,
     pub animations: Option<AnimationPatch>,
-    pub glass: Option<GlassPatch>,
     pub environment: Option<BTreeMap<String, Option<String>>>,
 }
 
@@ -524,9 +517,6 @@ impl StatePatch {
         }
         if let Some(ap) = &self.animations {
             ap.validate()?;
-        }
-        if let Some(gp) = &self.glass {
-            gp.validate()?;
         }
         Ok(())
     }
@@ -1598,97 +1588,6 @@ impl AnimationPatch {
     }
 }
 
-/// Background blur / glass effect configuration.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[serde(default)]
-pub struct GlassConfig {
-    pub enabled: bool,
-    pub passes: u8,
-    pub offset: f32,
-    pub noise: f32,
-    pub saturation: f32,
-}
-
-impl Default for GlassConfig {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            passes: 3,
-            offset: 3.0,
-            noise: 0.02,
-            saturation: 1.5,
-        }
-    }
-}
-
-impl GlassConfig {
-    pub fn validate(&self) -> Result<(), String> {
-        if self.passes > 16 {
-            return Err(format!("glass.passes must be <= 16, got {}", self.passes));
-        }
-        if !self.offset.is_finite() || !(0.0..=64.0).contains(&self.offset) {
-            return Err(format!("glass.offset must be in 0..=64, got {}", self.offset));
-        }
-        if !self.noise.is_finite() || !(0.0..=1.0).contains(&self.noise) {
-            return Err(format!("glass.noise must be in 0..=1, got {}", self.noise));
-        }
-        if !self.saturation.is_finite() || !(0.0..=4.0).contains(&self.saturation) {
-            return Err(format!(
-                "glass.saturation must be in 0..=4, got {}",
-                self.saturation
-            ));
-        }
-        Ok(())
-    }
-}
-
-/// Partial patch for [`GlassConfig`].
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
-#[serde(default)]
-pub struct GlassPatch {
-    pub enabled: Option<bool>,
-    pub passes: Option<u8>,
-    pub offset: Option<f32>,
-    pub noise: Option<f32>,
-    pub saturation: Option<f32>,
-}
-
-impl GlassPatch {
-    pub fn validate(&self) -> Result<(), String> {
-        if let Some(p) = self.passes {
-            if p > 16 {
-                return Err(format!("glass.passes must be <= 16, got {p}"));
-            }
-        }
-        if let Some(o) = self.offset {
-            if !o.is_finite() || !(0.0..=64.0).contains(&o) {
-                return Err(format!("glass.offset must be in 0..=64, got {o}"));
-            }
-        }
-        if let Some(n) = self.noise {
-            if !n.is_finite() || !(0.0..=1.0).contains(&n) {
-                return Err(format!("glass.noise must be in 0..=1, got {n}"));
-            }
-        }
-        if let Some(s) = self.saturation {
-            if !s.is_finite() || !(0.0..=4.0).contains(&s) {
-                return Err(format!("glass.saturation must be in 0..=4, got {s}"));
-            }
-        }
-        Ok(())
-    }
-
-    pub fn apply_to(&self, target: &mut GlassConfig) {
-        if let Some(v) = self.enabled { target.enabled = v; }
-        if let Some(v) = self.passes { target.passes = v; }
-        if let Some(v) = self.offset { target.offset = v; }
-        if let Some(v) = self.noise { target.noise = v; }
-        if let Some(v) = self.saturation { target.saturation = v; }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1726,18 +1625,11 @@ mod tests {
                 focus_ring_active_color: Some("#ff00aa".to_owned()),
                 ..Default::default()
             }),
-            glass: Some(GlassPatch {
-                passes: Some(5),
-                noise: Some(0.05),
-                ..Default::default()
-            }),
             ..Default::default()
         };
         let patched = state.apply_patch(&patch).unwrap();
         assert_eq!(patched.layout.gaps, 24.0);
         assert_eq!(patched.layout.focus_ring_active_color, "#ff00aa");
-        assert_eq!(patched.glass.passes, 5);
-        assert_eq!(patched.glass.noise, 0.05);
         // Unpatched fields preserved.
         assert_eq!(patched.layout.focus_ring_width, state.layout.focus_ring_width);
         assert_eq!(patched.keybinds, state.keybinds);

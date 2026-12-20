@@ -545,12 +545,6 @@ pub fn convert_state_to_config(state: &CompositorState) -> Result<Config, Config
         config.window_rules.push(wr);
     }
 
-    // Glass / blur
-    config.blur.off = !state.glass.enabled;
-    config.blur.passes = state.glass.passes;
-    config.blur.offset = f64::from(state.glass.offset);
-    config.blur.noise = f64::from(state.glass.noise);
-    config.blur.saturation = f64::from(state.glass.saturation);
 
     // Misc
     config.prefer_no_csd = state.layout.prefer_no_csd;

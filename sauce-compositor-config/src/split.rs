@@ -24,7 +24,7 @@ pub const PARTS: &[Part] = &[
     Part { file: "keybinds.json", keys: &["keybinds"] },
     Part { file: "rules.json", keys: &["window_rules", "layer_rules"] },
     Part { file: "layout.json", keys: &["layout", "input", "overview", "gaming_mode"] },
-    Part { file: "appearance.json", keys: &["shaders", "animations", "glass"] },
+    Part { file: "appearance.json", keys: &["shaders", "animations"] },
     Part { file: "outputs.json", keys: &["outputs"] },
     Part { file: "session.json", keys: &["workspaces", "scratchpads", "environment"] },
 ];
@@ -33,7 +33,7 @@ pub const PARTS: &[Part] = &[
 const LEGACY_ALIASES: &[&str] = &["binds"];
 
 /// Keys that were removed from the config. They are dropped when migrating, not refused.
-const RETIRED_KEYS: &[&str] = &["spawn_at_startup"];
+const RETIRED_KEYS: &[&str] = &["spawn_at_startup", "glass"];
 
 /// Top-level keys that moved into another section. Migration moves the value.
 const MOVED_KEYS: &[&str] = &["prefer_no_csd"];
@@ -288,6 +288,16 @@ mod tests {
         let err = save_split(&json, &CompositorState::rescue_defaults()).unwrap_err();
         assert!(err.to_string().contains("not been migrated"), "{err}");
         assert!(!dir.join("keybinds.json").exists());
+    }
+
+    #[test]
+    fn retired_glass_and_spawn_keys_migrate_away() {
+        let dir = tmp_dir("retired");
+        let json = dir.join("state.json");
+        fs::write(&json, r#"{"glass": {"passes": 2}, "spawn_at_startup": [["foo"]]}"#).unwrap();
+        assert!(migrate_legacy(&json).unwrap());
+        let (state, _) = load_config(&json).unwrap();
+        assert!(state.shaders.slots.is_empty());
     }
 
     #[test]

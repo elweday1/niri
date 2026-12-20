@@ -3,7 +3,7 @@
 
 use sauce_compositor_config::{Action, BoundAction, Config};
 use sauce_compositor_ipc::{
-    BindAction, BindSpec, CompositorState, GlassPatch, LayerRule, LayoutPatch, StatePatch,
+    BindAction, BindSpec, CompositorState, LayerRule, LayoutPatch, StatePatch,
     WindowRule,
 };
 
@@ -42,10 +42,6 @@ fn ephemeral_patch_updates_live_config_without_disk_writes_and_reverts_cleanly()
             focus_ring_width: Some(8.0),
             ..Default::default()
         }),
-        glass: Some(GlassPatch {
-            passes: Some(6),
-            ..Default::default()
-        }),
         ..Default::default()
     };
     f.niri_state().apply_state_patch(preview_patch).unwrap();
@@ -53,7 +49,6 @@ fn ephemeral_patch_updates_live_config_without_disk_writes_and_reverts_cleanly()
     // Live config & current_compositor_state reflect the preview, committed does NOT, disk NOT touched.
     assert_eq!(f.niri().config.borrow().layout.gaps, 42.0);
     assert_eq!(f.niri().config.borrow().layout.focus_ring.width, 8.0);
-    assert_eq!(f.niri().config.borrow().blur.passes, 6);
     assert_eq!(f.niri_state().current_compositor_state().layout.gaps, 42.0);
     assert_eq!(f.niri().committed_state.layout.gaps, 16.0);
     assert!(!state_path.exists());
@@ -61,7 +56,6 @@ fn ephemeral_patch_updates_live_config_without_disk_writes_and_reverts_cleanly()
     // Revert restores committed state cleanly.
     f.niri_state().revert_ephemeral_state().unwrap();
     assert_eq!(f.niri().config.borrow().layout.gaps, 16.0);
-    assert_eq!(f.niri().config.borrow().blur.passes, 3);
     assert!(f.niri().preview_state.is_none());
     assert!(!state_path.exists());
 }
