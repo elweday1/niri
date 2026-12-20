@@ -326,7 +326,6 @@ pub struct CompositorState {
     pub glass: GlassConfig,
     pub prefer_no_csd: bool,
     pub environment: BTreeMap<String, Option<String>>,
-    pub spawn_at_startup: Vec<Vec<String>>,
 }
 
 impl Default for CompositorState {
@@ -369,7 +368,6 @@ impl CompositorState {
             glass: GlassConfig::default(),
             prefer_no_csd: true,
             environment: BTreeMap::new(),
-            spawn_at_startup: Vec::new(),
         }
     }
 

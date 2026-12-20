@@ -19,7 +19,7 @@ use crate::error::ConfigError;
 use crate::input::{FocusFollowsMouse, ModKey, WarpMouseToFocus};
 use crate::layer_rule::{LayerAnimationStyle, LayerRule, LayerRuleAnim, Match as LayerMatch};
 use crate::layout::{AutoTab, CenterFocusedColumn, PresetSize, Struts};
-use crate::misc::{Environment, EnvironmentVariable, SpawnAtStartup};
+use crate::misc::{Environment, EnvironmentVariable};
 use crate::output::{Mode, Output, Position, Vrr};
 use crate::utils::{expand_home_path, FloatOrInt, RegexEq};
 use crate::window_rule::{FloatingPosition, Match as WindowMatch, RelativeTo, VrrRule, WindowRule};
@@ -564,12 +564,6 @@ pub fn convert_state_to_config(state: &CompositorState) -> Result<Config, Config
             })
             .collect(),
     );
-    config.spawn_at_startup = state
-        .spawn_at_startup
-        .iter()
-        .cloned()
-        .map(|command| SpawnAtStartup { command })
-        .collect();
 
     Ok(config)
 }

@@ -2,18 +2,6 @@ use crate::appearance::{Color, WorkspaceShadow, WorkspaceShadowPart, DEFAULT_BAC
 use crate::utils::{Flag, MergeWith};
 use crate::FloatOrInt;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SpawnAtStartup {
-    
-    pub command: Vec<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SpawnShAtStartup {
-    
-    pub command: String,
-}
-
 #[derive(Debug, PartialEq)]
 pub struct Cursor {
     pub xcursor_theme: String,

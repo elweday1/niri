@@ -21,7 +21,7 @@ use sauce_compositor::dbus;
 use sauce_compositor::ipc::client::handle_msg;
 use sauce_compositor::niri::State;
 use sauce_compositor::utils::spawning::{
-    spawn, spawn_sh, store_and_increase_nofile_rlimit, CHILD_DISPLAY, CHILD_ENV,
+    spawn, store_and_increase_nofile_rlimit, CHILD_DISPLAY, CHILD_ENV,
     REMOVE_ENV_RUST_BACKTRACE, REMOVE_ENV_RUST_LIB_BACKTRACE,
 };
 use sauce_compositor::utils::{cause_panic, version, xwayland, IS_SYSTEMD_SERVICE};
@@ -174,8 +174,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Config::rescue_defaults()
     };
 
-    let spawn_at_startup = mem::take(&mut config.spawn_at_startup);
-    let spawn_sh_at_startup = mem::take(&mut config.spawn_sh_at_startup);
     *CHILD_ENV.write().unwrap() = mem::take(&mut config.environment);
 
     store_and_increase_nofile_rlimit();
@@ -285,12 +283,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Spawn commands from cli and auto-start.
     spawn(cli.command, None);
 
-    for elem in spawn_at_startup {
-        spawn(elem.command, None);
-    }
-    for elem in spawn_sh_at_startup {
-        spawn_sh(elem.command, None);
-    }
 
     // Emit startup error on IPC if state.json failed to parse.
     if let Some(message) = startup_error {

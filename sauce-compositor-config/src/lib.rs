@@ -53,8 +53,6 @@ pub use crate::workspace::{Workspace, WorkspaceLayoutPart};
 pub struct Config {
     pub input: Input,
     pub outputs: Outputs,
-    pub spawn_at_startup: Vec<SpawnAtStartup>,
-    pub spawn_sh_at_startup: Vec<SpawnShAtStartup>,
     pub layout: Layout,
     pub prefer_no_csd: bool,
     pub cursor: Cursor,

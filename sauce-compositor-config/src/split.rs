@@ -25,13 +25,16 @@ pub const PARTS: &[Part] = &[
     Part { file: "rules.json", keys: &["window_rules", "layer_rules"] },
     Part { file: "layout.json", keys: &["layout", "input", "overview", "gaming_mode"] },
     Part { file: "appearance.json", keys: &["shaders", "animations", "glass"] },
-    Part { file: "startup.json", keys: &["spawn_at_startup", "prefer_no_csd"] },
+    Part { file: "startup.json", keys: &["prefer_no_csd"] },
     Part { file: "outputs.json", keys: &["outputs"] },
     Part { file: "session.json", keys: &["workspaces", "scratchpads", "environment"] },
 ];
 
 /// Keys of the legacy `state.json` that are still understood on load.
 const LEGACY_ALIASES: &[&str] = &["binds"];
+
+/// Keys that were removed from the config. They are dropped when migrating, not refused.
+const RETIRED_KEYS: &[&str] = &["spawn_at_startup"];
 
 fn root_of(json_path: &Path) -> PathBuf {
     json_path.parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from("."))
@@ -138,6 +141,7 @@ pub fn migrate_legacy(json_path: &Path) -> Result<bool, ConfigError> {
         .iter()
         .flat_map(|p| p.keys.iter().copied())
         .chain(LEGACY_ALIASES.iter().copied())
+        .chain(RETIRED_KEYS.iter().copied())
         .collect();
     let mut unknown: Vec<&str> = raw
         .as_object()

@@ -237,16 +237,6 @@
         "window_resize": null
       }
     },
-    "spawn_at_startup": {
-      "type": "array",
-      "default": [],
-      "items": {
-        "type": "array",
-        "items": {
-          "type": "string"
-        }
-      }
-    },
     "window_rules": {
       "type": "array",
       "default": [],
