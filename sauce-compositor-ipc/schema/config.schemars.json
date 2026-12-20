@@ -33,16 +33,6 @@
         "suppress_gestures": true
       }
     },
-    "glass": {
-      "$ref": "#/$defs/GlassConfig",
-      "default": {
-        "enabled": true,
-        "noise": 0.019999999552965164,
-        "offset": 3.0,
-        "passes": 3,
-        "saturation": 1.5
-      }
-    },
     "input": {
       "$ref": "#/$defs/InputConfig",
       "default": {
@@ -3618,38 +3608,6 @@
         "suppress_gestures": {
           "type": "boolean",
           "default": true
-        }
-      }
-    },
-    "GlassConfig": {
-      "description": "Background blur / glass effect configuration.",
-      "type": "object",
-      "properties": {
-        "enabled": {
-          "type": "boolean",
-          "default": true
-        },
-        "noise": {
-          "type": "number",
-          "format": "float",
-          "default": 0.019999999552965164
-        },
-        "offset": {
-          "type": "number",
-          "format": "float",
-          "default": 3.0
-        },
-        "passes": {
-          "type": "integer",
-          "format": "uint8",
-          "default": 3,
-          "maximum": 255,
-          "minimum": 0
-        },
-        "saturation": {
-          "type": "number",
-          "format": "float",
-          "default": 1.5
         }
       }
     },
