@@ -177,6 +177,7 @@
         "focus_ring_width": 4.0,
         "gaps": 16.0,
         "magnetic_snap_px": 12.0,
+        "prefer_no_csd": true,
         "preset_column_widths": [
           0.3333333333333333,
           0.5,
@@ -210,10 +211,6 @@
         "carousel_mode": false,
         "zoom": 0.5
       }
-    },
-    "prefer_no_csd": {
-      "type": "boolean",
-      "default": true
     },
     "scratchpads": {
       "type": "array",
@@ -4045,6 +4042,10 @@
           "type": "number",
           "format": "double",
           "default": 12.0
+        },
+        "prefer_no_csd": {
+          "type": "boolean",
+          "default": true
         },
         "preset_column_widths": {
           "type": "array",
