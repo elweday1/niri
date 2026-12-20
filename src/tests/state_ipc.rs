@@ -1,7 +1,7 @@
 //! Unit & integration tests for JSON-RPC state management, atomic StatePatch validation,
 //! ephemeral preview/revert, atomic save/load roundtrip, rescue defaults, and BindAction::Emit.
 
-use sauce_compositor_config::{load_state_file, Action, BoundAction, Config};
+use sauce_compositor_config::{Action, BoundAction, Config};
 use sauce_compositor_ipc::{
     BindAction, BindSpec, CompositorState, GlassPatch, LayerRule, LayoutPatch, StatePatch,
     WindowRule,
@@ -14,8 +14,8 @@ fn rescue_defaults_boot_cleanly_with_terminal_and_exit_binds() {
     let (state, config) = Config::rescue_defaults();
     assert!(state.validate().is_ok());
     assert!(config.binds.0.len() >= 2);
-    assert!(state.binds.iter().any(|b| b.key == "Super+Return"));
-    assert!(state.binds.iter().any(|b| b.key == "Super+Shift+E"));
+    assert!(state.keybinds.iter().any(|b| b.key == "Super+Return"));
+    assert!(state.keybinds.iter().any(|b| b.key == "Super+Shift+E"));
 
     let mut f = Fixture::with_config(config);
     f.add_output(1, (1920, 1080));
@@ -114,9 +114,9 @@ fn committed_patch_save_and_load_atomic_roundtrip() {
     f.niri_state().apply_state_patch(commit_patch).unwrap();
     let saved_path = f.niri_state().save_committed_state().unwrap();
     assert_eq!(saved_path, state_path.display().to_string());
-    assert!(state_path.exists());
+    assert!(tmp_dir.join("layout.json").exists());
 
-    let (loaded_state, loaded_cfg) = load_state_file(&state_path).unwrap();
+    let (loaded_state, loaded_cfg) = sauce_compositor_config::load_config(&state_path).unwrap();
     assert_eq!(loaded_state.layout.gaps, 28.0);
     assert!(loaded_state.layout.border_enabled);
     assert_eq!(loaded_cfg.layout.gaps, 28.0);
@@ -153,7 +153,7 @@ fn runtime_bind_emit_and_rules_update_live_config() {
     assert!(!f
         .niri()
         .committed_state
-        .binds
+        .keybinds
         .iter()
         .any(|b| b.key == "Super+Space"));
 

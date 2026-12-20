@@ -108,7 +108,9 @@ fn write_split(json_path: &Path, state: &CompositorState) -> Result<Vec<PathBuf>
             .iter()
             .filter_map(|k| all.get(*k).map(|v| ((*k).to_owned(), v.clone())))
             .collect();
-        let text = serde_json::to_string_pretty(&Json::Object(fields))
+        let mut fields = Json::Object(fields);
+        strip_nulls(&mut fields);
+        let text = serde_json::to_string_pretty(&fields)
             .map_err(|e| ConfigError(format!("failed to encode {}: {e}", part.file)))?
             + "\n";
         let path = root.join(part.file);
@@ -167,6 +169,19 @@ pub fn load_config(json_path: &Path) -> Result<(CompositorState, Config), Config
         return Ok((state, config));
     }
     crate::load_state_file(json_path)
+}
+
+/// Removes `null` values, so unset options are left out of the files. Missing keys load as the
+/// same default, so the file means the same thing.
+fn strip_nulls(value: &mut Json) {
+    match value {
+        Json::Object(map) => {
+            map.retain(|_, v| !v.is_null());
+            map.values_mut().for_each(strip_nulls);
+        }
+        Json::Array(items) => items.iter_mut().for_each(strip_nulls),
+        _ => {}
+    }
 }
 
 fn write_atomic(path: &Path, text: &str) -> Result<(), ConfigError> {
@@ -287,3 +302,4 @@ mod tests {
         assert_eq!(loaded, expected);
     }
 }
+

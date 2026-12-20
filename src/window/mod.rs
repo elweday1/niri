@@ -73,6 +73,12 @@ pub struct ResolvedWindowRules {
     /// Whether the window should open floating.
     pub open_floating: Option<bool>,
 
+    /// Whether the window should open sticky (floating and kept across workspace switches).
+    pub sticky: Option<bool>,
+
+    /// Whether the window should open above fullscreen windows.
+    pub above_fullscreen: Option<bool>,
+
     /// Whether the window should open focused.
     pub open_focused: Option<bool>,
 
@@ -290,6 +296,14 @@ impl ResolvedWindowRules {
                     resolved.open_floating = Some(x);
                 }
 
+                if let Some(x) = rule.sticky {
+                    resolved.sticky = Some(x);
+                }
+
+                if let Some(x) = rule.above_fullscreen {
+                    resolved.above_fullscreen = Some(x);
+                }
+
                 if let Some(x) = rule.open_focused {
                     resolved.open_focused = Some(x);
                 }
@@ -408,6 +422,10 @@ impl ResolvedWindowRules {
     }
 
     pub fn compute_open_floating(&self, toplevel: &ToplevelSurface) -> bool {
+        if self.sticky == Some(true) {
+            return true;
+        }
+
         if let Some(res) = self.open_floating {
             return res;
         }

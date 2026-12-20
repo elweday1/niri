@@ -370,6 +370,8 @@ impl Mapped {
         popup_open_anim.off |= config.animations.off;
         let mut popup_close_anim = config.animations.popup_close.anim;
         popup_close_anim.off |= config.animations.off;
+        let is_sticky = rules.sticky == Some(true);
+        let above_fullscreen = rules.above_fullscreen == Some(true);
         let mut rv = Self {
             window,
             id: MappedId::next(),
@@ -384,8 +386,8 @@ impl Mapped {
             is_focused: false,
             is_active_in_column: true,
             is_floating: false,
-            is_sticky: false,
-            above_fullscreen: false,
+            is_sticky,
+            above_fullscreen,
             is_minimized: false,
             is_window_cast_target: false,
             ignore_opacity_window_rule: false,

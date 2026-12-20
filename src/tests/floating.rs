@@ -1354,3 +1354,16 @@ fn repeated_size_request() {
         @""
     );
 }
+
+#[test]
+fn sticky_window_rule_applies_on_map() {
+    let mut config = Config::default();
+    let mut rule = sauce_compositor_config::WindowRule::default();
+    rule.sticky = Some(true);
+    config.window_rules.push(rule);
+    let (mut f, _id, _surface) = set_up_with_config(config);
+
+    let focused = f.niri().layout.focus().unwrap();
+    assert!(focused.is_sticky());
+    assert!(focused.is_floating());
+}
