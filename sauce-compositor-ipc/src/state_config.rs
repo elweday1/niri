@@ -1292,6 +1292,29 @@ pub enum ShaderSlot {
     BlurKernel,
 }
 
+/// Schema for the slot map: one property per slot, keyed by its serialized name.
+#[cfg(feature = "json-schema")]
+fn shader_slots_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    let spec = generator.subschema_for::<ShaderProgramSpec>();
+    let properties: serde_json::Map<String, serde_json::Value> = ShaderSlot::ALL
+        .iter()
+        .map(|slot| {
+            let key = serde_json::to_value(slot)
+                .ok()
+                .and_then(|v| v.as_str().map(str::to_owned))
+                .expect("shader slots serialize as strings");
+            (key, serde_json::to_value(&spec).expect("schema serializes"))
+        })
+        .collect();
+    serde_json::json!({
+        "type": "object",
+        "properties": properties,
+        "additionalProperties": false,
+    })
+    .try_into()
+    .expect("shader slot schema is valid")
+}
+
 impl ShaderSlot {
     pub const ALL: [Self; 7] = [
         Self::Backdrop,
@@ -1485,6 +1508,7 @@ pub struct ShaderConfig {
     pub layer_close: Option<String>,
     pub backdrop: Option<String>,
     pub surface: Option<String>,
+    #[cfg_attr(feature = "json-schema", schemars(schema_with = "shader_slots_schema"))]
     pub slots: BTreeMap<ShaderSlot, ShaderProgramSpec>,
 }
 

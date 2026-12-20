@@ -4348,9 +4348,30 @@
         },
         "slots": {
           "type": "object",
-          "additionalProperties": {
-            "$ref": "#/$defs/ShaderProgramSpec"
+          "properties": {
+            "Backdrop": {
+              "$ref": "#/$defs/ShaderProgramSpec"
+            },
+            "BlurKernel": {
+              "$ref": "#/$defs/ShaderProgramSpec"
+            },
+            "ClipMask": {
+              "$ref": "#/$defs/ShaderProgramSpec"
+            },
+            "FocusRing": {
+              "$ref": "#/$defs/ShaderProgramSpec"
+            },
+            "PostProcess": {
+              "$ref": "#/$defs/ShaderProgramSpec"
+            },
+            "UnfocusedWindow": {
+              "$ref": "#/$defs/ShaderProgramSpec"
+            },
+            "Window": {
+              "$ref": "#/$defs/ShaderProgramSpec"
+            }
           },
+          "additionalProperties": false,
           "default": {}
         },
         "surface": {
