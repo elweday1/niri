@@ -33,10 +33,10 @@ pub const PARTS: &[Part] = &[
 const LEGACY_ALIASES: &[&str] = &["binds"];
 
 /// Keys that were removed from the config. They are dropped when migrating, not refused.
-const RETIRED_KEYS: &[&str] = &["spawn_at_startup", "glass"];
+const RETIRED_KEYS: &[&str] = &["spawn_at_startup"];
 
 /// Top-level keys that moved into another section. Migration moves the value.
-const MOVED_KEYS: &[&str] = &["prefer_no_csd"];
+const MOVED_KEYS: &[&str] = &["prefer_no_csd", "glass"];
 
 fn root_of(json_path: &Path) -> PathBuf {
     json_path.parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from("."))
@@ -172,6 +172,15 @@ pub fn migrate_legacy(json_path: &Path) -> Result<bool, ConfigError> {
                 layout.entry("prefer_no_csd").or_insert(value);
             }
         }
+        if let Some(glass) = obj.remove("glass") {
+            let shaders = obj.entry("shaders").or_insert_with(|| Json::Object(Map::new()));
+            if let Some(shaders) = shaders.as_object_mut() {
+                let slots = shaders.entry("slots").or_insert_with(|| Json::Object(Map::new()));
+                if let Some(slots) = slots.as_object_mut() {
+                    slots.entry("Backdrop").or_insert_with(|| backdrop_from_glass(&glass));
+                }
+            }
+        }
     }
     let migrated = serde_json::to_string(&migrated).map_err(|e| ConfigError(format!("failed to encode state: {e}")))?;
     let (state, _) = Config::from_json_str(&migrated)?;
@@ -179,6 +188,24 @@ pub fn migrate_legacy(json_path: &Path) -> Result<bool, ConfigError> {
     fs::rename(json_path, json_path.with_extension("json.migrated"))
         .map_err(|e| ConfigError(format!("migrated, but could not rename {}: {e}", json_path.display())))?;
     Ok(true)
+}
+
+/// Moves the retired `glass` section into the Backdrop shader slot's uniforms, so the tuning
+/// carries over.
+fn backdrop_from_glass(glass: &Json) -> Json {
+    let field = |key: &str, default: Json| glass.get(key).cloned().unwrap_or(default);
+    serde_json::json!({
+        "source": null,
+        "path": null,
+        "pad": 0.0,
+        "enabled": field("enabled", Json::Bool(true)),
+        "uniforms": {
+            "passes": { "Int": field("passes", Json::from(3)) },
+            "offset": { "Float": field("offset", Json::from(3.0)) },
+            "noise": { "Float": field("noise", Json::from(0.02)) },
+            "saturation": { "Float": field("saturation", Json::from(1.5)) }
+        }
+    })
 }
 
 /// Loads whichever layout is present: the split files when any exist, else `state.json`.
@@ -291,13 +318,19 @@ mod tests {
     }
 
     #[test]
-    fn retired_glass_and_spawn_keys_migrate_away() {
-        let dir = tmp_dir("retired");
+    fn glass_moves_into_backdrop_uniforms_and_spawn_is_dropped() {
+        let dir = tmp_dir("glass");
         let json = dir.join("state.json");
-        fs::write(&json, r#"{"glass": {"passes": 2}, "spawn_at_startup": [["foo"]]}"#).unwrap();
+        fs::write(
+            &json,
+            r#"{"glass": {"enabled": true, "passes": 2, "offset": 1.65, "noise": 0.02, "saturation": 1.5}, "spawn_at_startup": [["foo"]]}"#,
+        )
+        .unwrap();
         assert!(migrate_legacy(&json).unwrap());
-        let (state, _) = load_config(&json).unwrap();
-        assert!(state.shaders.slots.is_empty());
+        let (_, config) = load_config(&json).unwrap();
+        assert_eq!(config.blur.passes, 2);
+        assert!((config.blur.offset - 1.65).abs() < 1e-6);
+        assert!(!config.blur.off);
     }
 
     #[test]
@@ -327,7 +360,11 @@ mod tests {
         assert!(migrate_legacy(&json).unwrap());
         assert!(dir.join("state.json.migrated").is_file());
         assert!(!json.exists());
-        let (loaded, _) = load_config(&json).unwrap();
+        let glass_passes = raw["glass"]["passes"].as_u64().unwrap();
+        let (mut loaded, loaded_cfg) = load_config(&json).unwrap();
+        assert_eq!(u64::from(loaded_cfg.blur.passes), glass_passes);
+        // Glass moved into the Backdrop slot during migration; compare everything else.
+        loaded.shaders.slots.remove(&sauce_compositor_ipc::ShaderSlot::Backdrop);
         let (expected, _) = Config::from_json_str(&serde_json::to_string(&raw).unwrap()).unwrap();
         assert_eq!(loaded, expected);
     }

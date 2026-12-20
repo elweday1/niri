@@ -545,6 +545,8 @@ pub fn convert_state_to_config(state: &CompositorState) -> Result<Config, Config
         config.window_rules.push(wr);
     }
 
+    config.blur = blur_from_state(state)?;
+
     // Misc
     config.prefer_no_csd = state.layout.prefer_no_csd;
     config.environment = Environment(
@@ -629,6 +631,50 @@ fn convert_shader_rule(spec: &ShaderProgramSpec) -> Result<CustomShaderRule, Con
         preserves_alpha: None,
         params,
     })
+}
+
+/// Blur tuning is the Backdrop shader slot's uniforms. Without that slot the built-in defaults
+/// apply, and a disabled slot turns blur off.
+fn blur_from_state(state: &CompositorState) -> Result<crate::appearance::Blur, ConfigError> {
+    let mut blur = crate::appearance::Blur::default();
+    let Some(spec) = state.shaders.slots.get(&ShaderSlot::Backdrop) else {
+        return Ok(blur);
+    };
+    blur.off = !spec.enabled;
+    if let Some(passes) = backdrop_number(spec, "passes")? {
+        if passes.fract() != 0.0 || !(0.0..=16.0).contains(&passes) {
+            return Err(ConfigError(format!("Backdrop passes must be an integer in 0..=16, got {passes}")));
+        }
+        blur.passes = passes as u8;
+    }
+    if let Some(offset) = backdrop_number(spec, "offset")? {
+        if !(0.0..=64.0).contains(&offset) {
+            return Err(ConfigError(format!("Backdrop offset must be in 0..=64, got {offset}")));
+        }
+        blur.offset = offset;
+    }
+    if let Some(noise) = backdrop_number(spec, "noise")? {
+        if !(0.0..=1.0).contains(&noise) {
+            return Err(ConfigError(format!("Backdrop noise must be in 0..=1, got {noise}")));
+        }
+        blur.noise = noise;
+    }
+    if let Some(saturation) = backdrop_number(spec, "saturation")? {
+        if !(0.0..=4.0).contains(&saturation) {
+            return Err(ConfigError(format!("Backdrop saturation must be in 0..=4, got {saturation}")));
+        }
+        blur.saturation = saturation;
+    }
+    Ok(blur)
+}
+
+fn backdrop_number(spec: &ShaderProgramSpec, name: &str) -> Result<Option<f64>, ConfigError> {
+    match spec.uniforms.get(name) {
+        None => Ok(None),
+        Some(sauce_compositor_ipc::UniformValue::Float(v)) => Ok(Some(f64::from(*v))),
+        Some(sauce_compositor_ipc::UniformValue::Int(v)) => Ok(Some(f64::from(*v))),
+        Some(_) => Err(ConfigError(format!("Backdrop uniform '{name}' must be a number"))),
+    }
 }
 
 fn convert_shader_slot_to_effect(
