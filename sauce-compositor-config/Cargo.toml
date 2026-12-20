@@ -9,8 +9,6 @@ repository.workspace = true
 
 [dependencies]
 bitflags.workspace = true
-prost-reflect = { version = "0.16", features = ["text-format"] }
-serde.workspace = true
 csscolorparser = "0.8"
 regex = "1.13.1"
 sauce-compositor-ipc = { version = "26.4.0", path = "../sauce-compositor-ipc" }
@@ -18,7 +16,3 @@ serde_json.workspace = true
 smithay = { workspace = true, features = ["backend_libinput"] }
 tracing.workspace = true
 tracy-client.workspace = true
-
-[build-dependencies]
-protox = "0.10"
-prost = "0.14"

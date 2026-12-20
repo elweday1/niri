@@ -1,7 +1,7 @@
-//! Multi-file textproto layout for the compositor config.
+//! Multi-file JSON layout for the compositor config.
 //!
-//! The config is a set of textproto files in one directory next to `state.json`, grouped by
-//! topic. Each file is a partial `CompositorState`. Missing files mean defaults. Only files whose
+//! The config is a set of JSON files in one directory next to `state.json`, grouped by topic.
+//! Each file is a partial `CompositorState`. Missing files mean defaults. Only files whose
 //! content changed are rewritten, and every write is atomic (temp file + rename).
 
 use std::collections::HashSet;
@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use sauce_compositor_ipc::CompositorState;
 use serde_json::{Map, Value as Json};
 
-use crate::{textproto, Config, ConfigError};
+use crate::{Config, ConfigError};
 
 /// One file of the split layout and the serde keys it holds.
 pub struct Part {
@@ -21,13 +21,13 @@ pub struct Part {
 }
 
 pub const PARTS: &[Part] = &[
-    Part { file: "keybinds.txtpb", keys: &["keybinds"] },
-    Part { file: "rules.txtpb", keys: &["window_rules", "layer_rules"] },
-    Part { file: "layout.txtpb", keys: &["layout", "input", "overview", "gaming_mode"] },
-    Part { file: "appearance.txtpb", keys: &["shaders", "animations", "glass"] },
-    Part { file: "startup.txtpb", keys: &["spawn_at_startup", "prefer_no_csd"] },
-    Part { file: "outputs.txtpb", keys: &["outputs"] },
-    Part { file: "session.txtpb", keys: &["workspaces", "scratchpads", "environment"] },
+    Part { file: "keybinds.json", keys: &["keybinds"] },
+    Part { file: "rules.json", keys: &["window_rules", "layer_rules"] },
+    Part { file: "layout.json", keys: &["layout", "input", "overview", "gaming_mode"] },
+    Part { file: "appearance.json", keys: &["shaders", "animations", "glass"] },
+    Part { file: "startup.json", keys: &["spawn_at_startup", "prefer_no_csd"] },
+    Part { file: "outputs.json", keys: &["outputs"] },
+    Part { file: "session.json", keys: &["workspaces", "scratchpads", "environment"] },
 ];
 
 /// Keys of the legacy `state.json` that are still understood on load.
@@ -37,7 +37,7 @@ fn root_of(json_path: &Path) -> PathBuf {
     json_path.parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from("."))
 }
 
-/// True when any textproto file of the layout exists next to `json_path`.
+/// True when any file of the layout exists next to `json_path`.
 pub fn has_split(json_path: &Path) -> bool {
     let root = root_of(json_path);
     PARTS.iter().any(|p| root.join(p.file).is_file())
@@ -48,7 +48,7 @@ pub fn has_config(json_path: &Path) -> bool {
     has_split(json_path) || json_path.is_file()
 }
 
-/// Loads the textproto layout. Missing files fall back to defaults; a field in the wrong file is
+/// Loads the multi-file layout. Missing files fall back to defaults; a field in the wrong file is
 /// an error, so a keybind can't quietly end up in `layout.txtpb`.
 pub fn load_split(json_path: &Path) -> Result<CompositorState, ConfigError> {
     let root = root_of(json_path);
@@ -60,9 +60,10 @@ pub fn load_split(json_path: &Path) -> Result<CompositorState, ConfigError> {
             Err(e) if e.kind() == ErrorKind::NotFound => continue,
             Err(e) => return Err(ConfigError(format!("failed to read {}: {e}", path.display()))),
         };
-        let fields = textproto::parse_partial(&text).map_err(|e| ConfigError(format!("{}: {}", path.display(), e.0)))?;
-        let Json::Object(fields) = fields else {
-            return Err(ConfigError(format!("{}: expected fields", path.display())));
+        let Json::Object(fields) = serde_json::from_str::<Json>(&text)
+            .map_err(|e| ConfigError(format!("{}: invalid JSON: {e}", path.display())))?
+        else {
+            return Err(ConfigError(format!("{}: expected an object", path.display())));
         };
         for (key, value) in fields {
             if !part.keys.contains(&key.as_str()) {
@@ -107,7 +108,9 @@ fn write_split(json_path: &Path, state: &CompositorState) -> Result<Vec<PathBuf>
             .iter()
             .filter_map(|k| all.get(*k).map(|v| ((*k).to_owned(), v.clone())))
             .collect();
-        let text = textproto::format_partial(&Json::Object(fields))?;
+        let text = serde_json::to_string_pretty(&Json::Object(fields))
+            .map_err(|e| ConfigError(format!("failed to encode {}: {e}", part.file)))?
+            + "\n";
         let path = root.join(part.file);
         if fs::read_to_string(&path).ok().as_deref() == Some(text.as_str()) {
             continue;
@@ -156,7 +159,7 @@ pub fn migrate_legacy(json_path: &Path) -> Result<bool, ConfigError> {
     Ok(true)
 }
 
-/// Loads whichever layout is present: the textproto files when any exist, else the JSON file.
+/// Loads whichever layout is present: the split files when any exist, else `state.json`.
 pub fn load_config(json_path: &Path) -> Result<(CompositorState, Config), ConfigError> {
     if has_split(json_path) {
         let state = load_split(json_path)?;
@@ -170,7 +173,7 @@ fn write_atomic(path: &Path, text: &str) -> Result<(), ConfigError> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| ConfigError(format!("failed to create {}: {e}", parent.display())))?;
     }
-    let tmp = path.with_extension("txtpb.tmp");
+    let tmp = path.with_extension("json.tmp");
     {
         let mut file = fs::File::create(&tmp).map_err(|e| ConfigError(format!("failed to create {}: {e}", tmp.display())))?;
         file.write_all(text.as_bytes())
@@ -230,14 +233,14 @@ mod tests {
         ));
         let written = save_split(&json, &state).unwrap();
         assert_eq!(written.len(), 1);
-        assert!(written[0].ends_with("keybinds.txtpb"));
+        assert!(written[0].ends_with("keybinds.json"));
     }
 
     #[test]
     fn field_in_wrong_file_is_rejected() {
         let dir = tmp_dir("misplaced");
         let json = dir.join("state.json");
-        fs::write(dir.join("keybinds.txtpb"), "layout { gaps: 12.0 }\n").unwrap();
+        fs::write(dir.join("keybinds.json"), r#"{"layout": {}}"#).unwrap();
         let err = load_split(&json).unwrap_err();
         assert!(err.to_string().contains("does not belong"), "{err}");
     }
@@ -249,7 +252,7 @@ mod tests {
         fs::write(&json, "{}").unwrap();
         let err = save_split(&json, &CompositorState::rescue_defaults()).unwrap_err();
         assert!(err.to_string().contains("not been migrated"), "{err}");
-        assert!(!dir.join("keybinds.txtpb").exists());
+        assert!(!dir.join("keybinds.json").exists());
     }
 
     #[test]
@@ -259,7 +262,7 @@ mod tests {
         fs::write(&json, r#"{"gestures": {"bindings": []}}"#).unwrap();
         let err = migrate_legacy(&json).unwrap_err();
         assert!(err.to_string().contains("gestures"), "{err}");
-        assert!(!dir.join("keybinds.txtpb").exists());
+        assert!(!dir.join("keybinds.json").exists());
         assert!(json.is_file());
     }
 
