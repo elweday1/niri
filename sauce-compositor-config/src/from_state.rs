@@ -545,7 +545,6 @@ pub fn convert_state_to_config(state: &CompositorState) -> Result<Config, Config
         config.window_rules.push(wr);
     }
 
-
     // Misc
     config.prefer_no_csd = state.layout.prefer_no_csd;
     config.environment = Environment(
