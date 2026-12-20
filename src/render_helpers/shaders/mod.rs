@@ -12,7 +12,7 @@ use smithay::backend::renderer::FrameContext as _;
 
 use super::renderer::NiriRenderer;
 use super::shader_element::ShaderProgram;
-use crate::render_helpers::blur::BlurProgram;
+use crate::render_helpers::blur::{user_blur_pass_sources, BlurProgram};
 
 pub struct Shaders {
     pub border: Option<ShaderProgram>,
@@ -21,7 +21,10 @@ pub struct Shaders {
     pub postprocess_and_clip: Option<GlesTexProgram>,
     pub resize: Option<ShaderProgram>,
     pub gradient_fade: Option<GlesTexProgram>,
-    pub blur: Option<BlurProgram>,
+    pub blur: RefCell<Option<BlurProgram>>,
+    pub blur_generation: Cell<u64>,
+    /// Kernel source the current `blur` program was built from; `None` for the built-in blur.
+    pub blur_kernel_source: RefCell<Option<String>>,
     pub custom_resize: RefCell<Option<ShaderProgram>>,
     pub custom_close: RefCell<Option<ShaderProgram>>,
     pub custom_open: RefCell<Option<ShaderProgram>>,
@@ -178,7 +181,9 @@ impl Shaders {
             postprocess_and_clip,
             resize,
             gradient_fade,
-            blur,
+            blur: RefCell::new(blur),
+            blur_generation: Cell::new(0),
+            blur_kernel_source: RefCell::new(None),
             custom_resize: RefCell::new(None),
             custom_close: RefCell::new(None),
             custom_open: RefCell::new(None),
@@ -764,7 +769,40 @@ pub fn get_or_compile_surface_effect(
 
 /// Pre-compile all custom backdrop/surface shaders referenced in `config` and destroy stale
 /// GPU programs from previous config reloads so live shader iteration leaks zero GL objects.
+/// Swaps the blur program for one built from a user kernel, or back to the built-in blur. A kernel
+/// that fails to compile keeps the built-in blur.
+pub fn sync_blur_kernel(renderer: &mut GlesRenderer, kernel: Option<&str>) {
+    let current = Shaders::get(renderer).blur_kernel_source.borrow().clone();
+    if current.as_deref() == kernel {
+        return;
+    }
+
+    let user = kernel.map(|src| {
+        user_blur_pass_sources(src)
+            .and_then(|(down, up)| BlurProgram::compile_sources(renderer, &down, &up))
+    });
+    let program = match user {
+        Some(Ok(program)) => Some(program),
+        Some(Err(err)) => {
+            warn!("blur kernel rejected, using the built-in blur: {err:?}");
+            BlurProgram::compile(renderer).ok()
+        }
+        None => BlurProgram::compile(renderer).ok(),
+    };
+
+    let shaders = Shaders::get(renderer);
+    *shaders.blur_kernel_source.borrow_mut() = kernel.map(str::to_owned);
+    if let Some(program) = program {
+        // Old programs are not deleted: a `Blur` still holding one would otherwise use a
+        // deleted program. Each kernel change leaks one program until restart.
+        shaders.blur.replace(Some(program));
+        shaders.blur_generation.set(shaders.blur_generation.get() + 1);
+    }
+}
+
 pub fn sync_custom_effect_programs(renderer: &mut GlesRenderer, config: &Config) {
+    sync_blur_kernel(renderer, config.blur_kernel.as_deref());
+
     let mut backdrop_effects: HashMap<u64, CustomShaderEffect> = HashMap::new();
     let mut surface_effects: HashMap<u64, CustomShaderEffect> = HashMap::new();
 

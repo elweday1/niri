@@ -15,6 +15,8 @@ use crate::render_helpers::shaders::Shaders;
 #[derive(Debug)]
 pub struct Blur {
     program: BlurProgram,
+    /// Generation of `program`. A new kernel bumps the generation, so `Blur` is recreated.
+    generation: u64,
     /// Context ID of the renderer that created the program and the textures.
     renderer_context_id: ContextId<GlesTexture>,
     /// Output texture followed by intermediate textures, large to small.
@@ -83,20 +85,24 @@ unsafe fn compile_program(
 
 impl BlurProgram {
     pub fn compile(renderer: &mut GlesRenderer) -> anyhow::Result<Self> {
+        Self::compile_sources(
+            renderer,
+            include_str!("shaders/blur_down.frag"),
+            include_str!("shaders/blur_up.frag"),
+        )
+    }
+
+    pub fn compile_sources(
+        renderer: &mut GlesRenderer,
+        down_src: &str,
+        up_src: &str,
+    ) -> anyhow::Result<Self> {
         renderer
             .with_context(move |gl| unsafe {
-                let down = compile_program(
-                    gl,
-                    include_str!("shaders/blur_down.frag"),
-                    c"is_first_pass",
-                )
-                .context("error compiling blur_down shader")?;
-                let up = compile_program(
-                    gl,
-                    include_str!("shaders/blur_up.frag"),
-                    c"is_last_pass",
-                )
-                .context("error compiling blur_up shader")?;
+                let down = compile_program(gl, down_src, c"is_first_pass")
+                    .context("error compiling blur_down shader")?;
+                let up = compile_program(gl, up_src, c"is_last_pass")
+                    .context("error compiling blur_up shader")?;
                 Ok(Self(Rc::new(BlurProgramInner { down, up })))
             })
             .context("error making GL context current")?
@@ -113,14 +119,20 @@ impl BlurProgram {
 impl Blur {
     pub fn new(renderer: &mut GlesRenderer) -> Option<Self> {
         let shaders = Shaders::get(renderer);
-        let program = shaders.blur.clone()?;
+        let program = shaders.blur.borrow().clone()?;
+        let generation = shaders.blur_generation.get();
         let use_fp16 = shaders.supports_fp16_blur;
         Some(Self {
             program,
+            generation,
             renderer_context_id: renderer.context_id(),
             textures: Vec::new(),
             use_fp16,
         })
+    }
+
+    pub fn generation(&self) -> u64 {
+        self.generation
     }
 
     pub fn uses_fp16(&self) -> bool {

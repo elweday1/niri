@@ -13,6 +13,7 @@ use smithay::utils::{Buffer, Logical, Physical, Scale, Size, Transform};
 
 use crate::niri::OutputRenderElements;
 use crate::render_helpers::blur::{Blur, BlurOptions};
+use crate::render_helpers::shaders::Shaders;
 
 #[derive(Debug)]
 pub struct EffectBuffer {
@@ -272,6 +273,9 @@ impl EffectBuffer {
         if let Some(blur) = &self.blur {
             if blur.context_id() != renderer.context_id() {
                 debug!("recreating blur: renderer changed");
+                self.blur = None;
+            } else if blur.generation() != Shaders::get(renderer).blur_generation.get() {
+                debug!("recreating blur: blur kernel changed");
                 self.blur = None;
             }
         }
