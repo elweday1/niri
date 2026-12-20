@@ -23,6 +23,8 @@ pub struct Shaders {
     pub gradient_fade: Option<GlesTexProgram>,
     pub blur: RefCell<Option<BlurProgram>>,
     pub blur_generation: Cell<u64>,
+    /// Superseded blur programs kept alive until every `Blur` holding an `Rc` drops it.
+    pub retired_blur: RefCell<Vec<BlurProgram>>,
     /// Kernel source the current `blur` program was built from; `None` for the built-in blur.
     pub blur_kernel_source: RefCell<Option<String>>,
     pub custom_resize: RefCell<Option<ShaderProgram>>,
@@ -183,6 +185,7 @@ impl Shaders {
             gradient_fade,
             blur: RefCell::new(blur),
             blur_generation: Cell::new(0),
+            retired_blur: RefCell::new(Vec::new()),
             blur_kernel_source: RefCell::new(None),
             custom_resize: RefCell::new(None),
             custom_close: RefCell::new(None),
@@ -767,11 +770,40 @@ pub fn get_or_compile_surface_effect(
     compiled
 }
 
+/// Destroy any retired blur programs that are no longer referenced by any `Blur` instance.
+pub fn reap_retired_blur_programs(renderer: &mut GlesRenderer) {
+    let to_destroy: Vec<BlurProgram> = {
+        let shaders = Shaders::get(renderer);
+        let mut retired = shaders.retired_blur.borrow_mut();
+        if retired.is_empty() {
+            return;
+        }
+        let mut ready = Vec::new();
+        let mut i = 0;
+        while i < retired.len() {
+            if retired[i].strong_count() == 1 {
+                ready.push(retired.swap_remove(i));
+            } else {
+                i += 1;
+            }
+        }
+        ready
+    };
+
+    for program in to_destroy {
+        if let Err(err) = program.destroy(renderer) {
+            warn!("error destroying retired blur program: {err:?}");
+        }
+    }
+}
+
 /// Pre-compile all custom backdrop/surface shaders referenced in `config` and destroy stale
 /// GPU programs from previous config reloads so live shader iteration leaks zero GL objects.
 /// Swaps the blur program for one built from a user kernel, or back to the built-in blur. A kernel
 /// that fails to compile keeps the built-in blur.
 pub fn sync_blur_kernel(renderer: &mut GlesRenderer, kernel: Option<&str>) {
+    reap_retired_blur_programs(renderer);
+
     let current = Shaders::get(renderer).blur_kernel_source.borrow().clone();
     if current.as_deref() == kernel {
         return;
@@ -790,14 +822,18 @@ pub fn sync_blur_kernel(renderer: &mut GlesRenderer, kernel: Option<&str>) {
         None => BlurProgram::compile(renderer).ok(),
     };
 
-    let shaders = Shaders::get(renderer);
-    *shaders.blur_kernel_source.borrow_mut() = kernel.map(str::to_owned);
-    if let Some(program) = program {
-        // Old programs are not deleted: a `Blur` still holding one would otherwise use a
-        // deleted program. Each kernel change leaks one program until restart.
-        shaders.blur.replace(Some(program));
-        shaders.blur_generation.set(shaders.blur_generation.get() + 1);
+    {
+        let shaders = Shaders::get(renderer);
+        *shaders.blur_kernel_source.borrow_mut() = kernel.map(str::to_owned);
+        if let Some(program) = program {
+            if let Some(prev) = shaders.blur.replace(Some(program)) {
+                shaders.retired_blur.borrow_mut().push(prev);
+            }
+            shaders.blur_generation.set(shaders.blur_generation.get() + 1);
+        }
     }
+
+    reap_retired_blur_programs(renderer);
 }
 
 pub fn sync_custom_effect_programs(renderer: &mut GlesRenderer, config: &Config) {

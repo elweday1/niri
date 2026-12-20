@@ -108,16 +108,24 @@ impl BlurProgram {
             .context("error making GL context current")?
     }
 
+    pub fn strong_count(&self) -> usize {
+        Rc::strong_count(&self.0)
+    }
+
     pub fn destroy(self, renderer: &mut GlesRenderer) -> Result<(), GlesError> {
+        let Ok(inner) = Rc::try_unwrap(self.0) else {
+            return Ok(());
+        };
         renderer.with_context(move |gl| unsafe {
-            gl.DeleteProgram(self.0.down.program);
-            gl.DeleteProgram(self.0.up.program);
+            gl.DeleteProgram(inner.down.program);
+            gl.DeleteProgram(inner.up.program);
         })
     }
 }
 
 impl Blur {
     pub fn new(renderer: &mut GlesRenderer) -> Option<Self> {
+        crate::render_helpers::shaders::reap_retired_blur_programs(renderer);
         let shaders = Shaders::get(renderer);
         let program = shaders.blur.borrow().clone()?;
         let generation = shaders.blur_generation.get();
