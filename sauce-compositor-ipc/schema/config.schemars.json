@@ -239,6 +239,7 @@
       }
     }
   },
+  "additionalProperties": false,
   "$defs": {
     "Action": {
       "description": "Actions that niri can perform.",
@@ -3427,7 +3428,8 @@
           "format": "double",
           "default": 1.0
         }
-      }
+      },
+      "additionalProperties": false
     },
     "AutoTabConfig": {
       "description": "Scrollable-tiling layout configuration.",
@@ -3449,7 +3451,8 @@
           "type": "boolean",
           "default": false
         }
-      }
+      },
+      "additionalProperties": false
     },
     "BindAction": {
       "description": "Action executed when a [`BindSpec`] is triggered.",
@@ -3583,7 +3586,8 @@
           "format": "double",
           "default": 0.0
         }
-      }
+      },
+      "additionalProperties": false
     },
     "GamingModeConfig": {
       "description": "Automatic / manual Gaming Mode configuration.",
@@ -3609,7 +3613,8 @@
           "type": "boolean",
           "default": true
         }
-      }
+      },
+      "additionalProperties": false
     },
     "InputConfig": {
       "description": "Input device and keyboard configuration.",
@@ -3740,7 +3745,8 @@
           "type": "string",
           "default": ""
         }
-      }
+      },
+      "additionalProperties": false
     },
     "Layer": {
       "description": "A layer-shell layer.",
@@ -3923,7 +3929,8 @@
             "null"
           ]
         }
-      }
+      },
+      "additionalProperties": false
     },
     "LayoutConfig": {
       "type": "object",
@@ -4058,7 +4065,8 @@
           "type": "boolean",
           "default": true
         }
-      }
+      },
+      "additionalProperties": false
     },
     "LayoutSwitchTarget": {
       "description": "Layout to switch to.",
@@ -4156,7 +4164,8 @@
           "type": "boolean",
           "default": false
         }
-      }
+      },
+      "additionalProperties": false
     },
     "OverviewConfig": {
       "description": "Consolidated multi-monitor carousel overview configuration.",
@@ -4171,7 +4180,8 @@
           "format": "double",
           "default": 0.5
         }
-      }
+      },
+      "additionalProperties": false
     },
     "PositionChange": {
       "description": "Change in floating window position.",
@@ -4294,7 +4304,8 @@
           "format": "double",
           "default": 0.75
         }
-      }
+      },
+      "additionalProperties": false
     },
     "ScratchpadEdge": {
       "description": "Slide-in edge for a named scratchpad.",
@@ -4402,7 +4413,8 @@
           ],
           "default": null
         }
-      }
+      },
+      "additionalProperties": false
     },
     "ShaderProgramSpec": {
       "description": "Declarative specification for a programmable GLSL shader bound to a [`ShaderSlot`].",
@@ -4438,7 +4450,8 @@
           },
           "default": {}
         }
-      }
+      },
+      "additionalProperties": false
     },
     "SizeChange": {
       "description": "Change in window or column size.",
@@ -4525,7 +4538,8 @@
           "format": "double",
           "default": 0.0
         }
-      }
+      },
+      "additionalProperties": false
     },
     "UniformValue": {
       "description": "Typed GLSL uniform value pushed over JSON-RPC.",
@@ -4853,7 +4867,8 @@
             "null"
           ]
         }
-      }
+      },
+      "additionalProperties": false
     },
     "WorkspaceConfig": {
       "description": "Named workspace configuration (supports hidden workspaces and per-workspace layout modes).",
@@ -4871,7 +4886,8 @@
           "type": "string",
           "default": ""
         }
-      }
+      },
+      "additionalProperties": false
     },
     "WorkspaceLayoutMode": {
       "description": "Per-workspace hybrid layout mode (`niri` + `biri` + `tiri`).",
