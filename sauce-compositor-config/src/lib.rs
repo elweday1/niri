@@ -54,6 +54,7 @@ pub struct Config {
     pub input: Input,
     pub outputs: Outputs,
     pub layout: Layout,
+    pub blur_kernel: Option<String>,
     pub prefer_no_csd: bool,
     pub cursor: Cursor,
     pub screenshot_path: ScreenshotPath,

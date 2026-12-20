@@ -547,6 +547,7 @@ pub fn convert_state_to_config(state: &CompositorState) -> Result<Config, Config
     }
 
     config.blur = blur_from_state(state)?;
+    config.blur_kernel = blur_kernel_from_state(state)?;
 
     // Misc
     config.prefer_no_csd = state.layout.prefer_no_csd;
@@ -669,6 +670,29 @@ fn blur_from_state(state: &CompositorState) -> Result<crate::appearance::Blur, C
     Ok(blur)
 }
 
+/// GLSL for the blur kernel, from the BlurKernel slot. The renderer checks that it is a valid
+/// kernel and falls back to the built-in blur if not.
+fn blur_kernel_from_state(state: &CompositorState) -> Result<Option<String>, ConfigError> {
+    let Some(spec) = state.shaders.slots.get(&ShaderSlot::BlurKernel) else {
+        return Ok(None);
+    };
+    spec.validate().map_err(ConfigError)?;
+    if !spec.enabled {
+        return Ok(None);
+    }
+    if let Some(ref source) = spec.source {
+        return Ok(Some(source.clone()));
+    }
+    if let Some(ref path) = spec.path {
+        let resolved = expand_home_path(PathBuf::from(path));
+        let text = std::fs::read_to_string(&resolved).map_err(|e| {
+            ConfigError(format!("failed to read blur kernel '{}': {e}", resolved.display()))
+        })?;
+        return Ok(Some(text));
+    }
+    Ok(None)
+}
+
 fn backdrop_number(spec: &ShaderProgramSpec, name: &str) -> Result<Option<f64>, ConfigError> {
     match spec.uniforms.get(name) {
         None => Ok(None),
@@ -786,6 +810,22 @@ mod tests {
     use super::*;
     use sauce_compositor_ipc::{Action as IpcAction, FloatingPositionSpec};
     use std::collections::BTreeMap;
+
+    #[test]
+    fn blur_kernel_source_is_carried_into_config() {
+        let mut state = CompositorState::rescue_defaults();
+        let src = String::from("vec4 blur_kernel(vec2 uv, vec2 h, float o) { return vec4(1.0); }");
+        state.shaders.slots.insert(
+            ShaderSlot::BlurKernel,
+            ShaderProgramSpec {
+                source: Some(src.clone()),
+                ..Default::default()
+            },
+        );
+        assert_eq!(convert_state_to_config(&state).unwrap().blur_kernel, Some(src));
+        state.shaders.slots.get_mut(&ShaderSlot::BlurKernel).unwrap().enabled = false;
+        assert_eq!(convert_state_to_config(&state).unwrap().blur_kernel, None);
+    }
 
     #[test]
     fn blur_kernel_slot_adds_no_composite_rules() {
