@@ -1292,6 +1292,22 @@ impl<W: LayoutElement> Tile<W> {
             let shader_time = (self.clock.now_unadjusted().as_secs_f64() % 3600.0) as f32;
             let is_focused = self.window.is_focused();
             let is_urgent = self.window.is_urgent();
+            let frame_uniforms = crate::render_helpers::uniform_contract::FrameUniforms {
+                focused: is_focused,
+                urgent: is_urgent,
+                minimized: false,
+                floating: self.restore_to_floating,
+                workspace_index: 0,
+                cursor_distance: f32::MAX,
+                time: shader_time,
+                gesture_progress: 0.0,
+                transition_progress: fullscreen_progress as f32,
+                size: [geo.size.w as f32, geo.size.h as f32],
+                density: crate::render_helpers::uniform_contract::compute_density(
+                    self.sizing_mode.is_maximized(),
+                    1,
+                ),
+            };
 
             let clip = |elem| match elem {
                 LayoutElementRenderElement::Wayland(elem) => {
@@ -1310,6 +1326,7 @@ impl<W: LayoutElement> Tile<W> {
                             is_focused,
                             is_urgent,
                         )
+                        .with_frame_uniforms(frame_uniforms)
                         .into();
                     }
 
@@ -1353,6 +1370,7 @@ impl<W: LayoutElement> Tile<W> {
                             scale.x as f32,
                             1.,
                         )
+                        .with_frame_uniforms(frame_uniforms)
                         .with_location(geo.loc)
                         .into();
                     }
