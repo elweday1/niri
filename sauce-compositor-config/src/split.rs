@@ -25,7 +25,6 @@ pub const PARTS: &[Part] = &[
     Part { file: "rules.json", keys: &["window_rules", "layer_rules"] },
     Part { file: "layout.json", keys: &["layout", "input", "overview", "gaming_mode"] },
     Part { file: "appearance.json", keys: &["shaders", "animations", "glass"] },
-    Part { file: "startup.json", keys: &["prefer_no_csd"] },
     Part { file: "outputs.json", keys: &["outputs"] },
     Part { file: "session.json", keys: &["workspaces", "scratchpads", "environment"] },
 ];
@@ -35,6 +34,9 @@ const LEGACY_ALIASES: &[&str] = &["binds"];
 
 /// Keys that were removed from the config. They are dropped when migrating, not refused.
 const RETIRED_KEYS: &[&str] = &["spawn_at_startup"];
+
+/// Top-level keys that moved into another section. Migration moves the value.
+const MOVED_KEYS: &[&str] = &["prefer_no_csd"];
 
 fn root_of(json_path: &Path) -> PathBuf {
     json_path.parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from("."))
@@ -142,6 +144,7 @@ pub fn migrate_legacy(json_path: &Path) -> Result<bool, ConfigError> {
         .flat_map(|p| p.keys.iter().copied())
         .chain(LEGACY_ALIASES.iter().copied())
         .chain(RETIRED_KEYS.iter().copied())
+        .chain(MOVED_KEYS.iter().copied())
         .collect();
     let mut unknown: Vec<&str> = raw
         .as_object()
@@ -158,7 +161,20 @@ pub fn migrate_legacy(json_path: &Path) -> Result<bool, ConfigError> {
             unknown.join(", ")
         )));
     }
-    let (state, _) = Config::from_json_str(&text)?;
+    let mut migrated = raw;
+    if let Some(obj) = migrated.as_object_mut() {
+        for key in RETIRED_KEYS {
+            obj.remove(*key);
+        }
+        if let Some(value) = obj.remove("prefer_no_csd") {
+            let layout = obj.entry("layout").or_insert_with(|| Json::Object(Map::new()));
+            if let Some(layout) = layout.as_object_mut() {
+                layout.entry("prefer_no_csd").or_insert(value);
+            }
+        }
+    }
+    let migrated = serde_json::to_string(&migrated).map_err(|e| ConfigError(format!("failed to encode state: {e}")))?;
+    let (state, _) = Config::from_json_str(&migrated)?;
     write_split(json_path, &state)?;
     fs::rename(json_path, json_path.with_extension("json.migrated"))
         .map_err(|e| ConfigError(format!("migrated, but could not rename {}: {e}", json_path.display())))?;

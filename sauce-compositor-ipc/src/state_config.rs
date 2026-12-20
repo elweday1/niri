@@ -324,7 +324,6 @@ pub struct CompositorState {
     pub shaders: ShaderConfig,
     pub animations: AnimationConfig,
     pub glass: GlassConfig,
-    pub prefer_no_csd: bool,
     pub environment: BTreeMap<String, Option<String>>,
 }
 
@@ -366,7 +365,6 @@ impl CompositorState {
             shaders: ShaderConfig::default(),
             animations: AnimationConfig::default(),
             glass: GlassConfig::default(),
-            prefer_no_csd: true,
             environment: BTreeMap::new(),
         }
     }
@@ -445,9 +443,6 @@ impl CompositorState {
         if let Some(gp) = &patch.glass {
             gp.apply_to(&mut next.glass);
         }
-        if let Some(prefer_no_csd) = patch.prefer_no_csd {
-            next.prefer_no_csd = prefer_no_csd;
-        }
         if let Some(env) = &patch.environment {
             for (k, v) in env {
                 next.environment.insert(k.clone(), v.clone());
@@ -483,7 +478,6 @@ pub struct StatePatch {
     pub shaders: Option<ShaderPatch>,
     pub animations: Option<AnimationPatch>,
     pub glass: Option<GlassPatch>,
-    pub prefer_no_csd: Option<bool>,
     pub environment: Option<BTreeMap<String, Option<String>>>,
 }
 
@@ -588,6 +582,7 @@ pub struct LayoutConfig {
     pub tab_indicator_enabled: bool,
     pub auto_tab: AutoTabConfig,
     pub magnetic_snap_px: f64,
+    pub prefer_no_csd: bool,
 }
 
 impl Default for LayoutConfig {
@@ -617,6 +612,7 @@ impl Default for LayoutConfig {
             tab_indicator_enabled: true,
             auto_tab: AutoTabConfig::default(),
             magnetic_snap_px: 12.0,
+            prefer_no_csd: true,
         }
     }
 }
@@ -693,6 +689,7 @@ pub struct LayoutPatch {
     pub tab_indicator_enabled: Option<bool>,
     pub auto_tab: Option<AutoTabConfig>,
     pub magnetic_snap_px: Option<f64>,
+    pub prefer_no_csd: Option<bool>,
 }
 
 impl LayoutPatch {
@@ -759,6 +756,7 @@ impl LayoutPatch {
         if let Some(v) = self.tab_indicator_enabled { target.tab_indicator_enabled = v; }
         if let Some(v) = self.auto_tab { target.auto_tab = v; }
         if let Some(v) = self.magnetic_snap_px { target.magnetic_snap_px = v; }
+        if let Some(v) = self.prefer_no_csd { target.prefer_no_csd = v; }
     }
 }
 

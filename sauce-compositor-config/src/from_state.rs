@@ -553,7 +553,7 @@ pub fn convert_state_to_config(state: &CompositorState) -> Result<Config, Config
     config.blur.saturation = f64::from(state.glass.saturation);
 
     // Misc
-    config.prefer_no_csd = state.prefer_no_csd;
+    config.prefer_no_csd = state.layout.prefer_no_csd;
     config.environment = Environment(
         state
             .environment
