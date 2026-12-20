@@ -1,4 +1,4 @@
-//! Exports the JSON Schema of the compositor config for `schema/gen_proto.py`.
+//! Exports the JSON Schema of the compositor config to `schema/config.schemars.json`.
 //!
 //! Run: `SAUCE_CONFIG_SCHEMA_OUT=schema/config.schemars.json cargo test -p sauce-compositor-ipc \
 //!       --features json-schema --test schema_export`
