@@ -462,10 +462,34 @@ pub fn convert_state_to_config(state: &CompositorState) -> Result<Config, Config
         config.layer_rules.push(convert_layer_rule(rule)?);
     }
 
-    // Binds
-    let mut binds = Vec::with_capacity(state.keybinds.len());
+    // Binds (merge matching Press + Release entries for the same key into BoundAction::Both)
+    let mut binds: Vec<Bind> = Vec::with_capacity(state.keybinds.len());
     for spec in &state.keybinds {
-        binds.push(convert_bind(spec)?);
+        let converted = convert_bind(spec)?;
+        if let Some(existing) = binds.iter_mut().find(|b| b.key == converted.key) {
+            match (&existing.action, converted.action) {
+                (BoundAction::Press(p), BoundAction::Release(r)) => {
+                    existing.action = BoundAction::Both {
+                        press: p.clone(),
+                        release: r,
+                    };
+                    continue;
+                }
+                (BoundAction::Release(r), BoundAction::Press(p)) => {
+                    existing.action = BoundAction::Both {
+                        press: p,
+                        release: r.clone(),
+                    };
+                    existing.repeat = converted.repeat;
+                    continue;
+                }
+                (_, action) => {
+                    binds.push(Bind { action, ..converted });
+                }
+            }
+        } else {
+            binds.push(converted);
+        }
     }
     config.binds = Binds(binds);
 
@@ -1015,5 +1039,49 @@ mod tests {
         let unfocused_pos = src.find("_slot_0_surface_color(c").unwrap();
         let clip_pos = src.find("_slot_1_surface_color(c").unwrap();
         assert!(unfocused_pos < clip_pos);
+    }
+
+    #[test]
+    fn merges_press_and_release_binds_on_same_key_into_both() {
+        let mut state = CompositorState::default();
+        state.keybinds.clear();
+        state.keybinds.push(BindSpec {
+            key: "Mod+Shift+F23".into(),
+            action: BindAction::Spawn(vec![
+                "sauce".into(),
+                "call".into(),
+                "dictation".into(),
+                "start".into(),
+            ]),
+            repeat: false,
+            on_release: false,
+            allow_when_locked: false,
+            allow_inhibiting: false,
+            cooldown_ms: None,
+        });
+        state.keybinds.push(BindSpec {
+            key: "Mod+Shift+F23".into(),
+            action: BindAction::Spawn(vec![
+                "sauce".into(),
+                "call".into(),
+                "dictation".into(),
+                "stop".into(),
+            ]),
+            repeat: false,
+            on_release: true,
+            allow_when_locked: false,
+            allow_inhibiting: false,
+            cooldown_ms: None,
+        });
+
+        let cfg = Config::from_compositor_state(&state).unwrap();
+        assert_eq!(cfg.binds.0.len(), 1);
+        match &cfg.binds.0[0].action {
+            BoundAction::Both { press, release } => {
+                assert!(matches!(press, Action::Spawn(v) if v.last().map(String::as_str) == Some("start")));
+                assert!(matches!(release, Action::Spawn(v) if v.last().map(String::as_str) == Some("stop")));
+            }
+            other => panic!("expected BoundAction::Both, got {other:?}"),
+        }
     }
 }
