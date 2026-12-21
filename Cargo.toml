@@ -160,7 +160,16 @@ debug = "line-tables-only"
 overflow-checks = true
 lto = "thin"
 
+[profile.fast-release]
+inherits = "release"
+opt-level = 2
+lto = "off"
+incremental = true
+codegen-units = 256
+debug = false
+
 [profile.dev.package]
+"*".opt-level = 2
 insta.opt-level = 3
 similar.opt-level = 3
 png.opt-level = 3
