@@ -177,8 +177,14 @@ impl<R: NiriRenderer> Element for SurfaceShaderRenderElement<R> {
         scale: Scale<f64>,
         commit: Option<CommitCounter>,
     ) -> DamageSet<i32, Physical> {
-        // Animated surface shaders repaint every frame; static ones preserve incremental damage.
-        if self.effect.animated {
+        // Only repaint every frame when the shader actually reads `niri_time`;
+        // static shaders preserve incremental surface damage.
+        if self.effect.animated
+            && crate::render_helpers::uniform_contract::source_uses_identifier(
+                &self.effect.source,
+                "niri_time",
+            )
+        {
             let size = self.inner.geometry(scale).size;
             return DamageSet::from_slice(&[Rectangle::from_size(size)]);
         }

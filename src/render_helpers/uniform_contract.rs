@@ -187,6 +187,66 @@ pub fn compute_density(is_maximized: bool, visible_window_count: usize) -> f32 {
     ((visible_window_count - 1) as f32 / 4.0).clamp(0.0, 1.0)
 }
 
+/// Returns `true` if GLSL `source` references `ident` as a standalone identifier
+/// outside of `//` line comments and `/* ... */` block comments.
+///
+/// Used as a conservative fallback for shader handles whose underlying GL program
+/// is opaque (e.g. Smithay's `GlesTexProgram`), avoiding per-frame damage when a
+/// shader is flagged `animated` but never actually reads `niri_time`.
+pub fn source_uses_identifier(source: &str, ident: &str) -> bool {
+    if ident.is_empty() {
+        return false;
+    }
+    let bytes = source.as_bytes();
+    let ident_bytes = ident.as_bytes();
+    let mut i = 0;
+    let mut in_line_comment = false;
+    let mut in_block_comment = false;
+
+    let is_ident_char = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+
+    while i < bytes.len() {
+        if in_line_comment {
+            if bytes[i] == b'\n' {
+                in_line_comment = false;
+            }
+            i += 1;
+            continue;
+        }
+        if in_block_comment {
+            if bytes[i] == b'*' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
+                in_block_comment = false;
+                i += 2;
+            } else {
+                i += 1;
+            }
+            continue;
+        }
+        if bytes[i] == b'/' && i + 1 < bytes.len() {
+            if bytes[i + 1] == b'/' {
+                in_line_comment = true;
+                i += 2;
+                continue;
+            }
+            if bytes[i + 1] == b'*' {
+                in_block_comment = true;
+                i += 2;
+                continue;
+            }
+        }
+        if bytes[i..].starts_with(ident_bytes) {
+            let before_ok = i == 0 || !is_ident_char(bytes[i - 1]);
+            let end = i + ident_bytes.len();
+            let after_ok = end == bytes.len() || !is_ident_char(bytes[end]);
+            if before_ok && after_ok {
+                return true;
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -255,5 +315,13 @@ mod tests {
         assert_eq!(compute_density(false, 2), 0.25);
         assert_eq!(compute_density(false, 5), 1.0);
         assert_eq!(compute_density(false, 12), 1.0);
+    }
+
+    #[test]
+    fn source_uses_identifier_ignores_comments_and_substrings() {
+        assert!(!source_uses_identifier("// niri_time comment\nvoid main() {}", "niri_time"));
+        assert!(!source_uses_identifier("/* niri_time block */\nvoid main() {}", "niri_time"));
+        assert!(!source_uses_identifier("float my_niri_time_val = 1.0;", "niri_time"));
+        assert!(source_uses_identifier("float t = sin(niri_time * 2.0);", "niri_time"));
     }
 }

@@ -176,6 +176,21 @@ impl ShaderProgram {
         })
     }
 
+    /// Returns `true` if the linked GL program retains `name` as an active uniform
+    /// (i.e. it was not dead-code-eliminated by the GLSL compiler).
+    pub fn has_active_uniform(&self, name: &str) -> bool {
+        self.0
+            .normal
+            .additional_uniforms
+            .get(name)
+            .is_some_and(|desc| desc.location >= 0)
+    }
+
+    /// Returns `true` if the linked GL program actively reads `niri_time`.
+    pub fn uses_time(&self) -> bool {
+        self.has_active_uniform("niri_time")
+    }
+
     /// Directly draws this compiled shader over `dest` clipped to `damage` (relative to `dest`),
     /// binding `textures` with `GL_LINEAR` + `GL_CLAMP_TO_EDGE` and premultiplied alpha blending.
     #[allow(clippy::too_many_arguments)]

@@ -1,5 +1,6 @@
 use std::cell::{Cell, RefCell};
-use std::sync::Once;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Once};
 
 use glam::{Mat3, Vec2, Vec3, Vec3Swizzles};
 use sauce_compositor_config::{CornerRadius, CustomShaderEffect};
@@ -28,6 +29,8 @@ pub struct FramebufferEffect {
     id: Id,
     commit: Cell<CommitCounter>,
     last_alpha: Cell<f32>,
+    last_shader_key: Cell<Option<u64>>,
+    shader_uses_time: Arc<AtomicBool>,
 }
 
 #[derive(Debug)]
@@ -45,6 +48,7 @@ pub struct FramebufferEffectElement {
     noise: f32,
     saturation: f32,
     custom_shader: Option<CustomShaderEffect>,
+    shader_uses_time: Arc<AtomicBool>,
 }
 
 #[derive(Debug)]
@@ -70,6 +74,8 @@ impl FramebufferEffect {
             id: Id::new(),
             commit: Cell::new(CommitCounter::default()),
             last_alpha: Cell::new(1.0),
+            last_shader_key: Cell::new(None),
+            shader_uses_time: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -94,7 +100,21 @@ impl FramebufferEffect {
             .unwrap_or((params.geometry, CornerRadius::default()));
 
         let alpha = params.alpha.clamp(0.0, 1.0);
-        let is_animated = custom_shader.as_ref().is_some_and(|s| s.animated);
+        let shader_key = custom_shader.as_ref().map(|s| s.program_cache_key());
+        if shader_key != self.last_shader_key.get() {
+            self.last_shader_key.set(shader_key);
+            // Seed conservatively from source text until link-time GL reflection runs on first draw.
+            let initial_uses_time = custom_shader.as_ref().is_some_and(|s| {
+                s.animated
+                    && crate::render_helpers::uniform_contract::source_uses_identifier(
+                        &s.source,
+                        "niri_time",
+                    )
+            });
+            self.shader_uses_time
+                .store(initial_uses_time, Ordering::Relaxed);
+        }
+        let is_animated = custom_shader.is_some() && self.shader_uses_time.load(Ordering::Relaxed);
         if is_animated || (alpha - self.last_alpha.get()).abs() > 1e-4 {
             let mut c = self.commit.get();
             c.increment();
@@ -121,6 +141,7 @@ impl FramebufferEffect {
             noise,
             saturation,
             custom_shader,
+            shader_uses_time: self.shader_uses_time.clone(),
         }
     }
 }
@@ -437,6 +458,10 @@ impl RenderElement<GlesRenderer> for FramebufferEffectElement {
                 get_or_compile_backdrop_effect(frame, custom),
                 inner.framebuffer.clone(),
             ) {
+                // Record exact link-time uniform reflection so static shaders never
+                // wake the GPU on subsequent frames even if flagged `animated`.
+                self.shader_uses_time
+                    .store(program.uses_time(), Ordering::Relaxed);
                 let clamped_damage = &mut inner.subregion_damage;
                 clamped_damage.clear();
                 if clamped_dst != dst {
