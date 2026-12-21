@@ -5525,6 +5525,8 @@ impl Niri {
 
     pub fn update_render_elements(&mut self, output: Option<&Output>) {
         self.update_xray_render_elements(output);
+        let cursor_pos = self.seat.get_pointer().map(|p| p.current_location());
+        self.layout.set_cursor_pos(cursor_pos);
         self.layout.update_render_elements(output);
 
         for (out, state) in self.output_state.iter_mut() {

@@ -432,6 +432,7 @@ pub struct Layout<W: LayoutElement> {
     clock: Clock,
     /// Time that we last updated render elements for.
     update_render_elements_time: Duration,
+    last_cursor_pos: Option<Point<f64, Logical>>,
     /// Whether the overview is open.
     ///
     /// This is a boolean flag that controls things like where input goes to. The actual animation
@@ -806,6 +807,7 @@ impl<W: LayoutElement> Layout<W> {
             dnd: None,
             clock,
             update_render_elements_time: Duration::ZERO,
+            last_cursor_pos: None,
             overview_open: false,
             overview_progress: None,
             options: Rc::new(options),
@@ -831,6 +833,7 @@ impl<W: LayoutElement> Layout<W> {
             dnd: None,
             clock,
             update_render_elements_time: Duration::ZERO,
+            last_cursor_pos: None,
             overview_open: false,
             overview_progress: None,
             options: opts,
@@ -2987,6 +2990,10 @@ impl<W: LayoutElement> Layout<W> {
         false
     }
 
+    pub fn set_cursor_pos(&mut self, pos: Option<Point<f64, Logical>>) {
+        self.last_cursor_pos = pos;
+    }
+
     pub fn update_render_elements(&mut self, output: Option<&Output>) {
         let _span = tracy_client::span!("Layout::update_render_elements");
 
@@ -3032,8 +3039,15 @@ impl<W: LayoutElement> Layout<W> {
                 let is_active = self.is_active
                     && idx == *active_monitor_idx
                     && !matches!(self.interactive_move, Some(InteractiveMoveState::Moving(_)));
+                let cursor_pos = self.last_cursor_pos.map(|p| {
+                    let out_loc = mon
+                        .output
+                        .current_location()
+                        .to_f64();
+                    p - out_loc
+                });
                 mon.set_overview_progress(self.overview_progress.as_ref());
-                mon.update_render_elements(is_active);
+                mon.update_render_elements(is_active, cursor_pos);
             }
         }
     }

@@ -1140,19 +1140,33 @@ impl<W: LayoutElement> Monitor<W> {
                 .any(|ws| ws.are_transitions_ongoing())
     }
 
-    pub fn update_render_elements(&mut self, is_active: bool) {
+    pub fn update_render_elements(
+        &mut self,
+        is_active: bool,
+        cursor_pos: Option<Point<f64, Logical>>,
+    ) {
         let mut insert_hint_ws_geo = None;
         let insert_hint_ws_id = self
             .insert_hint
             .as_ref()
             .and_then(|hint| hint.workspace.existing_id());
 
-        for ws in &mut self.workspaces {
-            ws.update_render_elements(is_active, RenderLayer::MovingBetweenWorkspaces);
+        for (ws_idx, ws) in self.workspaces.iter_mut().enumerate() {
+            ws.update_render_elements(
+                is_active,
+                RenderLayer::MovingBetweenWorkspaces,
+                ws_idx as i32,
+                cursor_pos,
+            );
         }
 
-        for (ws, geo) in self.workspaces_with_render_geo_mut(true) {
-            ws.update_render_elements(is_active, RenderLayer::Normal);
+        for (ws_idx, (ws, geo)) in self.workspaces_with_render_geo_mut(true).enumerate() {
+            ws.update_render_elements(
+                is_active,
+                RenderLayer::Normal,
+                ws_idx as i32,
+                cursor_pos,
+            );
 
             if Some(ws.id()) == insert_hint_ws_id {
                 insert_hint_ws_geo = Some(geo);

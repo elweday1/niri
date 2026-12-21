@@ -464,7 +464,14 @@ impl<W: LayoutElement> ScrollingSpace<W> {
             || !self.closing_windows.is_empty()
     }
 
-    pub fn update_render_elements(&mut self, is_active: bool, layer: RenderLayer) {
+    pub fn update_render_elements(
+        &mut self,
+        is_active: bool,
+        layer: RenderLayer,
+        workspace_index: i32,
+        visible_window_count: usize,
+        cursor_pos: Option<Point<f64, Logical>>,
+    ) {
         let view_pos = Point::from((self.view_pos(), 0.));
         let view_size = self.view_size;
         let active_idx = self.active_column_idx;
@@ -478,7 +485,13 @@ impl<W: LayoutElement> ScrollingSpace<W> {
             let col_off = Point::from((col_x, 0.));
             let col_pos = view_pos - col_off - col.render_offset();
             let view_rect = Rectangle::new(col_pos, view_size);
-            col.update_render_elements(is_active, view_rect);
+            col.update_render_elements(
+                is_active,
+                view_rect,
+                workspace_index,
+                visible_window_count,
+                cursor_pos,
+            );
         }
     }
 
@@ -4966,7 +4979,14 @@ impl<W: LayoutElement> Column<W> {
                 .any(|tile| tile.is_moving_between_workspaces())
     }
 
-    pub fn update_render_elements(&mut self, is_active: bool, view_rect: Rectangle<f64, Logical>) {
+    pub fn update_render_elements(
+        &mut self,
+        is_active: bool,
+        view_rect: Rectangle<f64, Logical>,
+        workspace_index: i32,
+        visible_window_count: usize,
+        cursor_pos: Option<Point<f64, Logical>>,
+    ) {
         let active_idx = self.active_tile_idx;
         let scale = self.scale;
         let merge_slot = self
@@ -5000,6 +5020,16 @@ impl<W: LayoutElement> Column<W> {
             let merge_thickness = merge_edge
                 .and(merge_slot)
                 .map_or(0., |s| crate::utils::round_logical_in_physical(scale, s.thickness));
+            let tile_size = tile.tile_size();
+            let cursor_distance = cursor_pos.map_or(f32::MAX, |cursor| {
+                let local = cursor + tile_view_rect.loc;
+                crate::render_helpers::uniform_contract::compute_cursor_distance(
+                    [local.x as f32, local.y as f32],
+                    [0.0, 0.0],
+                    [tile_size.w as f32, tile_size.h as f32],
+                )
+            });
+            tile.set_frame_context(workspace_index, visible_window_count, cursor_distance);
             tile.set_chrome_merge_edge(merge_edge, merge_thickness);
             tile.update_render_elements(is_active, tile_view_rect);
         }

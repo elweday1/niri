@@ -120,6 +120,11 @@ pub struct Tile<W: LayoutElement> {
     chrome_merge_edge: Option<TabIndicatorPosition>,
     chrome_merge_thickness: f64,
 
+    /// Live Uniform Contract v1 context updated per render pass.
+    workspace_index: i32,
+    visible_window_count: usize,
+    cursor_distance: f32,
+
     /// The view size for the tile's workspace.
     ///
     /// Used as the fullscreen target size.
@@ -237,6 +242,9 @@ impl<W: LayoutElement> Tile<W> {
             last_surface_urgent: false,
             chrome_merge_edge: None,
             chrome_merge_thickness: 0.,
+            workspace_index: 0,
+            visible_window_count: 1,
+            cursor_distance: f32::MAX,
             view_size,
             scale,
             clock,
@@ -311,6 +319,17 @@ impl<W: LayoutElement> Tile<W> {
             self.rounded_corner_damage.set_corner_radius(radius);
             self.surface_shader_damage.damage_all();
         }
+    }
+
+    pub fn set_frame_context(
+        &mut self,
+        workspace_index: i32,
+        visible_window_count: usize,
+        cursor_distance: f32,
+    ) {
+        self.workspace_index = workspace_index;
+        self.visible_window_count = visible_window_count;
+        self.cursor_distance = cursor_distance;
     }
 
     fn chrome_frame_offset_and_expand(&self) -> (Point<f64, Logical>, Size<f64, Logical>) {
@@ -1326,15 +1345,15 @@ impl<W: LayoutElement> Tile<W> {
                 urgent: is_urgent,
                 minimized: false,
                 floating: self.restore_to_floating,
-                workspace_index: 0,
-                cursor_distance: f32::MAX,
+                workspace_index: self.workspace_index,
+                cursor_distance: self.cursor_distance,
                 time: shader_time,
                 gesture_progress: 0.0,
                 transition_progress: fullscreen_progress as f32,
                 size: [geo.size.w as f32, geo.size.h as f32],
                 density: crate::render_helpers::uniform_contract::compute_density(
                     self.sizing_mode.is_maximized(),
-                    1,
+                    self.visible_window_count,
                 ),
             };
 

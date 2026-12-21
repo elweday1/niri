@@ -271,6 +271,9 @@ impl<W: LayoutElement> FloatingSpace<W> {
         is_active: bool,
         view_rect: Rectangle<f64, Logical>,
         layer: RenderLayer,
+        workspace_index: i32,
+        visible_window_count: usize,
+        cursor_pos: Option<Point<f64, Logical>>,
     ) {
         let active = self.active_window_id.clone();
         for (tile, offset) in self.tiles_with_offsets_mut() {
@@ -289,6 +292,16 @@ impl<W: LayoutElement> FloatingSpace<W> {
             } else {
                 1.40
             };
+            let tile_size = tile.tile_size();
+            let cursor_distance = cursor_pos.map_or(f32::MAX, |cursor| {
+                let local = cursor + tile_view_rect.loc;
+                crate::render_helpers::uniform_contract::compute_cursor_distance(
+                    [local.x as f32, local.y as f32],
+                    [0.0, 0.0],
+                    [tile_size.w as f32, tile_size.h as f32],
+                )
+            });
+            tile.set_frame_context(workspace_index, visible_window_count, cursor_distance);
             tile.update_render_elements(is_active, tile_view_rect);
         }
     }
