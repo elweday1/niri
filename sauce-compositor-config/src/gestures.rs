@@ -1,11 +1,12 @@
 use crate::utils::MergeWith;
 use crate::FloatOrInt;
 
-#[derive(Debug, Default, Clone, Copy, PartialEq)]
+#[derive(Debug, Default, Clone, PartialEq)]
 pub struct Gestures {
     pub dnd_edge_view_scroll: DndEdgeViewScroll,
     pub dnd_edge_workspace_switch: DndEdgeWorkspaceSwitch,
     pub hot_corners: HotCorners,
+    pub engine: sauce_compositor_ipc::GesturesConfig,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq)]

@@ -4,7 +4,7 @@ use calloop::EventLoop;
 use sauce_compositor_config::Config;
 use smithay::reexports::wayland_server::Display;
 
-use crate::niri::State;
+use crate::compositor::State;
 
 pub struct Server {
     pub event_loop: EventLoop<'static, State>,

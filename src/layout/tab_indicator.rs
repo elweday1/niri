@@ -7,7 +7,7 @@ use smithay::utils::{Logical, Point, Rectangle, Size};
 use super::tile::Tile;
 use super::LayoutElement;
 use crate::animation::{Animation, Clock};
-use crate::niri_render_elements;
+use crate::sauce_render_elements;
 use crate::render_helpers::border::BorderRenderElement;
 use crate::render_helpers::renderer::NiriRenderer;
 use crate::utils::{
@@ -30,7 +30,7 @@ pub struct TabInfo {
     pub geometry: Rectangle<f64, Logical>,
 }
 
-niri_render_elements! {
+sauce_render_elements! {
     TabIndicatorRenderElement => {
         Gradient = BorderRenderElement,
     }

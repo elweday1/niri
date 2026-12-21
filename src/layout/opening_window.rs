@@ -12,7 +12,7 @@ use smithay::backend::renderer::Texture;
 use smithay::utils::{Logical, Point, Rectangle, Scale, Size};
 
 use crate::animation::Animation;
-use crate::niri_render_elements;
+use crate::sauce_render_elements;
 use crate::render_helpers::offscreen::{OffscreenBuffer, OffscreenData, OffscreenRenderElement};
 use crate::render_helpers::shader_element::ShaderRenderElement;
 use crate::render_helpers::shaders::{mat3_uniform, ProgramType, Shaders};
@@ -25,7 +25,7 @@ pub struct OpenAnimation {
     origin_rect: Option<Rectangle<f64, Logical>>,
 }
 
-niri_render_elements! {
+sauce_render_elements! {
     OpeningWindowRenderElement => {
         Offscreen = RelocateRenderElement<RescaleRenderElement<OffscreenRenderElement>>,
         Shader = ShaderRenderElement,
@@ -135,18 +135,18 @@ impl OpenAnimation {
                 scale.x as f32,
                 alpha,
                 Rc::new([
-                    mat3_uniform("niri_input_to_geo", input_to_geo),
-                    Uniform::new("niri_geo_size", geo_size.to_array()),
-                    mat3_uniform("niri_geo_to_tex", geo_to_tex),
-                    Uniform::new("niri_progress", progress as f32),
-                    Uniform::new("niri_clamped_progress", clamped_progress as f32),
-                    Uniform::new("niri_random_seed", self.random_seed),
-                    Uniform::new("niri_popup_pivot", [0.5f32, 0.0]),
-                    Uniform::new("niri_popup_dir", [0.0f32, -1.0]),
-                    Uniform::new("niri_origin_rect", origin_rect_uniform),
-                    Uniform::new("niri_has_origin", has_origin_uniform),
+                    mat3_uniform("sauce_input_to_geo", input_to_geo),
+                    Uniform::new("sauce_geo_size", geo_size.to_array()),
+                    mat3_uniform("sauce_geo_to_tex", geo_to_tex),
+                    Uniform::new("sauce_progress", progress as f32),
+                    Uniform::new("sauce_clamped_progress", clamped_progress as f32),
+                    Uniform::new("sauce_random_seed", self.random_seed),
+                    Uniform::new("sauce_popup_pivot", [0.5f32, 0.0]),
+                    Uniform::new("sauce_popup_dir", [0.0f32, -1.0]),
+                    Uniform::new("sauce_origin_rect", origin_rect_uniform),
+                    Uniform::new("sauce_has_origin", has_origin_uniform),
                 ]),
-                HashMap::from([(String::from("niri_tex"), texture.clone())]),
+                HashMap::from([(String::from("sauce_tex"), texture.clone())]),
                 Kind::Unspecified,
             )
             .with_location(area.loc);

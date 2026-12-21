@@ -15,7 +15,7 @@ use smithay::utils::{IsAlive, Logical, Point, SERIAL_COUNTER};
 
 use crate::input::AnyStartData;
 use crate::layout::workspace::{Workspace, WorkspaceId};
-use crate::niri::State;
+use crate::compositor::State;
 use crate::window::Mapped;
 
 // When the touch is stationary for this much time, it becomes an interactive move.

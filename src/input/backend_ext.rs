@@ -5,7 +5,7 @@ use smithay::output::Output;
 use smithay::wayland::virtual_keyboard::VirtualKeyboardDevice;
 use smithay::wayland::virtual_pointer::VirtualPointerDevice;
 
-use crate::niri::State;
+use crate::compositor::State;
 
 pub trait NiriInputBackend: input::InputBackend<Device = Self::NiriDevice> {
     type NiriDevice: NiriInputDevice;

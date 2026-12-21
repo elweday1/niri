@@ -22,7 +22,7 @@ use smithay::wayland::virtual_keyboard::{
     VirtualKeyboardSpecialEvent,
 };
 
-use crate::niri::{SavedKeyboardState, State};
+use crate::compositor::{SavedKeyboardState, State};
 
 /// Virtual keyboard keymap (which temporarily replaces the shared seat one).
 #[derive(Debug)]

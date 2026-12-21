@@ -92,7 +92,7 @@ impl<R: NiriRenderer> ClippedSurfaceRenderElement<R> {
         let geo_size = (self.geometry.size.w as f32, self.geometry.size.h as f32);
 
         vec![
-            Uniform::new("niri_scale", self.scale),
+            Uniform::new("sauce_scale", self.scale),
             Uniform::new("geo_size", geo_size),
             Uniform::new("corner_radius", <[f32; 4]>::from(self.corner_radius)),
             mat3_uniform("input_to_geo", input_to_geo),

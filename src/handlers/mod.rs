@@ -73,7 +73,7 @@ pub use crate::handlers::xdg_shell::KdeDecorationsModeState;
 use crate::input::click_grab::ClickGrab;
 use crate::layout::workspace::WorkspaceId;
 use crate::layout::{ActivateWindow, ColumnChromeSlot, LayoutElement};
-use crate::niri::{
+use crate::compositor::{
     DndIcon, NewClient, Niri, PendingColumnChrome, PendingColumnChromeMeta, State,
 };
 use crate::protocols::column_chrome::{ColumnChromeHandler, ExtColumnChromeV1};
@@ -393,7 +393,7 @@ impl DndGrabHandler for State {
     }
 }
 
-impl crate::niri::Niri {
+impl crate::compositor::Niri {
     fn on_maybe_dnd_ended(&mut self) {
         self.layout.dnd_end();
         self.dnd_icon = None;

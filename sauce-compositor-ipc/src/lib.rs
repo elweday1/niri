@@ -1,10 +1,10 @@
-//! Types for communicating with niri via IPC.
+//! Types for communicating with `sauce-compositor` via IPC.
 //!
-//! After connecting to the niri socket, you can send [`Request`]s. Niri will process them one by
+//! After connecting to the `sauce-compositor` socket, you can send [`Request`]s. The compositor will process them one by
 //! one, in order, and to each request it will respond with a single [`Reply`], which is a `Result`
 //! wrapping a [`Response`].
 //!
-//! If you send a [`Request::EventStream`], niri will *stop* reading subsequent [`Request`]s, and
+//! If you send a [`Request::EventStream`], `sauce-compositor` will *stop* reading subsequent [`Request`]s, and
 //! will start continuously writing compositor [`Event`]s to the socket. If you'd like to read an
 //! event stream and write more requests at the same time, you need to use two IPC sockets.
 //!
@@ -23,25 +23,25 @@
 //! it is a fairly simple helper, so if you need async, or if you're using a different language,
 //! you are encouraged to communicate with the socket manually.
 //!
-//! 1. Read the socket filesystem path from [`socket::SOCKET_PATH_ENV`] (`$NIRI_SOCKET`).
+//! 1. Read the socket filesystem path from [`socket::SOCKET_PATH_ENV`] (`$SAUCE_COMPOSITOR_SOCKET`).
 //! 2. Connect to the socket and write a JSON-formatted [`Request`] on a single line. You can follow
 //!    up with a line break and a flush, or just flush and shutdown the write end of the socket.
-//! 3. Niri will respond with a single line JSON-formatted [`Reply`].
+//! 3. `sauce-compositor` will respond with a single line JSON-formatted [`Reply`].
 //! 4. You can keep writing [`Request`]s, each on a single line, and read [`Reply`]s, also each on a
 //!    separate line.
-//! 5. After you request an event stream, niri will keep responding with JSON-formatted [`Event`]s,
+//! 5. After you request an event stream, `sauce-compositor` will keep responding with JSON-formatted [`Event`]s,
 //!    on a single line each.
 //!
 //! ## Backwards compatibility
 //!
-//! This crate follows the niri version. It is **not** API-stable in terms of the Rust semver. In
+//! This crate follows the `sauce-compositor` version. It is **not** API-stable in terms of the Rust semver. In
 //! particular, expect new struct fields and enum variants to be added in patch version bumps.
 //!
 //! Use an exact version requirement to avoid breaking changes:
 //!
 //! ```toml
 //! [dependencies]
-//! niri-ipc = "=26.4.0"
+//! sauce-compositor-ipc = "=26.4.0"
 //! ```
 //!
 //! ## Features
@@ -64,12 +64,13 @@ pub mod state;
 pub mod state_config;
 
 pub use state_config::{
-    AnimationConfig, AnimationPatch, BindAction, BindSpec, CompositorState, FloatingPositionSpec,
-    GamingModeConfig, GamingModePatch, InputConfig, InputPatch, LayerRule,
-    LayoutConfig, LayoutPatch, OutputConfig, OverviewConfig, OverviewPatch, Rect,
-    ScratchpadConfig, ScratchpadEdge, ScratchpadInfo, ShaderConfig, ShaderPatch,
-    ShaderProgramSpec, ShaderSlot, ShaderSlotInfo, StatePatch, StrutsConfig, UniformValue,
-    WindowRule, WorkspaceConfig, WorkspaceLayoutMode,
+    AnimationConfig, AnimationPatch, BindAction, BindSpec, BuiltInGestureAction, CompositorState,
+    FloatingPositionSpec, GamingModeConfig, GamingModePatch, GestureAction, GestureBindSpec,
+    GestureDevice, GestureDirection, GestureEdge, GestureKind, GesturePhase, GesturesConfig,
+    GesturesPatch, InputConfig, InputPatch, LayerRule, LayoutConfig, LayoutPatch, OutputConfig,
+    OverviewConfig, OverviewPatch, Rect, ScratchpadConfig, ScratchpadEdge, ScratchpadInfo,
+    ShaderConfig, ShaderPatch, ShaderProgramSpec, ShaderSlot, ShaderSlotInfo, StatePatch,
+    StrutsConfig, UniformValue, WindowRule, WorkspaceConfig, WorkspaceLayoutMode,
 };
 
 /// Request from client to niri.
@@ -177,6 +178,15 @@ pub enum Request {
     SaveState,
     /// Revert any active ephemeral preview back to the last committed state.
     RevertState,
+    /// Update live GPU reactive shader uniforms (`sauce_accent_rgb`, `sauce_light_mode`, `sauce_reactive_energy`).
+    SetReactiveUniforms {
+        /// Active accent color RGB components in `0.0..=1.0`.
+        accent_rgb: Option<[f32; 3]>,
+        /// Light/dark polarity factor in `0.0..=1.0` (`0.0` dark, `1.0` light).
+        light_mode: Option<f32>,
+        /// Reactive audio/dictation amplitude in `0.0..=1.0`.
+        energy: Option<f32>,
+    },
     /// Add or replace a keybind at runtime.
     AddBind(BindSpec),
     /// Remove a keybind by its key string (e.g. `"Super+Return"`).
@@ -2182,6 +2192,29 @@ pub enum Event {
         workspace_id: u64,
         /// New hybrid layout mode.
         layout_mode: WorkspaceLayoutMode,
+    },
+    /// Live swipe or touchscreen edge-swipe gesture progress event.
+    Gesture {
+        /// Binding/stream ID (e.g. `"shell:control-center"`, `"builtin:view_scroll"`).
+        id: String,
+        /// Hardware device kind.
+        device: GestureDevice,
+        /// Interaction kind (`swipe` or `edge_swipe`).
+        kind: GestureKind,
+        /// Number of fingers involved.
+        fingers: u8,
+        /// Resolved cardinal direction.
+        direction: GestureDirection,
+        /// Lifecycle phase (`begin`, `update`, `end`, `cancel`).
+        phase: GesturePhase,
+        /// Normalized progress in `0.0..=1.0`.
+        progress: f64,
+        /// Signed incremental delta along the gesture axis in logical pixels.
+        delta: f64,
+        /// Smoothed velocity in normalized progress per second.
+        velocity: f64,
+        /// Whether the gesture committed on `end`.
+        committed: bool,
     },
     /// Runtime touchpad disable-while-typing (DWT) state changed.
     DwtToggled {

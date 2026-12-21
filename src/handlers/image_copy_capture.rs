@@ -25,7 +25,7 @@ use smithay::wayland::image_copy_capture::{
 use smithay::wayland::shm;
 use wayland_backend::server::Credentials;
 
-use crate::niri::{Niri, State};
+use crate::compositor::{Niri, State};
 use crate::render_helpers::CaptureBuffer;
 use crate::utils::{get_credentials_for_client, CastSessionId, CastStreamId};
 use crate::window::mapped::{Mapped, MappedId};

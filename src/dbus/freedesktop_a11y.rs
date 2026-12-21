@@ -18,7 +18,7 @@ use zbus::zvariant::{NoneValue, OwnedObjectPath, SerializeDict, Type, Value};
 use zbus::{fdo, interface, DBusError};
 
 use super::request_name;
-use crate::niri::{PointContents, State};
+use crate::compositor::{PointContents, State};
 use crate::utils::get_credentials_for_surface;
 
 pub struct Manager {

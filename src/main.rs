@@ -19,7 +19,7 @@ use sauce_compositor::cli::{Cli, CompletionShell, Sub};
 #[cfg(feature = "dbus")]
 use sauce_compositor::dbus;
 use sauce_compositor::ipc::client::handle_msg;
-use sauce_compositor::niri::State;
+use sauce_compositor::compositor::State;
 use sauce_compositor::utils::spawning::{
     spawn, store_and_increase_nofile_rlimit, CHILD_DISPLAY, CHILD_ENV,
     REMOVE_ENV_RUST_BACKTRACE, REMOVE_ENV_RUST_LIB_BACKTRACE,

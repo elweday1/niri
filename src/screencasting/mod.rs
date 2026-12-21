@@ -16,8 +16,8 @@ use smithay::utils::{DeviceFd, Physical, Point, Scale, Size};
 use zbus::object_server::SignalEmitter;
 
 use crate::dbus::mutter_screen_cast::{self, CursorMode, ScreenCastToNiri, StreamTargetId};
-use crate::niri::{CastTarget, Niri, OutputRenderElements, PointerRenderElements, State};
-use crate::niri_render_elements;
+use crate::compositor::{CastTarget, Niri, OutputRenderElements, PointerRenderElements, State};
+use crate::sauce_render_elements;
 use crate::render_helpers::{RenderCtx, RenderTarget};
 use crate::utils::{get_monotonic_time, CastSessionId, CastStreamId};
 use crate::window::mapped::{MappedId, WindowCastRenderElements};
@@ -782,7 +782,7 @@ fn cast_params_for_output(output: &Output) -> (Size<i32, Physical>, u32) {
     (size, refresh)
 }
 
-niri_render_elements! {
+sauce_render_elements! {
     CastRenderElement<R> => {
         Output = OutputRenderElements<R>,
         Window = WindowCastRenderElements<R>,

@@ -54,7 +54,7 @@ use smithay::utils::{DeviceFd, Logical, Physical, Point, Scale, Size, Transform}
 use zbus::object_server::SignalEmitter;
 
 use crate::dbus::mutter_screen_cast::{self, CursorMode};
-use crate::niri::{CastTarget, State};
+use crate::compositor::{CastTarget, State};
 use crate::render_helpers::{
     clear_dmabuf, encompassing_geo, render_and_download, render_and_download_with_damage,
     render_to_dmabuf,

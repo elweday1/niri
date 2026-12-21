@@ -7,7 +7,7 @@ use wayland_client::protocol::wl_surface::WlSurface;
 use super::client::ClientId;
 use super::*;
 use crate::layout::LayoutElement;
-use crate::niri::Niri;
+use crate::compositor::Niri;
 
 fn format_window_sizes(niri: &Niri) -> String {
     let mut buf = String::new();

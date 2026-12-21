@@ -1,30 +1,30 @@
 precision highp float;
 
 #if defined(DEBUG_FLAGS)
-uniform float niri_tint;
+uniform float sauce_tint;
 #endif
 
-varying vec2 niri_v_coords;
-uniform vec2 niri_size;
+varying vec2 sauce_v_coords;
+uniform vec2 sauce_size;
 
-uniform mat3 niri_input_to_curr_geo;
-uniform mat3 niri_curr_geo_to_prev_geo;
-uniform mat3 niri_curr_geo_to_next_geo;
-uniform vec2 niri_curr_geo_size;
+uniform mat3 sauce_input_to_curr_geo;
+uniform mat3 sauce_curr_geo_to_prev_geo;
+uniform mat3 sauce_curr_geo_to_next_geo;
+uniform vec2 sauce_curr_geo_size;
 
-uniform sampler2D niri_tex_prev;
-uniform mat3 niri_geo_to_tex_prev;
+uniform sampler2D sauce_tex_prev;
+uniform mat3 sauce_geo_to_tex_prev;
 
-uniform sampler2D niri_tex_next;
-uniform mat3 niri_geo_to_tex_next;
+uniform sampler2D sauce_tex_next;
+uniform mat3 sauce_geo_to_tex_next;
 
-uniform float niri_progress;
-uniform float niri_clamped_progress;
+uniform float sauce_progress;
+uniform float sauce_clamped_progress;
 
-uniform vec4 niri_corner_radius;
-uniform float niri_clip_to_geometry;
+uniform vec4 sauce_corner_radius;
+uniform float sauce_clip_to_geometry;
 
-uniform float niri_alpha;
-uniform float niri_scale;
+uniform float sauce_alpha;
+uniform float sauce_scale;
 
-float niri_rounding_alpha(vec2 coords, vec2 size, vec4 corner_radius);
+float sauce_rounding_alpha(vec2 coords, vec2 size, vec4 corner_radius);

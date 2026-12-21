@@ -15,7 +15,7 @@ use smithay::input::{tablet, SeatHandler};
 use smithay::utils::{IsAlive, Logical, Point, SERIAL_COUNTER};
 
 use crate::input::AnyStartData;
-use crate::niri::State;
+use crate::compositor::State;
 
 pub struct ResizeGrab {
     start_data: AnyStartData<State>,

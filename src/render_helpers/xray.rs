@@ -261,7 +261,7 @@ impl Xray {
 impl XrayElement {
     fn compute_uniforms(&self) -> [Uniform<'static>; 7] {
         [
-            Uniform::new("niri_scale", self.scale),
+            Uniform::new("sauce_scale", self.scale),
             Uniform::new("geo_size", <[f32; 2]>::from(self.clip_geo_size)),
             Uniform::new("corner_radius", <[f32; 4]>::from(self.corner_radius)),
             mat3_uniform("input_to_geo", self.input_to_clip_geo),

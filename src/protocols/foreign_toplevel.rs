@@ -30,7 +30,7 @@ use smithay::wayland::shell::xdg::{
 };
 
 use crate::handlers::image_copy_capture::WindowSourceMappedId;
-use crate::niri::State;
+use crate::compositor::State;
 use crate::protocols::EmptyData;
 use crate::window::mapped::MappedId;
 use crate::utils::with_toplevel_role_and_current;

@@ -177,12 +177,11 @@ png.opt-level = 3
 [package.metadata.generate-rpm]
 version = "26.04"
 assets = [
-    { source = "target/release/niri", dest = "/usr/bin/", mode = "755" },
-    { source = "resources/niri-session", dest = "/usr/bin/", mode = "755" },
-    { source = "resources/niri.desktop", dest = "/usr/share/wayland-sessions/", mode = "644" },
-    { source = "resources/niri-portals.conf", dest = "/usr/share/xdg-desktop-portal/", mode = "644" },
-    { source = "resources/niri.service", dest = "/usr/lib/systemd/user/", mode = "644" },
-    { source = "resources/niri-shutdown.target", dest = "/usr/lib/systemd/user/", mode = "644" },
+    { source = "target/release/sauce-compositor", dest = "/usr/bin/", mode = "755" },
+    { source = "resources/sauce-compositor-session", dest = "/usr/bin/", mode = "755" },
+    { source = "resources/sauce-compositor.desktop", dest = "/usr/share/wayland-sessions/", mode = "644" },
+    { source = "resources/sauce-compositor.service", dest = "/usr/lib/systemd/user/", mode = "644" },
+    { source = "resources/sauce-compositor-shutdown.target", dest = "/usr/lib/systemd/user/", mode = "644" },
 ]
 [package.metadata.generate-rpm.requires]
 alacritty = "*"
@@ -191,10 +190,9 @@ fuzzel = "*"
 [package.metadata.deb]
 depends = "alacritty, fuzzel"
 assets = [
-    ["target/release/niri", "usr/bin/", "755"],
-    ["resources/niri-session", "usr/bin/", "755"],
-    ["resources/niri.desktop", "/usr/share/wayland-sessions/", "644"],
-    ["resources/niri-portals.conf", "/usr/share/xdg-desktop-portal/", "644"],
-    ["resources/niri.service", "/usr/lib/systemd/user/", "644"],
-    ["resources/niri-shutdown.target", "/usr/lib/systemd/user/", "644"],
+    ["target/release/sauce-compositor", "usr/bin/", "755"],
+    ["resources/sauce-compositor-session", "usr/bin/", "755"],
+    ["resources/sauce-compositor.desktop", "/usr/share/wayland-sessions/", "644"],
+    ["resources/sauce-compositor.service", "/usr/lib/systemd/user/", "644"],
+    ["resources/sauce-compositor-shutdown.target", "/usr/lib/systemd/user/", "644"],
 ]

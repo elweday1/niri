@@ -21,7 +21,7 @@ use wayland_server::Resource as _;
 use super::ResolvedLayerRules;
 use crate::animation::{Animation, Clock};
 use crate::layout::shadow::Shadow;
-use crate::niri_render_elements;
+use crate::sauce_render_elements;
 use crate::render_helpers::background_effect::{BackdropSnapshot, BackgroundEffectElement};
 use crate::render_helpers::damage::ExtraDamage;
 use crate::render_helpers::primary_gpu_texture::PrimaryGpuTextureRenderElement;
@@ -352,18 +352,18 @@ pub(crate) fn build_popup_shader_element(
         scale.x as f32,
         alpha,
         Rc::new([
-            mat3_uniform("niri_input_to_geo", input_to_geo),
-            Uniform::new("niri_geo_size", geo_size_v.to_array()),
-            mat3_uniform("niri_geo_to_tex", geo_to_tex),
-            Uniform::new("niri_progress", progress as f32),
-            Uniform::new("niri_clamped_progress", clamped_progress as f32),
-            Uniform::new("niri_random_seed", random_seed),
-            Uniform::new("niri_popup_pivot", [pivot_rel.0 as f32, pivot_rel.1 as f32]),
-            Uniform::new("niri_popup_dir", [dir.0 as f32, dir.1 as f32]),
-            Uniform::new("niri_origin_rect", [0.0f32; 4]),
-            Uniform::new("niri_has_origin", 0.0f32),
+            mat3_uniform("sauce_input_to_geo", input_to_geo),
+            Uniform::new("sauce_geo_size", geo_size_v.to_array()),
+            mat3_uniform("sauce_geo_to_tex", geo_to_tex),
+            Uniform::new("sauce_progress", progress as f32),
+            Uniform::new("sauce_clamped_progress", clamped_progress as f32),
+            Uniform::new("sauce_random_seed", random_seed),
+            Uniform::new("sauce_popup_pivot", [pivot_rel.0 as f32, pivot_rel.1 as f32]),
+            Uniform::new("sauce_popup_dir", [dir.0 as f32, dir.1 as f32]),
+            Uniform::new("sauce_origin_rect", [0.0f32; 4]),
+            Uniform::new("sauce_has_origin", 0.0f32),
         ]),
-        HashMap::from([(String::from("niri_tex"), texture.clone())]),
+        HashMap::from([(String::from("sauce_tex"), texture.clone())]),
         Kind::Unspecified,
     )
     .with_location(area.loc)
@@ -430,7 +430,7 @@ pub struct MappedLayer {
     surface_shader_damage: ExtraDamage,
 }
 
-niri_render_elements! {
+sauce_render_elements! {
     LayerSurfaceRenderElement<R> => {
         Wayland = WaylandSurfaceRenderElement<R>,
         SurfaceShader = SurfaceShaderRenderElement<R>,

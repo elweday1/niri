@@ -7,7 +7,7 @@ use calloop::timer::{TimeoutAction, Timer};
 use calloop::RegistrationToken;
 use input::event::gesture::GestureEventCoordinates as _;
 use sauce_compositor_config::{
-    Action, Bind, Binds, BoundAction, Config, Key, ModKey, Modifiers, MruDirection, SwitchBinds,
+    Action, Bind, Binds, BoundAction, Config, Key, ModKey, Modifiers, SwitchBinds,
     Trigger,
 };
 use sauce_compositor_ipc::LayoutSwitchTarget;
@@ -56,8 +56,7 @@ use crate::dbus::freedesktop_a11y::KbMonBlock;
 use crate::dbus::gnome_shell::GlobalShortcutsPortalBinds;
 use crate::layout::scrolling::ScrollDirection;
 use crate::layout::{ActivateWindow, LayoutElement as _};
-use crate::niri::{CastTarget, Niri, PointerVisibility, State, TouchGestureMode};
-use crate::ui::mru::{WindowMru, WindowMruUi};
+use crate::compositor::{CastTarget, Niri, PointerVisibility, State, TouchGestureMode};
 use crate::utils::spawning::{spawn, spawn_sh};
 use crate::utils::{center, get_monotonic_time, CastSessionId, ResizeEdge};
 use crate::window::mapped::MappedId;
@@ -640,20 +639,6 @@ impl State {
                     return ShouldInterceptResult::InterceptOnly;
                 }
 
-                // Check if all modifiers were released while the MRU UI was open. If so, close the
-                // UI (which will also transfer the focus to the current MRU UI selection).
-                if this.niri.window_mru_ui.is_open() && !pressed && modifiers.is_empty() {
-                    this.do_action(Action::MruConfirm, false, time);
-
-                    // A pending release action recorded for the key must still run if it
-                    // closed the MRU instead of going through the regular bind lookup.
-                    return released_key_intercept_result(
-                        &mut this.niri.suppressed_keys,
-                        &mut this.niri.pending_release_binds,
-                        key_code,
-                    );
-                }
-
                 if pressed && modified == Some(Keysym::Escape) {
                     // Cancel certain grabs on Escape.
                     let pointer = this.niri.seat.get_pointer().unwrap();
@@ -677,11 +662,9 @@ impl State {
                     let config = this.niri.config.borrow();
                     let bindings = make_binds_iter(
                         &config,
-                        &mut this.niri.window_mru_ui,
                         #[cfg(feature = "dbus")]
                         &this.niri.global_shortcuts_portal_binds,
                         this.niri.keyboard_focus.is_overview(),
-                        modifiers,
                     );
 
                     should_intercept_key(
@@ -1014,7 +997,6 @@ impl State {
             | Action::ScreenshotTogglePointer => {}
             Action::Screenshot(show_cursor, path) => {
                 self.open_screenshot_ui(show_cursor, path);
-                self.niri.cancel_mru();
             }
             Action::ScreenshotWindow(write_to_disk, show_pointer, path) => {
                 let focus = self.niri.layout.focus_with_output();
@@ -2589,89 +2571,15 @@ impl State {
                     }
                 }
             }
-            Action::MruConfirm => {
-                self.confirm_mru();
-            }
-            Action::MruCancel => {
-                self.niri.cancel_mru();
-            }
-            Action::MruAdvance {
-                direction,
-                scope,
-                filter,
-            } => {
-                if self.niri.window_mru_ui.is_open() {
-                    self.niri.window_mru_ui.advance(direction, filter);
-                    self.niri.queue_redraw_mru_output();
-                } else if self.niri.config.borrow().recent_windows.on {
-                    self.niri.mru_apply_keyboard_commit();
-
-                    let config = self.niri.config.borrow();
-                    let scope = scope.unwrap_or(self.niri.window_mru_ui.scope());
-
-                    let mut wmru = WindowMru::new(&self.niri);
-                    if !wmru.is_empty() {
-                        wmru.set_scope(scope);
-                        if let Some(filter) = filter {
-                            wmru.set_filter(filter);
-                        }
-
-                        if let Some(output) = self.niri.layout.active_output() {
-                            self.niri.window_mru_ui.open(
-                                self.niri.clock.clone(),
-                                wmru,
-                                output.clone(),
-                            );
-
-                            // Only select the *next* window if some window (which should be the
-                            // first one) is already focused. If nothing is focused, keep the first
-                            // window (which is logically the "previously selected" one).
-                            let keep_first = direction == MruDirection::Forward
-                                && self.niri.layout.focus().is_none();
-                            if !keep_first {
-                                self.niri.window_mru_ui.advance(direction, None);
-                            }
-
-                            drop(config);
-                            self.niri.queue_redraw_all();
-                        }
-                    }
-                }
-            }
-            Action::MruCloseCurrentWindow => {
-                if self.niri.window_mru_ui.is_open() {
-                    if let Some(id) = self.niri.window_mru_ui.current_window_id() {
-                        if let Some(w) = self.niri.find_window_by_id(id) {
-                            if let Some(tl) = w.toplevel() {
-                                tl.send_close();
-                            }
-                        }
-                    }
-                }
-            }
-            Action::MruFirst => {
-                if self.niri.window_mru_ui.is_open() {
-                    self.niri.window_mru_ui.first();
-                    self.niri.queue_redraw_mru_output();
-                }
-            }
-            Action::MruLast => {
-                if self.niri.window_mru_ui.is_open() {
-                    self.niri.window_mru_ui.last();
-                    self.niri.queue_redraw_mru_output();
-                }
-            }
-            Action::MruSetScope(scope) => {
-                if self.niri.window_mru_ui.is_open() {
-                    self.niri.window_mru_ui.set_scope(scope);
-                    self.niri.queue_redraw_mru_output();
-                }
-            }
-            Action::MruCycleScope => {
-                if self.niri.window_mru_ui.is_open() {
-                    self.niri.window_mru_ui.cycle_scope();
-                    self.niri.queue_redraw_mru_output();
-                }
+            Action::MruConfirm
+            | Action::MruCancel
+            | Action::MruAdvance { .. }
+            | Action::MruCloseCurrentWindow
+            | Action::MruFirst
+            | Action::MruLast
+            | Action::MruSetScope(_)
+            | Action::MruCycleScope => {
+                // Built-in compositor MRU UI was removed; external shells render window switchers via IPC.
             }
             Action::GlobalShortcutActivateAction(action) => {
                 #[cfg(not(feature = "dbus"))]
@@ -2845,14 +2753,6 @@ impl State {
             }
         }
 
-        if let Some(mru_output) = self.niri.window_mru_ui.output() {
-            if let Some((output, pos_within_output)) = self.niri.output_under(new_pos) {
-                if mru_output == output {
-                    self.niri.window_mru_ui.pointer_motion(pos_within_output);
-                }
-            }
-        }
-
         let under = self.niri.contents_under(new_pos);
 
         // Handle confined pointer.
@@ -2971,14 +2871,6 @@ impl State {
 
         let pointer = self.niri.seat.get_pointer().unwrap();
 
-        if let Some(mru_output) = self.niri.window_mru_ui.output() {
-            if let Some((output, pos_within_output)) = self.niri.output_under(pos) {
-                if mru_output == output {
-                    self.niri.window_mru_ui.pointer_motion(pos_within_output);
-                }
-            }
-        }
-
         let under = self.niri.contents_under(pos);
 
         self.niri.handle_focus_follows_mouse(&under);
@@ -3044,16 +2936,12 @@ impl State {
         trigger: Trigger,
         mods: ModifiersState,
     ) -> Option<Bind> {
-        let modifiers = modifiers_from_state(mods);
-
         let config = self.niri.config.borrow();
         let bindings = make_binds_iter(
             &config,
-            &mut self.niri.window_mru_ui,
             #[cfg(feature = "dbus")]
             &self.niri.global_shortcuts_portal_binds,
             self.niri.keyboard_focus.is_overview(),
-            modifiers,
         );
 
         find_configured_bind(bindings, mod_key, trigger, mods)
@@ -3091,29 +2979,7 @@ impl State {
         if ButtonState::Pressed == button_state {
             self.niri.cancel_interrupted_release_binds();
 
-            let mut is_mru_open = false;
-            if let Some(mru_output) = self.niri.window_mru_ui.output() {
-                is_mru_open = true;
-                if let Some(MouseButton::Left) = button {
-                    let location = pointer.current_location();
-                    let (output, pos_within_output) = self.niri.output_under(location).unwrap();
-                    if mru_output == output {
-                        let id = self.niri.window_mru_ui.pointer_motion(pos_within_output);
-                        if id.is_some() {
-                            self.confirm_mru();
-                        } else {
-                            self.niri.cancel_mru();
-                        }
-                    } else {
-                        self.niri.cancel_mru();
-                    }
-
-                    self.niri.suppressed_buttons.insert(button_code);
-                    return;
-                }
-            }
-
-            if is_mru_open || self.niri.mods_with_mouse_binds.contains(&modifiers) {
+            if self.niri.mods_with_mouse_binds.contains(&modifiers) {
                 if let Some(bind) = match button {
                     Some(MouseButton::Left) => Some(Trigger::MouseLeft),
                     Some(MouseButton::Right) => Some(Trigger::MouseRight),
@@ -3407,15 +3273,13 @@ impl State {
             .contents_under(pointer.current_location())
             .overview;
 
-        let is_mru_open = self.niri.window_mru_ui.is_open();
-
         // Handle wheel scroll bindings.
         if source == AxisSource::Wheel {
             // If we have a scroll bind with current modifiers, then accumulate and don't pass to
             // Wayland. If there's no bind, reset the accumulator.
             let mods = self.niri.seat.get_keyboard().unwrap().modifier_state();
             let modifiers = modifiers_from_state(mods);
-            let use_builtin_bindings = should_handle_in_overview || is_mru_open;
+            let use_builtin_bindings = should_handle_in_overview;
 
             if use_builtin_bindings
                 || self
@@ -3676,7 +3540,7 @@ impl State {
                 }
             }
 
-            if is_mru_open || self.niri.mods_with_finger_scroll_binds.contains(&modifiers) {
+            if self.niri.mods_with_finger_scroll_binds.contains(&modifiers) {
                 let ticks = self
                     .niri
                     .horizontal_finger_scroll_tracker
@@ -3811,14 +3675,6 @@ impl State {
             return;
         };
 
-        if let Some(mru_output) = self.niri.window_mru_ui.output() {
-            if let Some((output, pos_within_output)) = self.niri.output_under(pos) {
-                if mru_output == output {
-                    self.niri.window_mru_ui.pointer_motion(pos_within_output);
-                }
-            }
-        }
-
         let under = self.niri.contents_under(pos);
 
         let tablet_seat = self.niri.seat.tablet_seat();
@@ -3894,20 +3750,7 @@ impl State {
                     let modifiers = modifiers_from_state(mods);
                     let mod_down = modifiers.contains(mod_key.to_modifiers());
 
-                    if let Some(mru_output) = self.niri.window_mru_ui.output() {
-                        if let Some((output, pos_within_output)) = self.niri.output_under(pos) {
-                            if mru_output == output {
-                                let id = self.niri.window_mru_ui.pointer_motion(pos_within_output);
-                                if id.is_some() {
-                                    self.confirm_mru();
-                                } else {
-                                    self.niri.cancel_mru();
-                                }
-                            } else {
-                                self.niri.cancel_mru();
-                            }
-                        }
-                    } else if !tool.is_grabbed() {
+                    if !tool.is_grabbed() {
                         self.dismiss_popup_grab_for_surface(
                             under.surface.as_ref().map(|(s, _)| s),
                             serial,
@@ -4168,34 +4011,295 @@ impl State {
         }
     }
 
+    fn match_gesture_binding(
+        engine: &sauce_compositor_ipc::GesturesConfig,
+        device: sauce_compositor_ipc::GestureDevice,
+        kind: sauce_compositor_ipc::GestureKind,
+        fingers: u8,
+        direction: sauce_compositor_ipc::GestureDirection,
+        edge: Option<sauce_compositor_ipc::GestureEdge>,
+    ) -> Option<sauce_compositor_ipc::GestureBindSpec> {
+        use sauce_compositor_ipc::GestureDevice;
+        engine.bindings.iter().find(|b| {
+            b.enabled
+                && (b.device == device || b.device == GestureDevice::Any)
+                && b.kind == kind
+                && b.fingers == fingers
+                && b.direction == direction
+                && (kind != sauce_compositor_ipc::GestureKind::EdgeSwipe || b.edge == edge)
+        }).cloned()
+    }
+
+    fn has_edge_gesture_binding(
+        engine: &sauce_compositor_ipc::GesturesConfig,
+        edge: sauce_compositor_ipc::GestureEdge,
+    ) -> bool {
+        use sauce_compositor_ipc::{GestureDevice, GestureKind};
+        engine.enabled
+            && engine.bindings.iter().any(|b| {
+                b.enabled
+                    && b.kind == GestureKind::EdgeSwipe
+                    && b.edge == Some(edge)
+                    && (b.device == GestureDevice::Touchscreen || b.device == GestureDevice::Any)
+            })
+    }
+
+    fn project_gesture_delta(dir: sauce_compositor_ipc::GestureDirection, raw_dx: f64, raw_dy: f64, invert: bool) -> f64 {
+        use sauce_compositor_ipc::GestureDirection;
+        let d = match dir {
+            GestureDirection::Right => raw_dx,
+            GestureDirection::Left => -raw_dx,
+            GestureDirection::Down => raw_dy,
+            GestureDirection::Up => -raw_dy,
+        };
+        if invert { -d } else { d }
+    }
+
+    fn emit_gesture_event(
+        &mut self,
+        g: &crate::compositor::ActiveCustomGesture,
+        phase: sauce_compositor_ipc::GesturePhase,
+        delta: f64,
+        committed: bool,
+    ) {
+        self.ipc_emit_event(sauce_compositor_ipc::Event::Gesture {
+            id: g.id.clone(),
+            device: g.device,
+            kind: g.kind,
+            fingers: g.fingers,
+            direction: g.direction,
+            phase,
+            progress: g.progress,
+            delta,
+            velocity: g.velocity,
+            committed,
+        });
+    }
+
+    fn execute_discrete_gesture_action(&mut self, action: sauce_compositor_ipc::GestureAction) {
+        use sauce_compositor_ipc::{BuiltInGestureAction, GestureAction};
+        match action {
+            GestureAction::Stream { .. } => {}
+            GestureAction::Spawn { command } => {
+                self.do_action(Action::Spawn(command), false, InputTime::now());
+            }
+            GestureAction::BuiltIn { action } => {
+                let mapped = match action {
+                    BuiltInGestureAction::CloseWindow => Some(Action::CloseWindow),
+                    BuiltInGestureAction::MaximizeColumn => Some(Action::MaximizeColumn),
+                    BuiltInGestureAction::ToggleFloating => Some(Action::ToggleWindowFloating),
+                    BuiltInGestureAction::SwitchWorkspaceUp => Some(Action::FocusWorkspaceUp),
+                    BuiltInGestureAction::SwitchWorkspaceDown => Some(Action::FocusWorkspaceDown),
+                    BuiltInGestureAction::FocusColumnLeft => Some(Action::FocusColumnLeft),
+                    BuiltInGestureAction::FocusColumnRight => Some(Action::FocusColumnRight),
+                    BuiltInGestureAction::ViewScroll
+                    | BuiltInGestureAction::WorkspaceSwitch
+                    | BuiltInGestureAction::OverviewToggle => None,
+                };
+                if let Some(act) = mapped {
+                    self.do_action(act, false, InputTime::now());
+                }
+            }
+        }
+    }
+
+    fn start_custom_gesture(
+        &mut self,
+        spec: sauce_compositor_ipc::GestureBindSpec,
+        device: sauce_compositor_ipc::GestureDevice,
+        direction: sauce_compositor_ipc::GestureDirection,
+        raw_dx: f64,
+        raw_dy: f64,
+        timestamp: Duration,
+        is_overview_open: bool,
+        is_touch: bool,
+    ) {
+        use sauce_compositor_ipc::{BuiltInGestureAction, GestureAction, GesturePhase};
+        let engine = self.niri.config.borrow().gestures.engine.clone();
+        let eff_sens = spec.sensitivity.unwrap_or(engine.sensitivity).clamp(0.25, 3.0);
+        let commit_threshold = spec.threshold.unwrap_or(engine.commit_threshold).clamp(0.15, 0.85);
+        let (is_builtin_continuous, stream_id) = match &spec.action {
+            GestureAction::BuiltIn { action } => match action {
+                BuiltInGestureAction::ViewScroll => {
+                    let output_ws = if is_overview_open {
+                        self.niri.workspace_under_cursor(true)
+                    } else {
+                        self.niri.output_under_cursor().and_then(|output| {
+                            let mon = self.niri.layout.monitor_for_output(&output)?;
+                            Some((output, mon.active_workspace_ref()))
+                        })
+                    };
+                    if let Some((output, ws)) = output_ws {
+                        let ws_idx = self.niri.layout.find_workspace_by_id(ws.id()).unwrap().0;
+                        self.niri.layout.view_offset_gesture_begin(&output, Some(ws_idx), !is_touch);
+                    } else if let Some(output) = self.niri.touch_gesture.output.clone() {
+                        if let Some(mon) = self.niri.layout.monitor_for_output(&output) {
+                            let ws_id = mon.active_workspace_ref().id();
+                            if let Some((ws_idx, _)) = self.niri.layout.find_workspace_by_id(ws_id) {
+                                self.niri.layout.view_offset_gesture_begin(&output, Some(ws_idx), !is_touch);
+                            }
+                        }
+                    }
+                    (true, "builtin:view_scroll".to_owned())
+                }
+                BuiltInGestureAction::WorkspaceSwitch => {
+                    let output = if is_touch {
+                        self.niri.touch_gesture.output.clone()
+                    } else {
+                        self.niri.output_under_cursor()
+                    };
+                    if let Some(output) = output {
+                        self.niri.layout.workspace_switch_gesture_begin(&output, !is_touch);
+                    }
+                    (true, "builtin:workspace_switch".to_owned())
+                }
+                BuiltInGestureAction::OverviewToggle => {
+                    self.niri.layout.overview_gesture_begin();
+                    self.niri.queue_redraw_all();
+                    (true, "builtin:overview".to_owned())
+                }
+                _ => (false, spec.id.clone()),
+            },
+            GestureAction::Stream { id } => (false, id.clone()),
+            GestureAction::Spawn { .. } => (false, spec.id.clone()),
+        };
+
+        let proj = Self::project_gesture_delta(direction, raw_dx, raw_dy, spec.invert);
+        let travel_px = (proj * eff_sens).max(0.0);
+        let progress = (travel_px / 220.0).clamp(0.0, 1.0);
+        let g = crate::compositor::ActiveCustomGesture {
+            id: stream_id,
+            device,
+            kind: spec.kind,
+            fingers: spec.fingers,
+            direction,
+            action: spec.action,
+            is_builtin_continuous,
+            invert: spec.invert,
+            sensitivity: eff_sens,
+            commit_threshold,
+            velocity_threshold: engine.velocity_threshold,
+            travel_px,
+            progress,
+            velocity: 0.0,
+            last_timestamp: Some(timestamp),
+        };
+        self.emit_gesture_event(&g, GesturePhase::Begin, proj, false);
+        self.niri.active_gesture = Some(g);
+    }
+
+    fn update_active_gesture(
+        &mut self,
+        raw_dx: f64,
+        raw_dy: f64,
+        layout_dx: f64,
+        layout_dy: f64,
+        timestamp: Duration,
+        is_touchpad: bool,
+    ) -> bool {
+        use sauce_compositor_ipc::{BuiltInGestureAction, GestureAction, GesturePhase};
+        let Some(mut g) = self.niri.active_gesture.take() else {
+            return false;
+        };
+        let proj = Self::project_gesture_delta(g.direction, raw_dx, raw_dy, g.invert);
+        let dt_s = g
+            .last_timestamp
+            .map(|prev| timestamp.saturating_sub(prev).as_secs_f64())
+            .unwrap_or(0.016)
+            .max(0.001);
+        g.last_timestamp = Some(timestamp);
+        g.travel_px = (g.travel_px + proj * g.sensitivity).max(0.0);
+        let next_progress = (g.travel_px / 220.0).clamp(0.0, 1.0);
+        let inst_vel = (next_progress - g.progress) / dt_s;
+        g.velocity = g.velocity * 0.65 + inst_vel * 0.35;
+        g.progress = next_progress;
+
+        if g.is_builtin_continuous {
+            let sign = if g.invert { -1.0 } else { 1.0 };
+            match &g.action {
+                GestureAction::BuiltIn { action: BuiltInGestureAction::WorkspaceSwitch } => {
+                    if let Some(Some(output)) = self.niri.layout.workspace_switch_gesture_update(
+                        layout_dy * g.sensitivity * sign,
+                        timestamp,
+                        is_touchpad,
+                    ) {
+                        self.niri.queue_redraw(&output);
+                    }
+                }
+                GestureAction::BuiltIn { action: BuiltInGestureAction::ViewScroll } => {
+                    if let Some(Some(output)) = self.niri.layout.view_offset_gesture_update(
+                        layout_dx * g.sensitivity * sign,
+                        timestamp,
+                        is_touchpad,
+                    ) {
+                        self.niri.queue_redraw(&output);
+                    }
+                }
+                GestureAction::BuiltIn { action: BuiltInGestureAction::OverviewToggle } => {
+                    if self.niri.layout.overview_gesture_update(
+                        -raw_dy * g.sensitivity * sign,
+                        timestamp,
+                    ) == Some(true)
+                    {
+                        self.niri.queue_redraw_all();
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        self.emit_gesture_event(&g, GesturePhase::Update, proj, false);
+        self.niri.active_gesture = Some(g);
+        true
+    }
+
+    fn finish_active_gesture(&mut self, cancelled: bool, is_touchpad: bool) -> bool {
+        use sauce_compositor_ipc::GesturePhase;
+        let Some(g) = self.niri.active_gesture.take() else {
+            return false;
+        };
+        let committed = !cancelled
+            && (g.progress >= g.commit_threshold || g.velocity >= g.velocity_threshold);
+        if g.is_builtin_continuous {
+            if let Some(output) = self.niri.layout.workspace_switch_gesture_end(Some(is_touchpad)) {
+                self.niri.queue_redraw(&output);
+            }
+            if let Some(output) = self.niri.layout.view_offset_gesture_end(Some(is_touchpad)) {
+                self.niri.queue_redraw(&output);
+            }
+            if self.niri.layout.overview_gesture_end() {
+                self.niri.queue_redraw_all();
+            }
+        }
+        self.emit_gesture_event(
+            &g,
+            if cancelled { GesturePhase::Cancel } else { GesturePhase::End },
+            0.0,
+            committed,
+        );
+        if committed && !g.is_builtin_continuous {
+            self.execute_discrete_gesture_action(g.action);
+        }
+        true
+    }
+
     fn on_gesture_swipe_begin<I: InputBackend>(&mut self, event: I::GestureSwipeBeginEvent) {
         self.niri.cancel_interrupted_release_binds();
 
-        if self.niri.window_mru_ui.is_open() {
-            // Don't start swipe gestures while in the compositor UI.
+        let (suppress_gaming, engine_enabled) = {
+            let cfg = self.niri.config.borrow();
+            (
+                self.niri.gaming_mode.should_suppress_gestures(&cfg.gaming_mode),
+                cfg.gestures.engine.enabled,
+            )
+        };
+        if suppress_gaming {
             return;
         }
-        if self
-            .niri
-            .gaming_mode
-            .should_suppress_gestures(&self.niri.config.borrow().gaming_mode)
-        {
+
+        if !self.niri.is_locked() && engine_enabled && (event.fingers() == 3 || event.fingers() == 4) {
+            self.niri.gesture_swipe_pending = Some((event.fingers() as u8, 0., 0.));
             return;
-        }
-
-        if !self.niri.is_locked() {
-            if event.fingers() == 3 {
-                self.niri.gesture_swipe_3f_cumulative = Some((0., 0.));
-
-                // We handled this event.
-                return;
-            } else if event.fingers() == 4 {
-                self.niri.layout.overview_gesture_begin();
-                self.niri.queue_redraw_all();
-
-                // We handled this event.
-                return;
-            }
         }
 
         let serial = SERIAL_COUNTER.next_serial();
@@ -4221,103 +4325,92 @@ impl State {
     ) where
         I::Device: 'static,
     {
-        let mut delta_x = event.delta_x();
-        let mut delta_y = event.delta_y();
+        let mut raw_dx = event.delta_x();
+        let mut raw_dy = event.delta_y();
 
         if let Some(libinput_event) =
             (&event as &dyn Any).downcast_ref::<input::event::gesture::GestureSwipeUpdateEvent>()
         {
-            delta_x = libinput_event.dx_unaccelerated();
-            delta_y = libinput_event.dy_unaccelerated();
+            raw_dx = libinput_event.dx_unaccelerated();
+            raw_dy = libinput_event.dy_unaccelerated();
         }
 
-        let uninverted_delta_y = delta_y;
+        let mut layout_dx = raw_dx;
+        let mut layout_dy = raw_dy;
 
+        let natural_direction = self.niri.config.borrow().gestures.engine.natural_direction;
         let device = event.device();
-        if let Some(device) = (&device as &dyn Any).downcast_ref::<input::Device>() {
-            if device.config_scroll_natural_scroll_enabled() {
-                delta_x = -delta_x;
-                delta_y = -delta_y;
-            }
-        }
-
-        let is_overview_open = self.niri.layout.is_overview_open();
-
-        if let Some((cx, cy)) = &mut self.niri.gesture_swipe_3f_cumulative {
-            *cx += delta_x;
-            *cy += delta_y;
-
-            // Check if the gesture moved far enough to decide. Threshold copied from GNOME Shell.
-            let (cx, cy) = (*cx, *cy);
-            if cx * cx + cy * cy >= 16. * 16. {
-                self.niri.gesture_swipe_3f_cumulative = None;
-
-                if let Some(output) = self.niri.output_under_cursor() {
-                    if cx.abs() > cy.abs() {
-                        let output_ws = if is_overview_open {
-                            self.niri.workspace_under_cursor(true)
-                        } else {
-                            // We don't want to accidentally "catch" the wrong workspace during
-                            // animations.
-                            self.niri.output_under_cursor().and_then(|output| {
-                                let mon = self.niri.layout.monitor_for_output(&output)?;
-                                Some((output, mon.active_workspace_ref()))
-                            })
-                        };
-
-                        if let Some((output, ws)) = output_ws {
-                            let ws_idx = self.niri.layout.find_workspace_by_id(ws.id()).unwrap().0;
-                            self.niri
-                                .layout
-                                .view_offset_gesture_begin(&output, Some(ws_idx), true);
-                        }
-                    } else {
-                        self.niri
-                            .layout
-                            .workspace_switch_gesture_begin(&output, true);
-                    }
-                }
-            }
+        let device_natural = (&device as &dyn Any)
+            .downcast_ref::<input::Device>()
+            .map(|d| d.config_scroll_natural_scroll_enabled())
+            .unwrap_or(true);
+        if device_natural == natural_direction {
+            layout_dx = -layout_dx;
+            layout_dy = -layout_dy;
         }
 
         let timestamp = Duration::from_micros(event.time().micros());
+        let is_overview_open = self.niri.layout.is_overview_open();
 
-        let mut handled = false;
-        let res = self
-            .niri
-            .layout
-            .workspace_switch_gesture_update(delta_y, timestamp, true);
-        if let Some(output) = res {
-            if let Some(output) = output {
-                self.niri.queue_redraw(&output);
+        if let Some((fingers, mut cx, mut cy)) = self.niri.gesture_swipe_pending {
+            cx += raw_dx;
+            cy += raw_dy;
+            let (deadzone, ratio) = {
+                let e = &self.niri.config.borrow().gestures.engine;
+                (e.deadzone_px, e.axis_lock_ratio)
+            };
+            let dist = (cx * cx + cy * cy).sqrt();
+            if dist >= deadzone {
+                let maj = cx.abs().max(cy.abs());
+                let min = cx.abs().min(cy.abs()).max(0.001);
+                if maj / min >= ratio || dist >= deadzone * 1.5 {
+                    self.niri.gesture_swipe_pending = None;
+                    let dir = if cx.abs() >= cy.abs() {
+                        if cx > 0.0 {
+                            sauce_compositor_ipc::GestureDirection::Right
+                        } else {
+                            sauce_compositor_ipc::GestureDirection::Left
+                        }
+                    } else if cy > 0.0 {
+                        sauce_compositor_ipc::GestureDirection::Down
+                    } else {
+                        sauce_compositor_ipc::GestureDirection::Up
+                    };
+                    let spec = {
+                        let e = &self.niri.config.borrow().gestures.engine;
+                        Self::match_gesture_binding(
+                            e,
+                            sauce_compositor_ipc::GestureDevice::Touchpad,
+                            sauce_compositor_ipc::GestureKind::Swipe,
+                            fingers,
+                            dir,
+                            None,
+                        )
+                    };
+                    if let Some(spec) = spec {
+                        self.start_custom_gesture(
+                            spec,
+                            sauce_compositor_ipc::GestureDevice::Touchpad,
+                            dir,
+                            cx,
+                            cy,
+                            timestamp,
+                            is_overview_open,
+                            false,
+                        );
+                        return;
+                    }
+                } else {
+                    self.niri.gesture_swipe_pending = Some((fingers, cx, cy));
+                    return;
+                }
+            } else {
+                self.niri.gesture_swipe_pending = Some((fingers, cx, cy));
+                return;
             }
-            handled = true;
         }
 
-        let res = self
-            .niri
-            .layout
-            .view_offset_gesture_update(delta_x, timestamp, true);
-        if let Some(output) = res {
-            if let Some(output) = output {
-                self.niri.queue_redraw(&output);
-            }
-            handled = true;
-        }
-
-        let res = self
-            .niri
-            .layout
-            .overview_gesture_update(-uninverted_delta_y, timestamp);
-        if let Some(redraw) = res {
-            if redraw {
-                self.niri.queue_redraw_all();
-            }
-            handled = true;
-        }
-
-        if handled {
-            // We handled this event.
+        if self.update_active_gesture(raw_dx, raw_dy, layout_dx, layout_dy, timestamp, true) {
             return;
         }
 
@@ -4337,29 +4430,8 @@ impl State {
     }
 
     fn on_gesture_swipe_end<I: InputBackend>(&mut self, event: I::GestureSwipeEndEvent) {
-        self.niri.gesture_swipe_3f_cumulative = None;
-
-        let mut handled = false;
-        let res = self.niri.layout.workspace_switch_gesture_end(Some(true));
-        if let Some(output) = res {
-            self.niri.queue_redraw(&output);
-            handled = true;
-        }
-
-        let res = self.niri.layout.view_offset_gesture_end(Some(true));
-        if let Some(output) = res {
-            self.niri.queue_redraw(&output);
-            handled = true;
-        }
-
-        let res = self.niri.layout.overview_gesture_end();
-        if res {
-            self.niri.queue_redraw_all();
-            handled = true;
-        }
-
-        if handled {
-            // We handled this event.
+        let had_pending = self.niri.gesture_swipe_pending.take().is_some();
+        if self.finish_active_gesture(event.cancelled(), true) || had_pending {
             return;
         }
 
@@ -4519,6 +4591,7 @@ impl State {
     }
 
     fn end_touch_gesture(&mut self) {
+        self.finish_active_gesture(true, false);
         let mut redraw_outputs = Vec::new();
         if let Some(output) = self.niri.layout.workspace_switch_gesture_end(Some(false)) {
             redraw_outputs.push(output);
@@ -4592,14 +4665,9 @@ impl State {
                     || Self::is_dnd_grab(any)
             })
             .unwrap_or(false);
-        let can_start_gesture = !self.niri.is_locked()
-            && !self.niri.window_mru_ui.is_open()
-            && !is_special_grab;
+        let can_start_gesture = !self.niri.is_locked() && !is_special_grab;
 
-        if !self.niri.is_locked()
-            && !self.niri.window_mru_ui.is_open()
-            && !is_special_grab
-        {
+        if !self.niri.is_locked() && !is_special_grab {
             self.dismiss_popup_grab_for_surface(
                 under.surface.as_ref().map(|(s, _)| s),
                 serial,
@@ -4612,12 +4680,29 @@ impl State {
             && can_start_gesture
             && !under.overview
         {
-            let on_bottom_edge = under.output.as_ref().is_some_and(|output| {
-                let geo = self.niri.global_space.output_geometry(output).unwrap();
-                pos.y >= (geo.loc.y + geo.size.h) as f64 - 24.0
+            let detected_edge = under.output.as_ref().and_then(|output| {
+                let geo = self.niri.global_space.output_geometry(output)?;
+                let e = &self.niri.config.borrow().gestures.engine;
+                let zone = e.edge_zone_px;
+                let top = pos.y <= geo.loc.y as f64 + zone;
+                let bottom = pos.y >= (geo.loc.y + geo.size.h) as f64 - zone;
+                let left = pos.x <= geo.loc.x as f64 + zone;
+                let right = pos.x >= (geo.loc.x + geo.size.w) as f64 - zone;
+                use sauce_compositor_ipc::GestureEdge;
+                let candidates = [
+                    (top, GestureEdge::Top),
+                    (bottom, GestureEdge::Bottom),
+                    (right, GestureEdge::Right),
+                    (left, GestureEdge::Left),
+                ];
+                candidates
+                    .into_iter()
+                    .find(|(hit, edge)| *hit && Self::has_edge_gesture_binding(e, *edge))
+                    .map(|(_, edge)| edge)
             });
-            if on_bottom_edge {
-                self.niri.touch_gesture.mode = TouchGestureMode::EdgeOverviewPending(0., 0.);
+            if let Some(edge) = detected_edge {
+                self.niri.touch_gesture.mode =
+                    TouchGestureMode::CustomEdgePending { edge, cx: 0., cy: 0. };
                 self.niri.touch_gesture.last_centroid = self.niri.touch_gesture.centroid();
                 self.niri.touch_gesture.pending_timestamp = None;
                 self.niri.touch_gesture.start_timestamp = Some(timestamp);
@@ -4635,6 +4720,7 @@ impl State {
                 self.niri.touch_gesture.mode,
                 TouchGestureMode::OneFingerScrollPending(_, _)
                     | TouchGestureMode::EdgeOverviewPending(_, _)
+                    | TouchGestureMode::CustomEdgePending { .. }
             )
         {
             // Second finger landed before 1-finger threshold; let normal 2-finger app touch proceed.
@@ -4698,20 +4784,7 @@ impl State {
         let mods = modifiers_from_state(mods);
         let mod_down = mods.contains(mod_key.to_modifiers());
 
-        if let Some(mru_output) = self.niri.window_mru_ui.output() {
-            if let Some((output, pos_within_output)) = self.niri.output_under(pos) {
-                if mru_output == output {
-                    let id = self.niri.window_mru_ui.pointer_motion(pos_within_output);
-                    if id.is_some() {
-                        self.confirm_mru();
-                    } else {
-                        self.niri.cancel_mru();
-                    }
-                } else {
-                    self.niri.cancel_mru();
-                }
-            }
-        } else if !handle.is_grabbed() {
+        if !handle.is_grabbed() {
             if under.overview && !mod_down && under.output.is_some() {
                 let (output, pos_within_output) = self.niri.output_under(pos).unwrap();
                 let output = output.clone();
@@ -4803,11 +4876,21 @@ impl State {
         match self.niri.touch_gesture.mode {
             TouchGestureMode::None => {}
             TouchGestureMode::OneFingerScrollPending(_, _)
-            | TouchGestureMode::EdgeOverviewPending(_, _) => {
+            | TouchGestureMode::EdgeOverviewPending(_, _)
+            | TouchGestureMode::CustomEdgePending { .. } => {
                 // Didn't cross threshold: let normal tap/up pass through to client.
                 if self.niri.touch_gesture.slots.is_empty() {
                     self.reset_touch_gesture_state();
                 }
+            }
+            TouchGestureMode::CustomEdgeActive => {
+                self.finish_active_gesture(false, false);
+                if self.niri.touch_gesture.slots.is_empty() {
+                    self.reset_touch_gesture_state();
+                } else {
+                    self.niri.touch_gesture.mode = TouchGestureMode::Draining;
+                }
+                return;
             }
             TouchGestureMode::Draining => {
                 if self.niri.touch_gesture.slots.is_empty() {
@@ -4889,6 +4972,7 @@ impl State {
                 self.niri.touch_gesture.mode,
                 TouchGestureMode::OneFingerScrollPending(_, _)
                     | TouchGestureMode::EdgeOverviewPending(_, _)
+                    | TouchGestureMode::CustomEdgePending { .. }
             ) {
                 return;
             }
@@ -4925,6 +5009,7 @@ impl State {
             TouchGestureMode::None
                 | TouchGestureMode::OneFingerScrollPending(_, _)
                 | TouchGestureMode::EdgeOverviewPending(_, _)
+                | TouchGestureMode::CustomEdgePending { .. }
         );
 
         if let Some(timestamp) = self.niri.touch_gesture.pending_timestamp.take() {
@@ -4972,6 +5057,69 @@ impl State {
                                         TouchGestureMode::EdgeOverviewPending(cx, cy);
                                 }
                             }
+                            TouchGestureMode::CustomEdgePending { edge, mut cx, mut cy } => {
+                                let raw_dx = -delta_x;
+                                let raw_dy = -delta_y;
+                                cx += raw_dx;
+                                cy += raw_dy;
+                                let (deadzone, ratio) = {
+                                    let e = &self.niri.config.borrow().gestures.engine;
+                                    (e.deadzone_px, e.axis_lock_ratio)
+                                };
+                                let dist = (cx * cx + cy * cy).sqrt();
+                                if dist >= deadzone {
+                                    use sauce_compositor_ipc::{GestureDevice, GestureDirection, GestureEdge, GestureKind};
+                                    let inward = match edge {
+                                        GestureEdge::Top => GestureDirection::Down,
+                                        GestureEdge::Bottom => GestureDirection::Up,
+                                        GestureEdge::Left => GestureDirection::Right,
+                                        GestureEdge::Right => GestureDirection::Left,
+                                    };
+                                    let proj = Self::project_gesture_delta(inward, cx, cy, false);
+                                    let perp = match inward {
+                                        GestureDirection::Left | GestureDirection::Right => cy.abs(),
+                                        GestureDirection::Up | GestureDirection::Down => cx.abs(),
+                                    }
+                                    .max(0.001);
+                                    if proj > 0.0 && proj / perp >= ratio.min(1.5) {
+                                        let spec = {
+                                            let e = &self.niri.config.borrow().gestures.engine;
+                                            Self::match_gesture_binding(
+                                                e,
+                                                GestureDevice::Touchscreen,
+                                                GestureKind::EdgeSwipe,
+                                                1,
+                                                inward,
+                                                Some(edge),
+                                            )
+                                        };
+                                        if let Some(spec) = spec {
+                                            handle.cancel(self);
+                                            let is_overview_open = self.niri.layout.is_overview_open();
+                                            self.start_custom_gesture(
+                                                spec,
+                                                GestureDevice::Touchscreen,
+                                                inward,
+                                                cx,
+                                                cy,
+                                                timestamp,
+                                                is_overview_open,
+                                                true,
+                                            );
+                                            self.niri.touch_gesture.mode = TouchGestureMode::CustomEdgeActive;
+                                            self.niri.pointer_visibility = PointerVisibility::Disabled;
+                                            forward_frame = false;
+                                        } else {
+                                            self.reset_touch_gesture_state();
+                                        }
+                                    } else {
+                                        self.reset_touch_gesture_state();
+                                    }
+                                } else {
+                                    self.niri.touch_gesture.mode =
+                                        TouchGestureMode::CustomEdgePending { edge, cx, cy };
+                                }
+                            }
                             TouchGestureMode::ThreeFingerPending(mut cx, mut cy) => {
                                 cx += delta_x;
                                 cy += delta_y;
@@ -5002,6 +5150,12 @@ impl State {
                                 {
                                     self.niri.queue_redraw(&output);
                                 }
+                                return;
+                            }
+                            TouchGestureMode::CustomEdgeActive => {
+                                let raw_dx = -delta_x;
+                                let raw_dy = -delta_y;
+                                self.update_active_gesture(raw_dx, raw_dy, delta_x, delta_y, timestamp, false);
                                 return;
                             }
                             TouchGestureMode::OverviewActive => {
@@ -6048,34 +6202,17 @@ fn hardcoded_overview_binds<'a>() -> impl Iterator<Item = &'a Bind> + Clone {
 /// Includes dynamically populated bindings like the MRU UI.
 fn make_binds_iter<'a>(
     config: &'a Config,
-    mru: &'a mut WindowMruUi,
     #[cfg(feature = "dbus")] global_shortcuts: &'a GlobalShortcutsPortalBinds,
     overview_focused: bool,
-    mods: Modifiers,
 ) -> impl Iterator<Item = &'a Bind> + Clone {
     let general_binds = config.binds.0.iter();
-
-    // Figure out the binds to use depending on whether the MRU is enabled and/or open.
-    let general_binds = (!mru.is_open()).then_some(general_binds);
-    let general_binds = general_binds.into_iter().flatten();
-
-    let mru_binds =
-        (config.recent_windows.on || mru.is_open()).then_some(config.recent_windows.binds.iter());
-    let mru_binds = mru_binds.into_iter().flatten();
-
-    let mru_open_binds = mru.is_open().then(|| mru.opened_bindings(mods));
-    let mru_open_binds = mru_open_binds.into_iter().flatten();
 
     let overview_binds = overview_focused
         .then(hardcoded_overview_binds)
         .into_iter()
         .flatten();
 
-    // The precedence is general, then MRU binds.
-    let all_binds = general_binds
-        .chain(mru_binds)
-        .chain(mru_open_binds)
-        .chain(overview_binds);
+    let all_binds = general_binds.chain(overview_binds);
 
     // The GlobalShortcuts portal binds go last.
     #[cfg(feature = "dbus")]

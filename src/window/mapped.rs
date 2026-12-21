@@ -36,7 +36,7 @@ use crate::layout::{
     ConfigureIntent, InteractiveResizeData, LayoutElement, LayoutElementRenderElement,
     LayoutElementRenderSnapshot, SizingMode,
 };
-use crate::niri_render_elements;
+use crate::sauce_render_elements;
 use crate::render_helpers::background_effect::{BackdropSnapshot, BackgroundEffectElement};
 use crate::render_helpers::border::BorderRenderElement;
 use crate::render_helpers::offscreen::OffscreenData;
@@ -276,7 +276,7 @@ pub fn snapshot_pending_toplevel_icon(surface: &WlSurface) {
     });
 }
 
-niri_render_elements! {
+sauce_render_elements! {
     WindowCastRenderElements<R> => {
         Layout = LayoutElementRenderElement<R>,
         // Blocked-out window with rounded corners.

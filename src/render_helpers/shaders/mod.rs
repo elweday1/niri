@@ -126,7 +126,7 @@ impl Shaders {
                     "\nvec4 postprocess(vec4 color) { return color; }",
                 ),
                 &[
-                    UniformName::new("niri_scale", UniformType::_1f),
+                    UniformName::new("sauce_scale", UniformType::_1f),
                     UniformName::new("geo_size", UniformType::_2f),
                     UniformName::new("corner_radius", UniformType::_4f),
                     UniformName::new("input_to_geo", UniformType::Matrix3x3),
@@ -145,7 +145,7 @@ impl Shaders {
                     include_str!("postprocess.frag"),
                 ),
                 &[
-                    UniformName::new("niri_scale", UniformType::_1f),
+                    UniformName::new("sauce_scale", UniformType::_1f),
                     UniformName::new("geo_size", UniformType::_2f),
                     UniformName::new("corner_radius", UniformType::_4f),
                     UniformName::new("input_to_geo", UniformType::Matrix3x3),
@@ -312,18 +312,18 @@ fn compile_resize_program(
         renderer,
         &program,
         &[
-            UniformName::new("niri_input_to_curr_geo", UniformType::Matrix3x3),
-            UniformName::new("niri_curr_geo_to_prev_geo", UniformType::Matrix3x3),
-            UniformName::new("niri_curr_geo_to_next_geo", UniformType::Matrix3x3),
-            UniformName::new("niri_curr_geo_size", UniformType::_2f),
-            UniformName::new("niri_geo_to_tex_prev", UniformType::Matrix3x3),
-            UniformName::new("niri_geo_to_tex_next", UniformType::Matrix3x3),
-            UniformName::new("niri_progress", UniformType::_1f),
-            UniformName::new("niri_clamped_progress", UniformType::_1f),
-            UniformName::new("niri_corner_radius", UniformType::_4f),
-            UniformName::new("niri_clip_to_geometry", UniformType::_1f),
+            UniformName::new("sauce_input_to_curr_geo", UniformType::Matrix3x3),
+            UniformName::new("sauce_curr_geo_to_prev_geo", UniformType::Matrix3x3),
+            UniformName::new("sauce_curr_geo_to_next_geo", UniformType::Matrix3x3),
+            UniformName::new("sauce_curr_geo_size", UniformType::_2f),
+            UniformName::new("sauce_geo_to_tex_prev", UniformType::Matrix3x3),
+            UniformName::new("sauce_geo_to_tex_next", UniformType::Matrix3x3),
+            UniformName::new("sauce_progress", UniformType::_1f),
+            UniformName::new("sauce_clamped_progress", UniformType::_1f),
+            UniformName::new("sauce_corner_radius", UniformType::_4f),
+            UniformName::new("sauce_clip_to_geometry", UniformType::_1f),
         ],
-        &["niri_tex_prev", "niri_tex_next"],
+        &["sauce_tex_prev", "sauce_tex_next"],
     )
 }
 
@@ -359,18 +359,18 @@ fn compile_close_program(
         renderer,
         &program,
         &[
-            UniformName::new("niri_input_to_geo", UniformType::Matrix3x3),
-            UniformName::new("niri_geo_size", UniformType::_2f),
-            UniformName::new("niri_geo_to_tex", UniformType::Matrix3x3),
-            UniformName::new("niri_progress", UniformType::_1f),
-            UniformName::new("niri_clamped_progress", UniformType::_1f),
-            UniformName::new("niri_random_seed", UniformType::_1f),
-            UniformName::new("niri_popup_pivot", UniformType::_2f),
-            UniformName::new("niri_popup_dir", UniformType::_2f),
-            UniformName::new("niri_origin_rect", UniformType::_4f),
-            UniformName::new("niri_has_origin", UniformType::_1f),
+            UniformName::new("sauce_input_to_geo", UniformType::Matrix3x3),
+            UniformName::new("sauce_geo_size", UniformType::_2f),
+            UniformName::new("sauce_geo_to_tex", UniformType::Matrix3x3),
+            UniformName::new("sauce_progress", UniformType::_1f),
+            UniformName::new("sauce_clamped_progress", UniformType::_1f),
+            UniformName::new("sauce_random_seed", UniformType::_1f),
+            UniformName::new("sauce_popup_pivot", UniformType::_2f),
+            UniformName::new("sauce_popup_dir", UniformType::_2f),
+            UniformName::new("sauce_origin_rect", UniformType::_4f),
+            UniformName::new("sauce_has_origin", UniformType::_1f),
         ],
-        &["niri_tex"],
+        &["sauce_tex"],
     )
 }
 
@@ -406,18 +406,18 @@ fn compile_open_program(
         renderer,
         &program,
         &[
-            UniformName::new("niri_input_to_geo", UniformType::Matrix3x3),
-            UniformName::new("niri_geo_size", UniformType::_2f),
-            UniformName::new("niri_geo_to_tex", UniformType::Matrix3x3),
-            UniformName::new("niri_progress", UniformType::_1f),
-            UniformName::new("niri_clamped_progress", UniformType::_1f),
-            UniformName::new("niri_random_seed", UniformType::_1f),
-            UniformName::new("niri_popup_pivot", UniformType::_2f),
-            UniformName::new("niri_popup_dir", UniformType::_2f),
-            UniformName::new("niri_origin_rect", UniformType::_4f),
-            UniformName::new("niri_has_origin", UniformType::_1f),
+            UniformName::new("sauce_input_to_geo", UniformType::Matrix3x3),
+            UniformName::new("sauce_geo_size", UniformType::_2f),
+            UniformName::new("sauce_geo_to_tex", UniformType::Matrix3x3),
+            UniformName::new("sauce_progress", UniformType::_1f),
+            UniformName::new("sauce_clamped_progress", UniformType::_1f),
+            UniformName::new("sauce_random_seed", UniformType::_1f),
+            UniformName::new("sauce_popup_pivot", UniformType::_2f),
+            UniformName::new("sauce_popup_dir", UniformType::_2f),
+            UniformName::new("sauce_origin_rect", UniformType::_4f),
+            UniformName::new("sauce_has_origin", UniformType::_1f),
         ],
-        &["niri_tex"],
+        &["sauce_tex"],
     )
 }
 
@@ -594,18 +594,21 @@ fn compile_backdrop_effect_program(
     program.push_str(include_str!("backdrop_epilogue.frag"));
 
     let mut uniforms = vec![
-        UniformName::new("niri_input_to_geo", UniformType::Matrix3x3),
-        UniformName::new("niri_v_to_tex", UniformType::Matrix3x3),
-        UniformName::new("niri_geo_to_tex_x", UniformType::_2f),
-        UniformName::new("niri_geo_to_tex_y", UniformType::_2f),
-        UniformName::new("niri_geo_size", UniformType::_2f),
-        UniformName::new("niri_corner_radius", UniformType::_4f),
-        UniformName::new("niri_tex_uv_min", UniformType::_2f),
-        UniformName::new("niri_tex_uv_max", UniformType::_2f),
-        UniformName::new("niri_time", UniformType::_1f),
-        UniformName::new("niri_noise", UniformType::_1f),
-        UniformName::new("niri_saturation", UniformType::_1f),
-        UniformName::new("niri_ambient_is_linear", UniformType::_1f),
+        UniformName::new("sauce_input_to_geo", UniformType::Matrix3x3),
+        UniformName::new("sauce_v_to_tex", UniformType::Matrix3x3),
+        UniformName::new("sauce_geo_to_tex_x", UniformType::_2f),
+        UniformName::new("sauce_geo_to_tex_y", UniformType::_2f),
+        UniformName::new("sauce_geo_size", UniformType::_2f),
+        UniformName::new("sauce_corner_radius", UniformType::_4f),
+        UniformName::new("sauce_tex_uv_min", UniformType::_2f),
+        UniformName::new("sauce_tex_uv_max", UniformType::_2f),
+        UniformName::new("sauce_time", UniformType::_1f),
+        UniformName::new("sauce_noise", UniformType::_1f),
+        UniformName::new("sauce_saturation", UniformType::_1f),
+        UniformName::new("sauce_accent_rgb", UniformType::_3f),
+        UniformName::new("sauce_light_mode", UniformType::_1f),
+        UniformName::new("sauce_reactive_energy", UniformType::_1f),
+        UniformName::new("sauce_ambient_is_linear", UniformType::_1f),
     ];
     for param in effect.params.iter() {
         uniforms.push(shader_param_uniform_name(param));
@@ -615,7 +618,7 @@ fn compile_backdrop_effect_program(
         renderer,
         &program,
         &uniforms,
-        &["niri_tex_blur", "niri_tex_sharp", "niri_tex_ambient"],
+        &["sauce_tex_blur", "sauce_tex_sharp", "sauce_tex_ambient"],
     )
 }
 
@@ -698,13 +701,13 @@ fn compile_surface_effect_program(
     program.push_str(include_str!("rounding_alpha.frag"));
 
     let mut uniforms = vec![
-        UniformName::new("niri_scale", UniformType::_1f),
-        UniformName::new("niri_geo_size", UniformType::_2f),
-        UniformName::new("niri_corner_radius", UniformType::_4f),
-        UniformName::new("niri_input_to_geo", UniformType::Matrix3x3),
-        UniformName::new("niri_geo_to_tex_x", UniformType::_2f),
-        UniformName::new("niri_geo_to_tex_y", UniformType::_2f),
-        UniformName::new("niri_clip_to_geometry", UniformType::_1f),
+        UniformName::new("sauce_scale", UniformType::_1f),
+        UniformName::new("sauce_geo_size", UniformType::_2f),
+        UniformName::new("sauce_corner_radius", UniformType::_4f),
+        UniformName::new("sauce_input_to_geo", UniformType::Matrix3x3),
+        UniformName::new("sauce_geo_to_tex_x", UniformType::_2f),
+        UniformName::new("sauce_geo_to_tex_y", UniformType::_2f),
+        UniformName::new("sauce_clip_to_geometry", UniformType::_1f),
     ];
     uniforms.extend(FrameUniforms::state_uniform_names());
     for param in effect.params.iter() {

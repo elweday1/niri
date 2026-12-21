@@ -1,47 +1,85 @@
-//! Versioned shader uniform contract (Phase 1 of CHROME_PROPOSAL.md).
+//! Versioned shader uniform contract (`sauce_*`).
 //!
 //! Defines a single, stable set of live window/frame uniforms passed to
 //! decoration and surface shaders so chrome can react to focus, urgency,
 //! minimization, floating state, workspace index, cursor proximity, time,
-//! gestures, transitions, geometry size, and workspace density.
+//! gestures, transitions, geometry size, workspace density, and live reactive
+//! shell uniforms (`sauce_accent_rgb`, `sauce_light_mode`, `sauce_reactive_energy`).
 //!
 //! Adding a field is backward compatible within a major contract version.
 //! Changing or removing a field requires bumping `UNIFORM_CONTRACT_VERSION`.
+
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use smithay::backend::renderer::gles::{Uniform, UniformName, UniformType};
 
 /// Public version of the shader uniform contract.
 pub const UNIFORM_CONTRACT_VERSION: u32 = 1;
 
+static REACTIVE_ACCENT_R: AtomicU32 = AtomicU32::new(0x3ec28f5c); // 0.38f32.to_bits()
+static REACTIVE_ACCENT_G: AtomicU32 = AtomicU32::new(0x3f266666); // 0.65f32.to_bits()
+static REACTIVE_ACCENT_B: AtomicU32 = AtomicU32::new(0x3f7ae148); // 0.98f32.to_bits()
+static REACTIVE_LIGHT_MODE: AtomicU32 = AtomicU32::new(0);
+static REACTIVE_ENERGY: AtomicU32 = AtomicU32::new(0);
+
+/// Stores live reactive global uniforms pushed via IPC (`SetReactiveUniforms`).
+pub fn set_reactive_uniforms(accent_rgb: [f32; 3], light_mode: f32, energy: f32) {
+    REACTIVE_ACCENT_R.store(accent_rgb[0].clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+    REACTIVE_ACCENT_G.store(accent_rgb[1].clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+    REACTIVE_ACCENT_B.store(accent_rgb[2].clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+    REACTIVE_LIGHT_MODE.store(light_mode.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+    REACTIVE_ENERGY.store(energy.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+}
+
+/// Reads the latest global reactive uniforms `(accent_rgb, light_mode, reactive_energy)`.
+pub fn current_reactive_uniforms() -> ([f32; 3], f32, f32) {
+    (
+        [
+            f32::from_bits(REACTIVE_ACCENT_R.load(Ordering::Relaxed)),
+            f32::from_bits(REACTIVE_ACCENT_G.load(Ordering::Relaxed)),
+            f32::from_bits(REACTIVE_ACCENT_B.load(Ordering::Relaxed)),
+        ],
+        f32::from_bits(REACTIVE_LIGHT_MODE.load(Ordering::Relaxed)),
+        f32::from_bits(REACTIVE_ENERGY.load(Ordering::Relaxed)),
+    )
+}
+
 /// Live per-window uniform state matching Uniform Contract v1.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FrameUniforms {
-    /// Window currently has keyboard focus (`niri_is_focused`: 0.0 or 1.0).
+    /// Window currently has keyboard focus (`sauce_is_focused`: 0.0 or 1.0).
     pub focused: bool,
-    /// Window has requested attention (`niri_is_urgent`: 0.0 or 1.0).
+    /// Window has requested attention (`sauce_is_urgent`: 0.0 or 1.0).
     pub urgent: bool,
-    /// Window is minimized or hidden in a drawer (`niri_is_minimized`: 0.0 or 1.0).
+    /// Window is minimized or hidden in a drawer (`sauce_is_minimized`: 0.0 or 1.0).
     pub minimized: bool,
-    /// Window is floating rather than tiled (`niri_is_floating`: 0.0 or 1.0).
+    /// Window is floating rather than tiled (`sauce_is_floating`: 0.0 or 1.0).
     pub floating: bool,
-    /// Zero-based index of the window's workspace (`niri_workspace_index`).
+    /// Zero-based index of the window's workspace (`sauce_workspace_index`).
     pub workspace_index: i32,
     /// Euclidean distance from cursor to nearest window edge in logical px; 0.0 when inside.
     pub cursor_distance: f32,
-    /// Monotonic seconds since compositor start (`niri_time`).
+    /// Monotonic seconds since compositor start (`sauce_time`).
     pub time: f32,
-    /// Active gesture progress in `0.0..=1.0` (`niri_gesture_progress`).
+    /// Active gesture progress in `0.0..=1.0` (`sauce_gesture_progress`).
     pub gesture_progress: f32,
-    /// Active drawer/window transition progress in `0.0..=1.0` (`niri_transition_progress`).
+    /// Active drawer/window transition progress in `0.0..=1.0` (`sauce_transition_progress`).
     pub transition_progress: f32,
-    /// Window logical size `[width, height]` (`niri_geo_size`).
+    /// Window logical size `[width, height]` (`sauce_geo_size`).
     pub size: [f32; 2],
-    /// Adaptive density in `0.0..=1.0` derived from maximized state and crowding (`niri_density`).
+    /// Adaptive density in `0.0..=1.0` derived from maximized state and crowding (`sauce_density`).
     pub density: f32,
+    /// Active accent color RGB components in `0.0..=1.0` (`sauce_accent_rgb`).
+    pub accent_rgb: [f32; 3],
+    /// Light/dark polarity factor in `0.0..=1.0` (`sauce_light_mode`).
+    pub light_mode: f32,
+    /// Reactive audio/dictation amplitude in `0.0..=1.0` (`sauce_reactive_energy`).
+    pub reactive_energy: f32,
 }
 
 impl Default for FrameUniforms {
     fn default() -> Self {
+        let (accent_rgb, light_mode, reactive_energy) = current_reactive_uniforms();
         Self {
             focused: false,
             urgent: false,
@@ -54,28 +92,34 @@ impl Default for FrameUniforms {
             transition_progress: 0.0,
             size: [0.0, 0.0],
             density: 0.0,
+            accent_rgb,
+            light_mode,
+            reactive_energy,
         }
     }
 }
 
-/// Ordered list of uniform declarations for shaders that do NOT already define `niri_geo_size`.
+/// Ordered list of uniform declarations for shaders that do NOT already define `sauce_geo_size`.
 pub const CONTRACT_V1_STATE_UNIFORM_NAMES: &[(&str, UniformType)] = &[
-    ("niri_time", UniformType::_1f),
-    ("niri_is_focused", UniformType::_1f),
-    ("niri_is_urgent", UniformType::_1f),
-    ("niri_is_minimized", UniformType::_1f),
-    ("niri_is_floating", UniformType::_1f),
-    ("niri_workspace_index", UniformType::_1f),
-    ("niri_cursor_distance", UniformType::_1f),
-    ("niri_gesture_progress", UniformType::_1f),
-    ("niri_transition_progress", UniformType::_1f),
-    ("niri_density", UniformType::_1f),
+    ("sauce_time", UniformType::_1f),
+    ("sauce_is_focused", UniformType::_1f),
+    ("sauce_is_urgent", UniformType::_1f),
+    ("sauce_is_minimized", UniformType::_1f),
+    ("sauce_is_floating", UniformType::_1f),
+    ("sauce_workspace_index", UniformType::_1f),
+    ("sauce_cursor_distance", UniformType::_1f),
+    ("sauce_gesture_progress", UniformType::_1f),
+    ("sauce_transition_progress", UniformType::_1f),
+    ("sauce_density", UniformType::_1f),
+    ("sauce_accent_rgb", UniformType::_3f),
+    ("sauce_light_mode", UniformType::_1f),
+    ("sauce_reactive_energy", UniformType::_1f),
 ];
 
 impl FrameUniforms {
     /// Returns the GLSL `UniformName` declarations for the state fields of contract v1.
     ///
-    /// Callers that also want `niri_geo_size` declare it separately (surface shaders already
+    /// Callers that also want `sauce_geo_size` declare it separately (surface shaders already
     /// include it; border and shadow shaders already declare `geo_size`).
     pub fn state_uniform_names() -> Vec<UniformName<'static>> {
         CONTRACT_V1_STATE_UNIFORM_NAMES
@@ -84,59 +128,75 @@ impl FrameUniforms {
             .collect()
     }
 
-    /// Returns the full contract v1 uniform declarations including `niri_geo_size`.
+    /// Returns the full contract v1 uniform declarations including `sauce_geo_size`.
     pub fn all_uniform_names() -> Vec<UniformName<'static>> {
         let mut names = Vec::with_capacity(CONTRACT_V1_STATE_UNIFORM_NAMES.len() + 1);
-        names.push(UniformName::new("niri_geo_size", UniformType::_2f));
+        names.push(UniformName::new("sauce_geo_size", UniformType::_2f));
         names.extend(Self::state_uniform_names());
         names
     }
 
-    /// Serializes the state fields of contract v1 (excluding `niri_geo_size`).
+    /// Serializes the state fields of contract v1 (excluding `sauce_geo_size`).
     pub fn push_state_uniforms(&self, out: &mut Vec<Uniform<'static>>) {
         let dist = if self.cursor_distance.is_finite() {
             self.cursor_distance.max(0.0)
         } else {
             1.0e6
         };
-        out.push(Uniform::new("niri_time", self.time));
+        out.push(Uniform::new("sauce_time", self.time));
         out.push(Uniform::new(
-            "niri_is_focused",
+            "sauce_is_focused",
             if self.focused { 1.0f32 } else { 0.0f32 },
         ));
         out.push(Uniform::new(
-            "niri_is_urgent",
+            "sauce_is_urgent",
             if self.urgent { 1.0f32 } else { 0.0f32 },
         ));
         out.push(Uniform::new(
-            "niri_is_minimized",
+            "sauce_is_minimized",
             if self.minimized { 1.0f32 } else { 0.0f32 },
         ));
         out.push(Uniform::new(
-            "niri_is_floating",
+            "sauce_is_floating",
             if self.floating { 1.0f32 } else { 0.0f32 },
         ));
         out.push(Uniform::new(
-            "niri_workspace_index",
+            "sauce_workspace_index",
             self.workspace_index as f32,
         ));
-        out.push(Uniform::new("niri_cursor_distance", dist));
+        out.push(Uniform::new("sauce_cursor_distance", dist));
         out.push(Uniform::new(
-            "niri_gesture_progress",
+            "sauce_gesture_progress",
             self.gesture_progress.clamp(0.0, 1.0),
         ));
         out.push(Uniform::new(
-            "niri_transition_progress",
+            "sauce_transition_progress",
             self.transition_progress.clamp(0.0, 1.0),
         ));
-        out.push(Uniform::new("niri_density", self.density.clamp(0.0, 1.0)));
+        out.push(Uniform::new("sauce_density", self.density.clamp(0.0, 1.0)));
+        out.push(Uniform::new(
+            "sauce_accent_rgb",
+            [
+                self.accent_rgb[0].clamp(0.0, 1.0),
+                self.accent_rgb[1].clamp(0.0, 1.0),
+                self.accent_rgb[2].clamp(0.0, 1.0),
+            ],
+        ));
+        out.push(Uniform::new(
+            "sauce_light_mode",
+            self.light_mode.clamp(0.0, 1.0),
+        ));
+        out.push(Uniform::new(
+            "sauce_reactive_energy",
+            self.reactive_energy.clamp(0.0, 1.0),
+        ));
     }
 
-    /// Serializes the full contract v1 uniform set including `niri_geo_size`.
+    /// Serializes the full contract v1 uniform set including `sauce_geo_size`.
     pub fn to_uniforms(&self) -> Vec<Uniform<'static>> {
         let mut out = Vec::with_capacity(CONTRACT_V1_STATE_UNIFORM_NAMES.len() + 1);
         out.push(Uniform::new(
-            "niri_geo_size",
+            "sauce_geo_size",
             [self.size[0].max(0.0), self.size[1].max(0.0)],
         ));
         self.push_state_uniforms(&mut out);
@@ -146,16 +206,19 @@ impl FrameUniforms {
     /// Returns the GLSL uniform declarations block for `#version 100` fragment shaders.
     pub fn glsl_state_decls() -> &'static str {
         "\
-uniform float niri_time;
-uniform float niri_is_focused;
-uniform float niri_is_urgent;
-uniform float niri_is_minimized;
-uniform float niri_is_floating;
-uniform float niri_workspace_index;
-uniform float niri_cursor_distance;
-uniform float niri_gesture_progress;
-uniform float niri_transition_progress;
-uniform float niri_density;
+uniform float sauce_time;
+uniform float sauce_is_focused;
+uniform float sauce_is_urgent;
+uniform float sauce_is_minimized;
+uniform float sauce_is_floating;
+uniform float sauce_workspace_index;
+uniform float sauce_cursor_distance;
+uniform float sauce_gesture_progress;
+uniform float sauce_transition_progress;
+uniform float sauce_density;
+uniform vec3 sauce_accent_rgb;
+uniform float sauce_light_mode;
+uniform float sauce_reactive_energy;
 "
     }
 }
@@ -189,10 +252,6 @@ pub fn compute_density(is_maximized: bool, visible_window_count: usize) -> f32 {
 
 /// Returns `true` if GLSL `source` references `ident` as a standalone identifier
 /// outside of `//` line comments and `/* ... */` block comments.
-///
-/// Used as a conservative fallback for shader handles whose underlying GL program
-/// is opaque (e.g. Smithay's `GlesTexProgram`), avoiding per-frame damage when a
-/// shader is flagged `animated` but never actually reads `niri_time`.
 pub fn source_uses_identifier(source: &str, ident: &str) -> bool {
     if ident.is_empty() {
         return false;
@@ -270,6 +329,9 @@ mod tests {
             transition_progress: -0.3,
             size: [800.0, 600.0],
             density: 2.0,
+            accent_rgb: [0.2, 0.5, 0.9],
+            light_mode: 1.0,
+            reactive_energy: 0.65,
         };
         let mut emitted = Vec::new();
         f.push_state_uniforms(&mut emitted);
@@ -283,9 +345,13 @@ mod tests {
     #[test]
     fn glsl_decls_cover_every_state_uniform() {
         let decls = FrameUniforms::glsl_state_decls();
-        for (name, _) in CONTRACT_V1_STATE_UNIFORM_NAMES {
+        for (name, ty) in CONTRACT_V1_STATE_UNIFORM_NAMES {
+            let glsl_ty = match ty {
+                UniformType::_3f => "vec3",
+                _ => "float",
+            };
             assert!(
-                decls.contains(&format!("uniform float {name};")),
+                decls.contains(&format!("uniform {glsl_ty} {name};")),
                 "missing GLSL decl for {name}"
             );
         }
@@ -319,9 +385,9 @@ mod tests {
 
     #[test]
     fn source_uses_identifier_ignores_comments_and_substrings() {
-        assert!(!source_uses_identifier("// niri_time comment\nvoid main() {}", "niri_time"));
-        assert!(!source_uses_identifier("/* niri_time block */\nvoid main() {}", "niri_time"));
-        assert!(!source_uses_identifier("float my_niri_time_val = 1.0;", "niri_time"));
-        assert!(source_uses_identifier("float t = sin(niri_time * 2.0);", "niri_time"));
+        assert!(!source_uses_identifier("// sauce_time comment\nvoid main() {}", "sauce_time"));
+        assert!(!source_uses_identifier("/* sauce_time block */\nvoid main() {}", "sauce_time"));
+        assert!(!source_uses_identifier("float my_sauce_time_val = 1.0;", "sauce_time"));
+        assert!(source_uses_identifier("float t = sin(sauce_time * 2.0);", "sauce_time"));
     }
 }

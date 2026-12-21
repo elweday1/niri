@@ -8,7 +8,7 @@ use smithay::wayland::compositor::{with_states, SurfaceData};
 use wayland_server::protocol::wl_surface::WlSurface;
 
 use crate::handlers::background_effect::get_cached_blur_region_with_capsules;
-use crate::niri_render_elements;
+use crate::sauce_render_elements;
 use crate::render_helpers::blur::BlurOptions;
 use crate::render_helpers::damage::ExtraDamage;
 use crate::render_helpers::framebuffer_effect::{FramebufferEffect, FramebufferEffectElement};
@@ -80,7 +80,7 @@ impl RenderParams {
     }
 }
 
-niri_render_elements! {
+sauce_render_elements! {
     BackgroundEffectElement => {
         FramebufferEffect = FramebufferEffectElement,
         Xray = XrayElement,

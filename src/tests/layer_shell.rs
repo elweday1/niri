@@ -417,7 +417,7 @@ fn focus_on_type_in_overview() {
     assert_snapshot!(f.client(id).state.format_recent_keyboard_events(&surface), @"");
 
     let event = |f: &mut Fixture, key: &str, down: bool| {
-        let state = f.niri_state();
+        let state = f.sauce_state();
 
         let keyboard = state.niri.seat.get_keyboard().unwrap();
         let code = keyboard.with_xkb_state(state, |xkb| {

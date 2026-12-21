@@ -9,7 +9,7 @@ use smithay::wayland::compositor::{
     add_post_commit_hook, with_states, RegionAttributes, SurfaceData,
 };
 
-use crate::niri::State;
+use crate::compositor::State;
 use crate::utils::region::{extract_glass_capsules, region_to_non_overlapping_rects, GlassCapsule};
 
 /// Per-surface cache for processed blur region (non-overlapping rects & extracted capsules).

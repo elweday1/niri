@@ -751,6 +751,407 @@ impl LayoutPatch {
 }
 
 /// Input device and keyboard configuration.
+/// Hardware source matched by a gesture binding.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum GestureDevice {
+    Touchpad,
+    Touchscreen,
+    #[default]
+    Any,
+}
+
+/// Gesture interaction kind.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum GestureKind {
+    #[default]
+    Swipe,
+    EdgeSwipe,
+}
+
+/// Cardinal gesture direction after applying natural-direction / per-binding inversion.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum GestureDirection {
+    Up,
+    Down,
+    Left,
+    #[default]
+    Right,
+}
+
+/// Screen edge that starts a touchscreen `edge_swipe`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum GestureEdge {
+    Top,
+    Bottom,
+    Left,
+    Right,
+}
+
+/// Lifecycle phase emitted on [`crate::Event::Gesture`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum GesturePhase {
+    Begin,
+    Update,
+    End,
+    Cancel,
+}
+
+/// Built-in compositor actions bindable to gestures.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum BuiltInGestureAction {
+    ViewScroll,
+    WorkspaceSwitch,
+    OverviewToggle,
+    CloseWindow,
+    MaximizeColumn,
+    ToggleFloating,
+    SwitchWorkspaceUp,
+    SwitchWorkspaceDown,
+    FocusColumnLeft,
+    FocusColumnRight,
+}
+
+/// Action executed or streamed by a gesture binding.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum GestureAction {
+    BuiltIn { action: BuiltInGestureAction },
+    Spawn { command: Vec<String> },
+    Stream { id: String },
+}
+
+/// One customizable swipe or touchscreen edge-swipe binding.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(default, deny_unknown_fields)]
+pub struct GestureBindSpec {
+    pub id: String,
+    pub enabled: bool,
+    pub device: GestureDevice,
+    pub kind: GestureKind,
+    pub fingers: u8,
+    pub direction: GestureDirection,
+    pub edge: Option<GestureEdge>,
+    pub action: GestureAction,
+    pub invert: bool,
+    pub sensitivity: Option<f64>,
+    pub threshold: Option<f64>,
+}
+
+impl Default for GestureBindSpec {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            enabled: true,
+            device: GestureDevice::Touchpad,
+            kind: GestureKind::Swipe,
+            fingers: 3,
+            direction: GestureDirection::Right,
+            edge: None,
+            action: GestureAction::BuiltIn {
+                action: BuiltInGestureAction::ViewScroll,
+            },
+            invert: false,
+            sensitivity: None,
+            threshold: None,
+        }
+    }
+}
+
+impl GestureBindSpec {
+    pub fn validate(&self) -> Result<(), String> {
+        if self.id.trim().is_empty() {
+            return Err(String::from("gesture binding id must not be empty"));
+        }
+        if !(1..=4).contains(&self.fingers) {
+            return Err(format!(
+                "gesture binding '{}': fingers must be in 1..=4, got {}",
+                self.id, self.fingers
+            ));
+        }
+        if self.kind == GestureKind::EdgeSwipe && self.edge.is_none() {
+            return Err(format!(
+                "gesture binding '{}': edge_swipe requires an edge",
+                self.id
+            ));
+        }
+        match &self.action {
+            GestureAction::Spawn { command } if command.is_empty() || command[0].trim().is_empty() => {
+                return Err(format!(
+                    "gesture binding '{}': spawn command must not be empty",
+                    self.id
+                ));
+            }
+            GestureAction::Stream { id } if id.trim().is_empty() => {
+                return Err(format!(
+                    "gesture binding '{}': stream id must not be empty",
+                    self.id
+                ));
+            }
+            _ => {}
+        }
+        if let Some(s) = self.sensitivity {
+            if !s.is_finite() || !(0.25..=3.0).contains(&s) {
+                return Err(format!(
+                    "gesture binding '{}': sensitivity must be in 0.25..=3.0, got {s}",
+                    self.id
+                ));
+            }
+        }
+        if let Some(t) = self.threshold {
+            if !t.is_finite() || !(0.15..=0.85).contains(&t) {
+                return Err(format!(
+                    "gesture binding '{}': threshold must be in 0.15..=0.85, got {t}",
+                    self.id
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Customizable touchpad swipe and touchscreen edge-swipe engine configuration.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(default, deny_unknown_fields)]
+pub struct GesturesConfig {
+    pub enabled: bool,
+    pub natural_direction: bool,
+    pub sensitivity: f64,
+    pub deadzone_px: f64,
+    pub commit_threshold: f64,
+    /// Minimum velocity in normalized progress/sec to commit early on a quick flick.
+    pub velocity_threshold: f64,
+    /// Dominant/minor axis ratio required to lock swipe direction.
+    pub axis_lock_ratio: f64,
+    /// Edge capture strip thickness in logical px for touchscreen edge swipes.
+    pub edge_zone_px: f64,
+    pub bindings: Vec<GestureBindSpec>,
+}
+
+impl GesturesConfig {
+    pub fn default_bindings() -> Vec<GestureBindSpec> {
+        vec![
+            GestureBindSpec {
+                id: "tp-3f-left".into(),
+                device: GestureDevice::Touchpad,
+                kind: GestureKind::Swipe,
+                fingers: 3,
+                direction: GestureDirection::Left,
+                action: GestureAction::BuiltIn { action: BuiltInGestureAction::ViewScroll },
+                ..Default::default()
+            },
+            GestureBindSpec {
+                id: "tp-3f-right".into(),
+                device: GestureDevice::Touchpad,
+                kind: GestureKind::Swipe,
+                fingers: 3,
+                direction: GestureDirection::Right,
+                action: GestureAction::BuiltIn { action: BuiltInGestureAction::ViewScroll },
+                ..Default::default()
+            },
+            GestureBindSpec {
+                id: "tp-3f-up".into(),
+                device: GestureDevice::Touchpad,
+                kind: GestureKind::Swipe,
+                fingers: 3,
+                direction: GestureDirection::Up,
+                action: GestureAction::BuiltIn { action: BuiltInGestureAction::WorkspaceSwitch },
+                ..Default::default()
+            },
+            GestureBindSpec {
+                id: "tp-3f-down".into(),
+                device: GestureDevice::Touchpad,
+                kind: GestureKind::Swipe,
+                fingers: 3,
+                direction: GestureDirection::Down,
+                action: GestureAction::BuiltIn { action: BuiltInGestureAction::WorkspaceSwitch },
+                ..Default::default()
+            },
+            GestureBindSpec {
+                id: "tp-4f-up".into(),
+                device: GestureDevice::Touchpad,
+                kind: GestureKind::Swipe,
+                fingers: 4,
+                direction: GestureDirection::Up,
+                action: GestureAction::BuiltIn { action: BuiltInGestureAction::OverviewToggle },
+                ..Default::default()
+            },
+            GestureBindSpec {
+                id: "tp-4f-down".into(),
+                device: GestureDevice::Touchpad,
+                kind: GestureKind::Swipe,
+                fingers: 4,
+                direction: GestureDirection::Down,
+                action: GestureAction::Stream { id: "shell:control-center".into() },
+                ..Default::default()
+            },
+            GestureBindSpec {
+                id: "tp-4f-left".into(),
+                device: GestureDevice::Touchpad,
+                kind: GestureKind::Swipe,
+                fingers: 4,
+                direction: GestureDirection::Left,
+                action: GestureAction::Stream { id: "shell:notifications".into() },
+                ..Default::default()
+            },
+            GestureBindSpec {
+                id: "ts-edge-bottom".into(),
+                device: GestureDevice::Touchscreen,
+                kind: GestureKind::EdgeSwipe,
+                fingers: 1,
+                direction: GestureDirection::Up,
+                edge: Some(GestureEdge::Bottom),
+                action: GestureAction::BuiltIn { action: BuiltInGestureAction::OverviewToggle },
+                ..Default::default()
+            },
+            GestureBindSpec {
+                id: "ts-edge-top".into(),
+                device: GestureDevice::Touchscreen,
+                kind: GestureKind::EdgeSwipe,
+                fingers: 1,
+                direction: GestureDirection::Down,
+                edge: Some(GestureEdge::Top),
+                action: GestureAction::Stream { id: "shell:control-center".into() },
+                ..Default::default()
+            },
+            GestureBindSpec {
+                id: "ts-edge-right".into(),
+                device: GestureDevice::Touchscreen,
+                kind: GestureKind::EdgeSwipe,
+                fingers: 1,
+                direction: GestureDirection::Left,
+                edge: Some(GestureEdge::Right),
+                action: GestureAction::Stream { id: "shell:notifications".into() },
+                ..Default::default()
+            },
+        ]
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        if !self.sensitivity.is_finite() || !(0.25..=3.0).contains(&self.sensitivity) {
+            return Err(format!("input.gestures.sensitivity must be in 0.25..=3.0, got {}", self.sensitivity));
+        }
+        if !self.deadzone_px.is_finite() || !(4.0..=64.0).contains(&self.deadzone_px) {
+            return Err(format!("input.gestures.deadzone_px must be in 4.0..=64.0, got {}", self.deadzone_px));
+        }
+        if !self.commit_threshold.is_finite() || !(0.15..=0.85).contains(&self.commit_threshold) {
+            return Err(format!("input.gestures.commit_threshold must be in 0.15..=0.85, got {}", self.commit_threshold));
+        }
+        if !self.velocity_threshold.is_finite() || !(0.1..=10.0).contains(&self.velocity_threshold) {
+            return Err(format!("input.gestures.velocity_threshold must be in 0.1..=10.0, got {}", self.velocity_threshold));
+        }
+        if !self.axis_lock_ratio.is_finite() || !(1.0..=3.0).contains(&self.axis_lock_ratio) {
+            return Err(format!("input.gestures.axis_lock_ratio must be in 1.0..=3.0, got {}", self.axis_lock_ratio));
+        }
+        if !self.edge_zone_px.is_finite() || !(8.0..=96.0).contains(&self.edge_zone_px) {
+            return Err(format!("input.gestures.edge_zone_px must be in 8.0..=96.0, got {}", self.edge_zone_px));
+        }
+        for bind in &self.bindings {
+            bind.validate()?;
+        }
+        Ok(())
+    }
+}
+
+impl Default for GesturesConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            natural_direction: true,
+            sensitivity: 1.0,
+            deadzone_px: 16.0,
+            commit_threshold: 0.38,
+            velocity_threshold: 1.2,
+            axis_lock_ratio: 1.25,
+            edge_zone_px: 28.0,
+            bindings: Self::default_bindings(),
+        }
+    }
+}
+
+/// Partial patch for [`GesturesConfig`].
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+#[serde(default, deny_unknown_fields)]
+pub struct GesturesPatch {
+    pub enabled: Option<bool>,
+    pub natural_direction: Option<bool>,
+    pub sensitivity: Option<f64>,
+    pub deadzone_px: Option<f64>,
+    pub commit_threshold: Option<f64>,
+    pub velocity_threshold: Option<f64>,
+    pub axis_lock_ratio: Option<f64>,
+    pub edge_zone_px: Option<f64>,
+    pub bindings: Option<Vec<GestureBindSpec>>,
+}
+
+impl GesturesPatch {
+    pub fn validate(&self) -> Result<(), String> {
+        if let Some(v) = self.sensitivity {
+            if !v.is_finite() || !(0.25..=3.0).contains(&v) {
+                return Err(format!("input.gestures.sensitivity must be in 0.25..=3.0, got {v}"));
+            }
+        }
+        if let Some(v) = self.deadzone_px {
+            if !v.is_finite() || !(4.0..=64.0).contains(&v) {
+                return Err(format!("input.gestures.deadzone_px must be in 4.0..=64.0, got {v}"));
+            }
+        }
+        if let Some(v) = self.commit_threshold {
+            if !v.is_finite() || !(0.15..=0.85).contains(&v) {
+                return Err(format!("input.gestures.commit_threshold must be in 0.15..=0.85, got {v}"));
+            }
+        }
+        if let Some(v) = self.velocity_threshold {
+            if !v.is_finite() || !(0.1..=10.0).contains(&v) {
+                return Err(format!("input.gestures.velocity_threshold must be in 0.1..=10.0, got {v}"));
+            }
+        }
+        if let Some(v) = self.axis_lock_ratio {
+            if !v.is_finite() || !(1.0..=3.0).contains(&v) {
+                return Err(format!("input.gestures.axis_lock_ratio must be in 1.0..=3.0, got {v}"));
+            }
+        }
+        if let Some(v) = self.edge_zone_px {
+            if !v.is_finite() || !(8.0..=96.0).contains(&v) {
+                return Err(format!("input.gestures.edge_zone_px must be in 8.0..=96.0, got {v}"));
+            }
+        }
+        if let Some(ref binds) = self.bindings {
+            for b in binds {
+                b.validate()?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn apply_to(&self, target: &mut GesturesConfig) {
+        if let Some(v) = self.enabled { target.enabled = v; }
+        if let Some(v) = self.natural_direction { target.natural_direction = v; }
+        if let Some(v) = self.sensitivity { target.sensitivity = v; }
+        if let Some(v) = self.deadzone_px { target.deadzone_px = v; }
+        if let Some(v) = self.commit_threshold { target.commit_threshold = v; }
+        if let Some(v) = self.velocity_threshold { target.velocity_threshold = v; }
+        if let Some(v) = self.axis_lock_ratio { target.axis_lock_ratio = v; }
+        if let Some(v) = self.edge_zone_px { target.edge_zone_px = v; }
+        if let Some(ref v) = self.bindings { target.bindings = v.clone(); }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
@@ -780,6 +1181,7 @@ pub struct InputConfig {
     pub cursor_size: Option<u32>,
     pub cursor_hide_when_typing: bool,
     pub hot_corners_off: bool,
+    pub gestures: GesturesConfig,
 }
 
 impl Default for InputConfig {
@@ -810,6 +1212,7 @@ impl Default for InputConfig {
             cursor_size: None,
             cursor_hide_when_typing: false,
             hot_corners_off: false,
+            gestures: GesturesConfig::default(),
         }
     }
 }
@@ -843,6 +1246,7 @@ impl InputConfig {
                 return Err(format!("input.cursor_size must be in 1..=255, got {size}"));
             }
         }
+        self.gestures.validate()?;
         Ok(())
     }
 }
@@ -877,6 +1281,7 @@ pub struct InputPatch {
     pub cursor_size: Option<Option<u32>>,
     pub cursor_hide_when_typing: Option<bool>,
     pub hot_corners_off: Option<bool>,
+    pub gestures: Option<GesturesPatch>,
 }
 
 impl InputPatch {
@@ -905,6 +1310,9 @@ impl InputPatch {
             if size == 0 || size > u8::MAX as u32 {
                 return Err(format!("input.cursor_size must be in 1..=255, got {size}"));
             }
+        }
+        if let Some(ref g) = self.gestures {
+            g.validate()?;
         }
         Ok(())
     }
@@ -935,6 +1343,7 @@ impl InputPatch {
         if let Some(v) = self.cursor_size { target.cursor_size = v; }
         if let Some(v) = self.cursor_hide_when_typing { target.cursor_hide_when_typing = v; }
         if let Some(v) = self.hot_corners_off { target.hot_corners_off = v; }
+        if let Some(ref g) = self.gestures { g.apply_to(&mut target.gestures); }
     }
 }
 

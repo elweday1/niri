@@ -431,6 +431,7 @@ pub fn convert_state_to_config(state: &CompositorState) -> Result<Config, Config
     }
     config.cursor.hide_when_typing = ic.cursor_hide_when_typing;
     config.gestures.hot_corners.off = ic.hot_corners_off;
+    config.gestures.engine = ic.gestures.clone();
 
     // Outputs
     for out in &state.outputs {
@@ -1083,5 +1084,41 @@ mod tests {
             }
             other => panic!("expected BoundAction::Both, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn gestures_config_roundtrips_patches_and_validates() {
+        let mut state = CompositorState::rescue_defaults();
+        let cfg = Config::from_compositor_state(&state).unwrap();
+        assert!(cfg.gestures.engine.enabled);
+        assert!(cfg.gestures.engine.bindings.len() >= 10);
+
+        let patch = sauce_compositor_ipc::StatePatch {
+            input: Some(sauce_compositor_ipc::InputPatch {
+                gestures: Some(sauce_compositor_ipc::GesturesPatch {
+                    sensitivity: Some(1.6),
+                    deadzone_px: Some(22.0),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        state = state.apply_patch(&patch).unwrap();
+        let cfg2 = Config::from_compositor_state(&state).unwrap();
+        assert_eq!(cfg2.gestures.engine.sensitivity, 1.6);
+        assert_eq!(cfg2.gestures.engine.deadzone_px, 22.0);
+
+        let bad_patch = sauce_compositor_ipc::StatePatch {
+            input: Some(sauce_compositor_ipc::InputPatch {
+                gestures: Some(sauce_compositor_ipc::GesturesPatch {
+                    sensitivity: Some(9.0),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        assert!(state.apply_patch(&bad_patch).is_err());
     }
 }

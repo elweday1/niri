@@ -48,7 +48,7 @@ fn unfocus_preserves_current_size() {
     let _ = f.client(id).window(&surface).recent_configures();
 
     // Focus a different output which should drop the Activated state.
-    f.niri_focus_output(2);
+    f.sauce_focus_output(2);
 
     f.double_roundtrip(id);
 
@@ -66,7 +66,7 @@ fn unfocus_preserves_current_size() {
     f.roundtrip(id);
 
     // Focus the first output which should add back the Activated state.
-    f.niri_focus_output(1);
+    f.sauce_focus_output(1);
 
     f.double_roundtrip(id);
 
@@ -98,7 +98,7 @@ fn resize_to_different_size() {
     );
 
     // Focus a different output which should drop the Activated state.
-    f.niri_focus_output(2);
+    f.sauce_focus_output(2);
     f.double_roundtrip(id);
     // This should request the new size since the window hasn't committed yet.
     assert_snapshot!(
@@ -111,7 +111,7 @@ fn resize_to_different_size() {
     window.ack_last();
     f.roundtrip(id);
     // Add the activated state.
-    f.niri_focus_output(1);
+    f.sauce_focus_output(1);
     f.double_roundtrip(id);
     // This should request the new size since the window hasn't committed yet.
     assert_snapshot!(
@@ -131,7 +131,7 @@ fn resize_to_different_size() {
     );
 
     // Drop the Activated state.
-    f.niri_focus_output(2);
+    f.sauce_focus_output(2);
     f.double_roundtrip(id);
     // This should request the current window size rather than keep requesting 500 × 100.
     assert_snapshot!(
@@ -253,7 +253,7 @@ fn resize_to_different_then_same() {
     f.niri().layout.set_column_width(SizeChange::SetFixed(500));
 
     // And also drop the Activated state to have some pending change.
-    f.niri_focus_output(2);
+    f.sauce_focus_output(2);
 
     f.double_roundtrip(id);
 
@@ -271,7 +271,7 @@ fn resize_to_different_then_same() {
     f.roundtrip(id);
 
     // And also add the Activated state to have some pending change.
-    f.niri_focus_output(1);
+    f.sauce_focus_output(1);
 
     f.double_roundtrip(id);
 
@@ -355,7 +355,7 @@ fn moving_across_workspaces_doesnt_cancel_resize() {
     // from one floating layout and add into a different one, potentially causing a size request.
     f.niri().layout.move_to_workspace_down(true);
     // Drop the Activated state to force a configure.
-    f.niri_focus_output(2);
+    f.sauce_focus_output(2);
     f.double_roundtrip(id);
 
     // This should request the new size again (500 × 200) since the window hasn't responded to it.
@@ -372,7 +372,7 @@ fn moving_across_workspaces_doesnt_cancel_resize() {
 
     // Focus, adding Activated, and move to workspace down, causing removing and adding to a
     // floating layout.
-    f.niri_focus_output(1);
+    f.sauce_focus_output(1);
     f.niri().layout.move_to_workspace_down(true);
     f.double_roundtrip(id);
 
@@ -437,7 +437,7 @@ fn interactive_move_unfullscreen_to_floating_restores_size() {
     );
 
     // Start an interactive move which causes an unfullscreen into floating.
-    let output = f.niri_output(1);
+    let output = f.sauce_output(1);
     let niri = f.niri();
     let mapped = niri.layout.windows().next().unwrap().1;
     let window = mapped.window.clone();
@@ -486,7 +486,7 @@ fn interactive_move_unmaximize_to_floating_restores_size() {
     );
 
     // Start an interactive move which causes an unmaximize into floating.
-    let output = f.niri_output(1);
+    let output = f.sauce_output(1);
     let niri = f.niri();
     let mapped = niri.layout.windows().next().unwrap().1;
     let window = mapped.window.clone();
@@ -523,7 +523,7 @@ fn resize_during_interactive_move_propagates_to_floating() {
     let _ = f.client(id).window(&surface).recent_configures();
 
     // Start an interactive move.
-    let output = f.niri_output(1);
+    let output = f.sauce_output(1);
     let niri = f.niri();
     let mapped = niri.layout.windows().next().unwrap().1;
     let window_id = mapped.window.clone();
@@ -597,7 +597,7 @@ fn resize_in_steps() {
     // Request a size change now that the previous one is pending-but-not-acked.
     f.niri().layout.set_column_width(SizeChange::SetFixed(600));
     // Drop Activated to work around resize throttling.
-    f.niri_focus_output(2);
+    f.sauce_focus_output(2);
     f.double_roundtrip(id);
 
     // This should request the new size (600 × 500) once.
@@ -628,7 +628,7 @@ fn resize_in_steps() {
         .layout
         .set_window_height(Some(&window), SizeChange::SetFixed(600));
     // Add Activated to work around resize throttling.
-    f.niri_focus_output(1);
+    f.sauce_focus_output(1);
     f.double_roundtrip(id);
 
     // This should request the latest sizes (600 × 600).
@@ -664,7 +664,7 @@ fn state_change_doesnt_break_use_window_size() {
     let serial = window.configures_received.last().unwrap().0;
 
     // Request a state change by dropping Activated.
-    f.niri_focus_output(2);
+    f.sauce_focus_output(2);
     f.double_roundtrip(id);
 
     // This should request the new size (500 × 100).
@@ -695,7 +695,7 @@ fn state_change_doesnt_break_use_window_size() {
         .layout
         .set_window_height(Some(&window), SizeChange::SetFixed(600));
     // Add Activated state to force a configure.
-    f.niri_focus_output(1);
+    f.sauce_focus_output(1);
     f.double_roundtrip(id);
 
     // This should already request the current width (300 × 600) rather than the pending previous
@@ -739,7 +739,7 @@ fn interactive_move_restores_floating_size_when_set_to_floating() {
     f.roundtrip(id);
 
     // Start an interactive move.
-    let output = f.niri_output(1);
+    let output = f.sauce_output(1);
     let niri = f.niri();
     let mapped = niri.layout.windows().next().unwrap().1;
     let window_id = mapped.window.clone();

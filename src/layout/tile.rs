@@ -19,7 +19,7 @@ use super::{
 };
 use crate::animation::{Animation, Clock};
 use crate::layout::SizingMode;
-use crate::niri_render_elements;
+use crate::sauce_render_elements;
 use crate::render_helpers::background_effect::BackgroundEffectElement;
 use crate::render_helpers::border::BorderRenderElement;
 use crate::render_helpers::clipped_surface::{ClippedSurfaceRenderElement, RoundedCornerDamage};
@@ -140,7 +140,7 @@ pub struct Tile<W: LayoutElement> {
     pub(super) options: Rc<Options>,
 }
 
-niri_render_elements! {
+sauce_render_elements! {
     TileRenderElement<R> => {
         LayoutElement = LayoutElementRenderElement<R>,
         FocusRing = FocusRingRenderElement,
@@ -1355,6 +1355,7 @@ impl<W: LayoutElement> Tile<W> {
                     self.sizing_mode.is_maximized(),
                     self.visible_window_count,
                 ),
+                ..crate::render_helpers::uniform_contract::FrameUniforms::default()
             };
 
             let clip = |elem| match elem {

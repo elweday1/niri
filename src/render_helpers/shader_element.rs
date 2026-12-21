@@ -81,10 +81,10 @@ unsafe fn compile_program(
     let vert_position = c"vert_position";
     let matrix = c"matrix";
     let tex_matrix = c"tex_matrix";
-    let size = c"niri_size";
-    let scale = c"niri_scale";
-    let alpha = c"niri_alpha";
-    let tint = c"niri_tint";
+    let size = c"sauce_size";
+    let scale = c"sauce_scale";
+    let alpha = c"sauce_alpha";
+    let tint = c"sauce_tint";
 
     Ok(ShaderProgram(Rc::new(ShaderProgramInner {
         normal: ShaderProgramInternal {
@@ -186,9 +186,9 @@ impl ShaderProgram {
             .is_some_and(|desc| desc.location >= 0)
     }
 
-    /// Returns `true` if the linked GL program actively reads `niri_time`.
+    /// Returns `true` if the linked GL program actively reads `sauce_time`.
     pub fn uses_time(&self) -> bool {
-        self.has_active_uniform("niri_time")
+        self.has_active_uniform("sauce_time")
     }
 
     /// Directly draws this compiled shader over `dest` clipped to `damage` (relative to `dest`),

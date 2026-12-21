@@ -22,7 +22,7 @@ use zwlr_output_manager_v1::ZwlrOutputManagerV1;
 use zwlr_output_mode_v1::ZwlrOutputModeV1;
 
 use crate::backend::OutputId;
-use crate::niri::State;
+use crate::compositor::State;
 use crate::protocols::EmptyData;
 use crate::utils::ipc_transform_to_smithay;
 

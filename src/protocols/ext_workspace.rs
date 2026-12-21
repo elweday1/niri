@@ -31,7 +31,7 @@ use wayland_backend::server::ClientId;
 
 use crate::layout::monitor::Monitor;
 use crate::layout::workspace::{Workspace, WorkspaceId};
-use crate::niri::State;
+use crate::compositor::State;
 use crate::protocols::EmptyData;
 use crate::window::Mapped;
 

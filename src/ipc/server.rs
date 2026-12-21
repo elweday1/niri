@@ -34,7 +34,7 @@ use crate::backend::IpcOutputMap;
 use crate::handlers::image_copy_capture::{source_mapped_id, source_output};
 use crate::input::pick_window_grab::PickWindowGrab;
 use crate::layout::workspace::WorkspaceId;
-use crate::niri::State;
+use crate::compositor::State;
 use crate::utils::{version, with_toplevel_role};
 use crate::window::Mapped;
 
@@ -510,6 +510,54 @@ async fn process(ctx: &ClientCtx, request: Request) -> Reply {
             rx.recv()
                 .await
                 .map_err(|_| String::from("error reverting state"))??;
+            Response::Handled
+        }
+        Request::SetReactiveUniforms {
+            accent_rgb,
+            light_mode,
+            energy,
+        } => {
+            let (tx, rx) = async_channel::bounded(1);
+            ctx.event_loop.insert_idle(move |state| {
+                let mut changed = false;
+                if let Some(rgb) = accent_rgb {
+                    let clamped = [
+                        rgb[0].clamp(0.0, 1.0),
+                        rgb[1].clamp(0.0, 1.0),
+                        rgb[2].clamp(0.0, 1.0),
+                    ];
+                    if clamped != state.niri.reactive_accent_rgb {
+                        state.niri.reactive_accent_rgb = clamped;
+                        changed = true;
+                    }
+                }
+                if let Some(lm) = light_mode {
+                    let clamped = lm.clamp(0.0, 1.0);
+                    if (clamped - state.niri.reactive_light_mode).abs() > 1e-4 {
+                        state.niri.reactive_light_mode = clamped;
+                        changed = true;
+                    }
+                }
+                if let Some(en) = energy {
+                    let clamped = en.clamp(0.0, 1.0);
+                    if (clamped - state.niri.reactive_energy).abs() > 1e-4 {
+                        state.niri.reactive_energy = clamped;
+                        changed = true;
+                    }
+                }
+                if changed {
+                    crate::render_helpers::uniform_contract::set_reactive_uniforms(
+                        state.niri.reactive_accent_rgb,
+                        state.niri.reactive_light_mode,
+                        state.niri.reactive_energy,
+                    );
+                    state.niri.queue_redraw_all();
+                }
+                let _ = tx.send_blocking(());
+            });
+            rx.recv()
+                .await
+                .map_err(|_| String::from("error updating reactive uniforms"))?;
             Response::Handled
         }
         Request::AddBind(spec) => {

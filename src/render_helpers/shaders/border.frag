@@ -1,14 +1,14 @@
 precision highp float;
 
 #if defined(DEBUG_FLAGS)
-uniform float niri_tint;
+uniform float sauce_tint;
 #endif
 
-uniform float niri_alpha;
-uniform float niri_scale;
+uniform float sauce_alpha;
+uniform float sauce_scale;
 
-uniform vec2 niri_size;
-varying vec2 niri_v_coords;
+uniform vec2 sauce_size;
+varying vec2 sauce_v_coords;
 
 uniform float colorspace;
 uniform float hue_interpolation;
@@ -208,31 +208,31 @@ vec4 gradient_color(vec2 coords) {
     return color_mix(color_from, color_to, frac);
 }
 
-float niri_sd_rounded_box_xy(vec2 coords, vec2 size, vec4 corner_radius);
-float niri_rounding_alpha(vec2 coords, vec2 size, vec4 corner_radius);
+float sauce_sd_rounded_box_xy(vec2 coords, vec2 size, vec4 corner_radius);
+float sauce_rounding_alpha(vec2 coords, vec2 size, vec4 corner_radius);
 
 void main() {
-    vec3 coords_geo = input_to_geo * vec3(niri_v_coords, 1.0);
+    vec3 coords_geo = input_to_geo * vec3(sauce_v_coords, 1.0);
     vec4 color = gradient_color(coords_geo.xy);
 
-    float d_outer = niri_sd_rounded_box_xy(coords_geo.xy, geo_size, outer_radius);
-    float outer_t = clamp(d_outer * niri_scale + 0.5, 0.0, 1.0);
+    float d_outer = sauce_sd_rounded_box_xy(coords_geo.xy, geo_size, outer_radius);
+    float outer_t = clamp(d_outer * sauce_scale + 0.5, 0.0, 1.0);
     float outer_alpha = 1.0 - outer_t * outer_t * (3.0 - 2.0 * outer_t);
     float ring_alpha = outer_alpha;
 
     if (border_width > 0.0) {
         // Single-pass analytic SDF ring: tuck inner edge 0.5px under the window surface
         // so straight edges and rounded corners share one seamless curve with zero AA slit.
-        float d_inner = d_outer + border_width + (0.5 / max(niri_scale, 1.0));
-        float inner_t = clamp(d_inner * niri_scale + 0.5, 0.0, 1.0);
+        float d_inner = d_outer + border_width + (0.5 / max(sauce_scale, 1.0));
+        float inner_t = clamp(d_inner * sauce_scale + 0.5, 0.0, 1.0);
         float inner_alpha = 1.0 - inner_t * inner_t * (3.0 - 2.0 * inner_t);
         ring_alpha = outer_alpha * (1.0 - inner_alpha);
     }
 
-    color = color * ring_alpha * niri_alpha;
+    color = color * ring_alpha * sauce_alpha;
 
 #if defined(DEBUG_FLAGS)
-    if (niri_tint == 1.0)
+    if (sauce_tint == 1.0)
         color = vec4(0.0, 0.2, 0.0, 0.2) + color * 0.8;
 #endif
 

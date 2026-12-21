@@ -10,7 +10,7 @@ use wayland_client::protocol::wl_surface::WlSurface;
 
 use super::client::ClientId;
 use super::*;
-use crate::niri::Niri;
+use crate::compositor::Niri;
 
 fn format_tiles(niri: &Niri) -> String {
     let mut buf = String::new();
@@ -79,7 +79,7 @@ fn set_up() -> Fixture {
     config.animations.window_movement.0.kind = LINEAR;
 
     let mut f = Fixture::with_config(config);
-    f.niri_state().backend.headless().add_renderer().unwrap();
+    f.sauce_state().backend.headless().add_renderer().unwrap();
     f.add_output(1, (1920, 1080));
 
     f
@@ -112,7 +112,7 @@ fn set_up_two_in_column() -> (Fixture, ClientId, WlSurface, WlSurface) {
     f.double_roundtrip(id);
 
     set_time(f.niri(), Duration::ZERO);
-    f.niri_complete_animations();
+    f.sauce_complete_animations();
 
     (f, id, surface1, surface2)
 }

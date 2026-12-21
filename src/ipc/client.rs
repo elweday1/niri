@@ -830,6 +830,21 @@ pub fn handle_msg(mut msg: Msg, json: bool, print_request: bool) -> anyhow::Resu
                     Event::CustomBindTriggered { topic } => {
                         println!("Custom bind triggered: {topic}");
                     }
+                    Event::Gesture {
+                        id,
+                        device,
+                        kind,
+                        fingers,
+                        direction,
+                        phase,
+                        progress,
+                        committed,
+                        ..
+                    } => {
+                        println!(
+                            "Gesture {id} ({device:?} {kind:?} {fingers}f {direction:?}) {phase:?} progress={progress:.2} committed={committed}"
+                        );
+                    }
                     Event::StateChanged { ephemeral } => {
                         println!("State changed (ephemeral: {ephemeral})");
                     }

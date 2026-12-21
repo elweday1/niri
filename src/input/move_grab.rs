@@ -19,7 +19,7 @@ use smithay::output::Output;
 use smithay::utils::{IsAlive, Logical, Point, SERIAL_COUNTER};
 
 use crate::input::AnyStartData;
-use crate::niri::State;
+use crate::compositor::State;
 
 pub struct MoveGrab {
     start_data: AnyStartData<State>,

@@ -130,17 +130,17 @@ impl<R: NiriRenderer> SurfaceShaderRenderElement<R> {
 
         let mut uniforms =
             Vec::with_capacity(7 + CONTRACT_V1_STATE_UNIFORM_NAMES.len() + self.effect.params.len());
-        uniforms.push(Uniform::new("niri_scale", self.scale));
-        uniforms.push(Uniform::new("niri_geo_size", [geo_w, geo_h]));
+        uniforms.push(Uniform::new("sauce_scale", self.scale));
+        uniforms.push(Uniform::new("sauce_geo_size", [geo_w, geo_h]));
         uniforms.push(Uniform::new(
-            "niri_corner_radius",
+            "sauce_corner_radius",
             <[f32; 4]>::from(self.corner_radius),
         ));
-        uniforms.push(mat3_uniform("niri_input_to_geo", input_to_geo));
-        uniforms.push(Uniform::new("niri_geo_to_tex_x", geo_to_tex_x.to_array()));
-        uniforms.push(Uniform::new("niri_geo_to_tex_y", geo_to_tex_y.to_array()));
+        uniforms.push(mat3_uniform("sauce_input_to_geo", input_to_geo));
+        uniforms.push(Uniform::new("sauce_geo_to_tex_x", geo_to_tex_x.to_array()));
+        uniforms.push(Uniform::new("sauce_geo_to_tex_y", geo_to_tex_y.to_array()));
         uniforms.push(Uniform::new(
-            "niri_clip_to_geometry",
+            "sauce_clip_to_geometry",
             if self.clip_to_geometry { 1.0f32 } else { 0.0f32 },
         ));
         self.frame_uniforms.push_state_uniforms(&mut uniforms);
@@ -177,12 +177,12 @@ impl<R: NiriRenderer> Element for SurfaceShaderRenderElement<R> {
         scale: Scale<f64>,
         commit: Option<CommitCounter>,
     ) -> DamageSet<i32, Physical> {
-        // Only repaint every frame when the shader actually reads `niri_time`;
+        // Only repaint every frame when the shader actually reads `sauce_time`;
         // static shaders preserve incremental surface damage.
         if self.effect.animated
             && crate::render_helpers::uniform_contract::source_uses_identifier(
                 &self.effect.source,
-                "niri_time",
+                "sauce_time",
             )
         {
             let size = self.inner.geometry(scale).size;

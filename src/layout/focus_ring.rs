@@ -4,7 +4,7 @@ use sauce_compositor_config::{CornerRadius, Gradient, GradientRelativeTo};
 use smithay::backend::renderer::element::{Element as _, Kind};
 use smithay::utils::{Logical, Point, Rectangle, Size};
 
-use crate::niri_render_elements;
+use crate::sauce_render_elements;
 use crate::render_helpers::border::BorderRenderElement;
 use crate::render_helpers::renderer::NiriRenderer;
 use crate::render_helpers::solid_color::{SolidColorBuffer, SolidColorRenderElement};
@@ -22,7 +22,7 @@ pub struct FocusRing {
     thicken_corners: bool,
 }
 
-niri_render_elements! {
+sauce_render_elements! {
     FocusRingRenderElement => {
         SolidColor = SolidColorRenderElement,
         Gradient = BorderRenderElement,

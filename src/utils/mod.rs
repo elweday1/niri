@@ -35,7 +35,7 @@ use smithay::wayland::shell::xdg::{
 use wayland_backend::server::Credentials;
 
 use crate::handlers::KdeDecorationsModeState;
-use crate::niri::ClientState;
+use crate::compositor::ClientState;
 
 pub mod icons;
 pub mod id;

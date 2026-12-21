@@ -44,17 +44,17 @@ fn ephemeral_patch_updates_live_config_without_disk_writes_and_reverts_cleanly()
         }),
         ..Default::default()
     };
-    f.niri_state().apply_state_patch(preview_patch).unwrap();
+    f.sauce_state().apply_state_patch(preview_patch).unwrap();
 
     // Live config & current_compositor_state reflect the preview, committed does NOT, disk NOT touched.
     assert_eq!(f.niri().config.borrow().layout.gaps, 42.0);
     assert_eq!(f.niri().config.borrow().layout.focus_ring.width, 8.0);
-    assert_eq!(f.niri_state().current_compositor_state().layout.gaps, 42.0);
+    assert_eq!(f.sauce_state().current_compositor_state().layout.gaps, 42.0);
     assert_eq!(f.niri().committed_state.layout.gaps, 16.0);
     assert!(!state_path.exists());
 
     // Revert restores committed state cleanly.
-    f.niri_state().revert_ephemeral_state().unwrap();
+    f.sauce_state().revert_ephemeral_state().unwrap();
     assert_eq!(f.niri().config.borrow().layout.gaps, 16.0);
     assert!(f.niri().preview_state.is_none());
     assert!(!state_path.exists());
@@ -77,7 +77,7 @@ fn invalid_patch_is_rejected_atomically_without_mutating_live_state() {
         ..Default::default()
     };
 
-    let err = f.niri_state().apply_state_patch(bad_patch).unwrap_err();
+    let err = f.sauce_state().apply_state_patch(bad_patch).unwrap_err();
     assert!(err.contains("invalid color"), "unexpected error: {err}");
     // Gaps must NOT have been partially updated to 24.0.
     assert_eq!(f.niri().config.borrow().layout.gaps, 16.0);
@@ -105,8 +105,8 @@ fn committed_patch_save_and_load_atomic_roundtrip() {
         }),
         ..Default::default()
     };
-    f.niri_state().apply_state_patch(commit_patch).unwrap();
-    let saved_path = f.niri_state().save_committed_state().unwrap();
+    f.sauce_state().apply_state_patch(commit_patch).unwrap();
+    let saved_path = f.sauce_state().save_committed_state().unwrap();
     assert_eq!(saved_path, state_path.display().to_string());
     assert!(tmp_dir.join("layout.json").exists());
 
@@ -127,7 +127,7 @@ fn runtime_bind_emit_and_rules_update_live_config() {
     f.niri().committed_state = state;
 
     // Add an event-emitting keybind (`BindAction::Emit`).
-    f.niri_state()
+    f.sauce_state()
         .add_bind(BindSpec::new(
             "Super+Space",
             BindAction::Emit("launcher.toggle".to_owned()),
@@ -143,7 +143,7 @@ fn runtime_bind_emit_and_rules_update_live_config() {
     }
 
     // Remove it cleanly.
-    f.niri_state().remove_bind("Super+Space").unwrap();
+    f.sauce_state().remove_bind("Super+Space").unwrap();
     assert!(!f
         .niri()
         .committed_state
@@ -152,14 +152,14 @@ fn runtime_bind_emit_and_rules_update_live_config() {
         .any(|b| b.key == "Super+Space"));
 
     // Add window rule & layer rule at runtime.
-    f.niri_state()
+    f.sauce_state()
         .add_window_rule(WindowRule {
             app_id: Some("^foot$".to_owned()),
             corner_radius: Some(12.0),
             ..Default::default()
         })
         .unwrap();
-    f.niri_state()
+    f.sauce_state()
         .add_layer_rule(LayerRule {
             namespace: Some("^sauce-bar$".to_owned()),
             opacity: Some(0.95),
@@ -173,7 +173,7 @@ fn runtime_bind_emit_and_rules_update_live_config() {
     // Apply full state replacement.
     let mut fresh = CompositorState::rescue_defaults();
     fresh.layout.gaps = 12.0;
-    f.niri_state().apply_full_state(fresh).unwrap();
+    f.sauce_state().apply_full_state(fresh).unwrap();
     assert_eq!(f.niri().config.borrow().layout.gaps, 12.0);
     assert_eq!(f.niri().config.borrow().window_rules.len(), 0);
 }
@@ -201,8 +201,8 @@ fn phase2_sticky_above_fullscreen_and_minimize_roundtrip() {
     let wid = f.niri().layout.focus().expect("focused window").id().get();
 
     // Toggle sticky and above-fullscreen.
-    f.niri_state().set_window_sticky(Some(wid), Some(true));
-    f.niri_state().toggle_window_above_fullscreen(Some(wid));
+    f.sauce_state().set_window_sticky(Some(wid), Some(true));
+    f.sauce_state().toggle_window_above_fullscreen(Some(wid));
     {
         let focused = f.niri().layout.focus().unwrap();
         assert!(focused.is_sticky());
@@ -216,11 +216,11 @@ fn phase2_sticky_above_fullscreen_and_minimize_roundtrip() {
         width: 48.0,
         height: 36.0,
     };
-    f.niri_state().minimize_window(Some(wid), Some(dock_rect));
+    f.sauce_state().minimize_window(Some(wid), Some(dock_rect));
     assert!(f.niri().minimized_windows.contains_key(&wid));
     assert!(f.niri().layout.focus().unwrap().is_minimized());
 
-    f.niri_state().unminimize_window(wid, Some(dock_rect));
+    f.sauce_state().unminimize_window(wid, Some(dock_rect));
     assert!(!f.niri().minimized_windows.contains_key(&wid));
     assert!(!f.niri().layout.focus().unwrap().is_minimized());
 }
@@ -253,43 +253,43 @@ fn phase2_hybrid_workspace_layout_scratchpads_dwt_and_gaming_mode() {
     f.niri().scratchpads.sync_configs(&state.scratchpads);
 
     // Hybrid workspace layout mode switching & cycling.
-    f.niri_state()
+    f.sauce_state()
         .set_workspace_layout(sauce_compositor_ipc::WorkspaceLayoutMode::SplitTree, None);
     assert_eq!(
         f.niri().layout.active_workspace().unwrap().layout_mode(),
         sauce_compositor_ipc::WorkspaceLayoutMode::SplitTree
     );
-    f.niri_state().cycle_workspace_layout(None);
+    f.sauce_state().cycle_workspace_layout(None);
     assert_eq!(
         f.niri().layout.active_workspace().unwrap().layout_mode(),
         sauce_compositor_ipc::WorkspaceLayoutMode::Floating
     );
-    f.niri_state().cycle_workspace_layout(None);
+    f.sauce_state().cycle_workspace_layout(None);
     assert_eq!(
         f.niri().layout.active_workspace().unwrap().layout_mode(),
         sauce_compositor_ipc::WorkspaceLayoutMode::ScrollHorizontal
     );
 
     // Scratchpad toggle & list.
-    assert_eq!(f.niri_state().list_scratchpads().len(), 1);
-    assert!(!f.niri_state().list_scratchpads()[0].visible);
-    f.niri_state().toggle_scratchpad(String::from("term"));
-    assert!(f.niri_state().list_scratchpads()[0].visible);
-    f.niri_state().toggle_scratchpad(String::from("term"));
-    assert!(!f.niri_state().list_scratchpads()[0].visible);
+    assert_eq!(f.sauce_state().list_scratchpads().len(), 1);
+    assert!(!f.sauce_state().list_scratchpads()[0].visible);
+    f.sauce_state().toggle_scratchpad(String::from("term"));
+    assert!(f.sauce_state().list_scratchpads()[0].visible);
+    f.sauce_state().toggle_scratchpad(String::from("term"));
+    assert!(!f.sauce_state().list_scratchpads()[0].visible);
 
     // Runtime DWT toggle.
-    f.niri_state().set_dwt(true);
+    f.sauce_state().set_dwt(true);
     assert_eq!(f.niri().dwt_override, Some(true));
-    f.niri_state().toggle_dwt();
+    f.sauce_state().toggle_dwt();
     assert_eq!(f.niri().dwt_override, Some(false));
 
     // Gaming Mode manual override & auto reset.
-    f.niri_state().set_gaming_mode(Some(true));
+    f.sauce_state().set_gaming_mode(Some(true));
     assert!(f.niri().gaming_mode.active);
-    f.niri_state().set_gaming_mode(Some(false));
+    f.sauce_state().set_gaming_mode(Some(false));
     assert!(!f.niri().gaming_mode.active);
-    f.niri_state().set_gaming_mode(None);
+    f.sauce_state().set_gaming_mode(None);
     assert!(!f.niri().gaming_mode.active);
 }
 
@@ -308,7 +308,7 @@ fn phase3_shader_pipeline_ephemeral_preview_revert_and_luminance_probes() {
     uniforms.insert("u_refraction".into(), UniformValue::Float(0.01));
 
     // Set committed shader on Backdrop slot.
-    f.niri_state()
+    f.sauce_state()
         .set_shader_slot(
             ShaderSlot::Backdrop,
             ShaderProgramSpec {
@@ -323,7 +323,7 @@ fn phase3_shader_pipeline_ephemeral_preview_revert_and_luminance_probes() {
     assert_eq!(f.niri().shader_pipeline.get(ShaderSlot::Backdrop).unwrap().revision, 1);
 
     // Invalid GLSL must fail and preserve revision 1.
-    let bad = f.niri_state().set_shader_slot(
+    let bad = f.sauce_state().set_shader_slot(
         ShaderSlot::Backdrop,
         ShaderProgramSpec {
             source: Some("void main() { broken".into()),
@@ -345,7 +345,7 @@ fn phase3_shader_pipeline_ephemeral_preview_revert_and_luminance_probes() {
             ..Default::default()
         }),
     );
-    f.niri_state()
+    f.sauce_state()
         .apply_state_patch(StatePatch {
             ephemeral: true,
             shaders: Some(ShaderPatch {
@@ -357,12 +357,12 @@ fn phase3_shader_pipeline_ephemeral_preview_revert_and_luminance_probes() {
         .unwrap();
     assert!(f.niri().shader_pipeline.get(ShaderSlot::PostProcess).is_some());
 
-    f.niri_state().revert_ephemeral_state().unwrap();
+    f.sauce_state().revert_ephemeral_state().unwrap();
     assert!(f.niri().shader_pipeline.get(ShaderSlot::PostProcess).is_none());
     assert!(f.niri().shader_pipeline.get(ShaderSlot::Backdrop).is_some());
 
     // Luminance probe register, sample, unregister.
-    f.niri_state()
+    f.sauce_state()
         .register_luminance_probe(
             "pill".into(),
             Rect {
@@ -373,12 +373,12 @@ fn phase3_shader_pipeline_ephemeral_preview_revert_and_luminance_probes() {
             },
         )
         .unwrap();
-    f.niri_state().record_luminance_sample("pill", 0.72);
+    f.sauce_state().record_luminance_sample("pill", 0.72);
     assert!(f.niri().luminance_probes.get("pill").unwrap().is_light);
-    f.niri_state().unregister_luminance_probe("pill").unwrap();
+    f.sauce_state().unregister_luminance_probe("pill").unwrap();
     assert!(f.niri().luminance_probes.is_empty());
 
     // Clear Backdrop shader.
-    f.niri_state().clear_shader_slot(ShaderSlot::Backdrop);
+    f.sauce_state().clear_shader_slot(ShaderSlot::Backdrop);
     assert!(f.niri().shader_pipeline.get(ShaderSlot::Backdrop).is_none());
 }

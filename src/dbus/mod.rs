@@ -6,7 +6,7 @@ use zbus::names::{UniqueName, WellKnownName};
 use zbus::object_server::Interface;
 use zbus::zvariant::NoneValue as _;
 
-use crate::niri::State;
+use crate::compositor::State;
 
 pub mod freedesktop_a11y;
 pub mod freedesktop_locale1;

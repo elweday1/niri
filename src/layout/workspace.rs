@@ -30,7 +30,7 @@ use super::{
 };
 use crate::animation::Clock;
 use crate::layout::RenderLayer;
-use crate::niri_render_elements;
+use crate::sauce_render_elements;
 use crate::render_helpers::renderer::NiriRenderer;
 use crate::render_helpers::shadow::ShadowRenderElement;
 use crate::render_helpers::solid_color::{SolidColorBuffer, SolidColorRenderElement};
@@ -153,7 +153,7 @@ impl WorkspaceId {
     }
 }
 
-niri_render_elements! {
+sauce_render_elements! {
     WorkspaceRenderElement<R> => {
         Scrolling = ScrollingSpaceRenderElement<R>,
         Floating = FloatingSpaceRenderElement<R>,

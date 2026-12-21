@@ -1,26 +1,26 @@
 precision highp float;
 
 #if defined(DEBUG_FLAGS)
-uniform float niri_tint;
+uniform float sauce_tint;
 #endif
 
-varying vec2 niri_v_coords;
-uniform vec2 niri_size;
+varying vec2 sauce_v_coords;
+uniform vec2 sauce_size;
 
-uniform mat3 niri_input_to_geo;
-uniform vec2 niri_geo_size;
+uniform mat3 sauce_input_to_geo;
+uniform vec2 sauce_geo_size;
 
-uniform sampler2D niri_tex;
-uniform mat3 niri_geo_to_tex;
+uniform sampler2D sauce_tex;
+uniform mat3 sauce_geo_to_tex;
 
-uniform float niri_progress;
-uniform float niri_clamped_progress;
-uniform float niri_random_seed;
-uniform vec2 niri_popup_pivot;
-uniform vec2 niri_popup_dir;
-uniform vec4 niri_origin_rect;
-uniform float niri_has_origin;
+uniform float sauce_progress;
+uniform float sauce_clamped_progress;
+uniform float sauce_random_seed;
+uniform vec2 sauce_popup_pivot;
+uniform vec2 sauce_popup_dir;
+uniform vec4 sauce_origin_rect;
+uniform float sauce_has_origin;
 
-uniform float niri_alpha;
-uniform float niri_scale;
+uniform float sauce_alpha;
+uniform float sauce_scale;
 

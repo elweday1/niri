@@ -108,7 +108,7 @@ impl FramebufferEffect {
                 s.animated
                     && crate::render_helpers::uniform_contract::source_uses_identifier(
                         &s.source,
-                        "niri_time",
+                        "sauce_time",
                     )
             });
             self.shader_uses_time
@@ -170,7 +170,7 @@ impl FramebufferEffectElement {
         let clip_geo_size = (self.clip_geo.size.w as f32, self.clip_geo.size.h as f32);
 
         [
-            Uniform::new("niri_scale", self.scale),
+            Uniform::new("sauce_scale", self.scale),
             Uniform::new("geo_size", clip_geo_size),
             Uniform::new("corner_radius", <[f32; 4]>::from(self.corner_radius)),
             mat3_uniform("input_to_geo", input_to_clip_geo),
@@ -582,21 +582,26 @@ impl RenderElement<GlesRenderer> for FramebufferEffectElement {
                     let fitted_r = cap_radius.fit_to(cap_size.x, cap_size.y);
 
                     uniforms.clear();
-                    uniforms.push(mat3_uniform("niri_input_to_geo", input_to_geo));
-                    uniforms.push(mat3_uniform("niri_v_to_tex", v_to_tex));
-                    uniforms.push(Uniform::new("niri_geo_to_tex_x", geo_to_tex_x.to_array()));
-                    uniforms.push(Uniform::new("niri_geo_to_tex_y", geo_to_tex_y.to_array()));
-                    uniforms.push(Uniform::new("niri_geo_size", cap_size.to_array()));
+                    uniforms.push(mat3_uniform("sauce_input_to_geo", input_to_geo));
+                    uniforms.push(mat3_uniform("sauce_v_to_tex", v_to_tex));
+                    uniforms.push(Uniform::new("sauce_geo_to_tex_x", geo_to_tex_x.to_array()));
+                    uniforms.push(Uniform::new("sauce_geo_to_tex_y", geo_to_tex_y.to_array()));
+                    uniforms.push(Uniform::new("sauce_geo_size", cap_size.to_array()));
                     uniforms.push(Uniform::new(
-                        "niri_corner_radius",
+                        "sauce_corner_radius",
                         <[f32; 4]>::from(fitted_r),
                     ));
-                    uniforms.push(Uniform::new("niri_tex_uv_min", tex_uv_min.to_array()));
-                    uniforms.push(Uniform::new("niri_tex_uv_max", tex_uv_max.to_array()));
-                    uniforms.push(Uniform::new("niri_time", self.time));
-                    uniforms.push(Uniform::new("niri_noise", self.noise));
-                    uniforms.push(Uniform::new("niri_saturation", self.saturation));
-                    uniforms.push(Uniform::new("niri_ambient_is_linear", ambient_is_linear));
+                    uniforms.push(Uniform::new("sauce_tex_uv_min", tex_uv_min.to_array()));
+                    uniforms.push(Uniform::new("sauce_tex_uv_max", tex_uv_max.to_array()));
+                    uniforms.push(Uniform::new("sauce_time", self.time));
+                    uniforms.push(Uniform::new("sauce_noise", self.noise));
+                    uniforms.push(Uniform::new("sauce_saturation", self.saturation));
+                    let (accent_rgb, light_mode, reactive_energy) =
+                        crate::render_helpers::uniform_contract::current_reactive_uniforms();
+                    uniforms.push(Uniform::new("sauce_accent_rgb", accent_rgb));
+                    uniforms.push(Uniform::new("sauce_light_mode", light_mode));
+                    uniforms.push(Uniform::new("sauce_reactive_energy", reactive_energy));
+                    uniforms.push(Uniform::new("sauce_ambient_is_linear", ambient_is_linear));
                     for param in custom.params.iter() {
                         uniforms.push(shader_param_to_uniform(param));
                     }
@@ -610,9 +615,9 @@ impl RenderElement<GlesRenderer> for FramebufferEffectElement {
                         self.alpha,
                         &uniforms,
                         &[
-                            ("niri_tex_blur", &texture),
-                            ("niri_tex_sharp", &tex_sharp),
-                            ("niri_tex_ambient", &tex_ambient),
+                            ("sauce_tex_blur", &texture),
+                            ("sauce_tex_sharp", &tex_sharp),
+                            ("sauce_tex_ambient", &tex_ambient),
                         ],
                     )?;
                 }
